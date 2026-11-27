@@ -52,7 +52,7 @@
 | [`【MacOS】frun.command/`](./【MacOS】frun.command/README.md) | `frun` 进入备战状态，输入 / 拖入单个 Dart main 独立运行；支持设备、只读计划与 Flutter 参数透传。 |
 | [`【MacOS】install_jdk17.command/`](./【MacOS】install_jdk17.command/README.md) | 检测 JDK 17，按 Temurin、Zulu、OpenJDK 候选安装并复检。 |
 | [`【MacOS】install.command/`](./【MacOS】install.command/README.md) | 通过分类多选菜单安装所选开发依赖；不同于上一层的环境配置同步入口。 |
-| [`【MacOS】update.command/`](./【MacOS】update.command/README.md) | 无参数默认低打扰，自动维护开发工具、语言运行时和依赖，最多启动阶段系统密码，不等待逐项或收尾重试输入；保留 Homebrew 更新锁等待及 Flutter／CocoaPods 网络适配；Flutter 只升级已有独立全局环境，未安装则跳过，保留项目 FVM；[桌面右键入口](../../../OS@Extension/MacOS@Extension/JobsEnvironmentUpdater/README.md)由 Finder 面板独立安装，随包运行同源完整脚本，遵循同一默认交互约定。 |
+| [`【MacOS】update.command/`](./【MacOS】update.command/README.md) | 无参数默认低打扰，自动维护开发工具、语言运行时和依赖，最多启动阶段系统密码，不等待逐项或收尾重试输入；保留 Homebrew 更新锁等待及 Flutter／CocoaPods 网络适配；Flutter 只升级已有独立全局环境，未安装则跳过，保留项目 FVM；[桌面右键入口](../../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md)由 Finder 面板独立安装，随包运行同源完整脚本，遵循同一默认交互约定。 |
 | [`【MacOS】pods.command/`](./【MacOS】pods.command/README.md) | 选择本地 Pod / podspec，在独立检查环境运行 `pod lib lint`。 |
 | [`【MacOS】repair_gem_extensions.command/`](./【MacOS】repair_gem_extensions.command/README.md) | 默认检查缺失的 Ruby 原生扩展；显式修复时备份、重建、验证，失败恢复。 |
 | [`【MacOS】codemap.command/`](./【MacOS】codemap.command/README.md) | 为当前或一个 / 多个指定目录构建 CodeGraph 索引，支持拖入路径。 |
@@ -60,10 +60,11 @@
 | [`【MacOS】clr.command/`](./【MacOS】clr.command/README.md) | 借助本地 Chrome 扩展清空下载记录，保留已下载文件。 |
 | [`【MacOS】dq.command/`](./【MacOS】dq.command/README.md) | 仅移除所选目标的 quarantine 标记；支持预览与处理后打开。 |
 | [`【MacOS】df.command/`](./【MacOS】df.command/README.md) | 以 dufs + Caddy 共享所选目录，支持只读 / 读写、认证与访问地址配置。 |
+| [`【MacOS】tunnel.command/`](./【MacOS】tunnel.command/README.md) | 以 ngrok 临时公开所选目录或 Web 服务。按编号查看、停止或将共享留在后台。 |
 | [`【MacOS】download.command/`](./【MacOS】download.command/README.md) | 以 yt-dlp 下载媒体，可使用浏览器 Cookies；已配置 API 时支持 cobalt 后端。 |
 | [`【MacOS】to.command/`](./【MacOS】to.command/README.md) | FFmpeg 视频 / 音频格式转换；格式短命令复用此入口，目标重名时保留原文件。 |
 | [`【MacOS】gif.command/`](./【MacOS】gif.command/README.md) | 录制终端或全屏，输出 GIF / MP4；支持对已有录制重新生成产物。 |
-| [`【MacOS】jrecord.command/`](./【MacOS】jrecord.command/README.md) | `jrecord`：依赖体检、自愈和原生编译后，精确选择浏览器 / 应用窗口，保存不覆盖的独立 MP4。 |
+| [`【MacOS】jrecord.command/`](./【MacOS】jrecord.command/README.md) | `jrecord`：依赖准备后用 fzf 从全部应用（含浏览器）中单选窗口，保存为独立 MP4。 |
 | [`【MacOS】m5c.command/`](./【MacOS】m5c.command/README.md) | 读取两个文件的 MD5 摘要并比较，不修改输入。 |
 | [`【MacOS】split.command/`](./【MacOS】split.command/README.md) | `jsplit`：手动输入或拖入文件 / 目录，按分卷上限均摊拆分并校验，源文件默认保留。 |
 | [`【MacOS】merge.command/`](./【MacOS】merge.command/README.md) | `jmerge`：手动输入或拖入目录，校验至少两卷的完整分组后按卷号还原，分卷默认保留。 |
@@ -80,7 +81,7 @@
 
 `jsplit` / `jmerge` 不接收路径参数；每次输入或拖入明确目标，空输入、无效路径或没有可处理文件时持续询问，`Ctrl+C` 或输入结束可停止。选择待处理对象后，最终执行菜单默认取消，选中开始并回车才处理，`←` 返回上一选择层。两项工具需要已有可用的 [**fzf**](https://formulae.brew.sh/formula/fzf)，不会自动安装依赖；分卷命名为 `原文件名@序号of总数`，已有目标不覆盖，删除源文件或分卷必须精确输入 `YES`。
 
-`jrecord` 的[完整包](./【MacOS】jrecord.command/README.md)使用 `【MacOS】jrecord.command/【MacOS】jrecord.command`，包含入口和 `Core/` 原生 [**Swift**](https://www.swift.org/) 源码，不依赖第三方 SwiftPM 包。默认交互选择浏览器窗口，可切换全部窗口、音频和录制配置；保存地址确认后显示可鼠标穿透的 5 秒倒计时，结束后才开始采集。取消不录制，默认无声音，现有输出不覆盖。`--doctor` 仅体检，`--prepare` 只修复依赖和编译；运行时按需补齐并复检依赖，不修改原始 `screcord` 仓库。终端短命令使用完整包转发器，不可单独复制 `.command` 到 `bin/`。
+`jrecord` 的[完整包](./【MacOS】jrecord.command/README.md)使用 `【MacOS】jrecord.command/【MacOS】jrecord.command`，包含入口和 `Core/` 原生 [**Swift**](https://www.swift.org/) 源码，不依赖第三方 SwiftPM 包。默认用 fzf 搜索并选择一个应用窗口，浏览器窗口也在列表里。传入 `--browsers` 可仅列出浏览器。可选择系统音频并调整录制配置；保存地址确认后显示可鼠标穿透的 5 秒倒计时，结束后才开始采集。取消不录制，默认无声音，现有输出不覆盖。`--doctor` 仅体检，`--prepare` 只修复依赖和编译；运行时按需补齐并复检依赖，不修改原始 `screcord` 仓库。终端短命令使用完整包转发器，不可单独复制 `.command` 到 `bin/`。
 
 `orc` 的[完整说明](./【MacOS】orc.command/README.md)包含 [**Indra OCR**](https://pypi.org/project/indra-ocr/) 参数、独立虚拟环境、模型目录及离线条件。无参数时可输入或拖入路径；`--install` 仅安装工具，首次实际识别才获取缺失模型。环境同步只部署命令包与入口，识别时按需准备依赖；已经准备好工具与模型后可用 `--offline` 运行。
 

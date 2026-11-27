@@ -3,7 +3,7 @@
 # - 脚本名称：【MacOS】download.command
 # - 核心用途：执行媒体下载；默认优先使用 yt-dlp，失败后可自动兜底到自建 cobalt API。
 # - 影响范围：会在当前目录写入下载文件，并通过网络访问目标媒体站点或已配置的 cobalt API。
-# - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
+# - 运行提示：按回车开始。下载中按 Ctrl+C 停止，自动删除本轮未完成的文件。
 
 # >>> Jobs terminal style protection v1 >>>
 # 临时保护当前终端配色，业务进程自行管理原有退出清理。
@@ -703,14 +703,14 @@ jobs_url_stream() {
   jobs_url_format "$url_color" "${1:-1}"
 }
 jobs_prompt_color_ready() {
-  env | LC_ALL=C /usr/bin/grep -qiE '^(SOURCETREE|SOURCE_TREE)' && return 1
+  env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null && return 1
   [ -z "${NO_COLOR+x}" ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
     [ "${PLAIN_OUTPUT:-0}" != 1 ] && [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]
 }
-# 原生 awk 分段着色；任意/非空输入优先，括号内外沿用同一个选项。
+# 使用原生 awk 按实际输出类型显示提示与普通文本。
 jobs_prompt_format() {
   # 中文字符类按UTF-8字符处理，仅约束此awk进程，保留调用者locale。
-  LC_ALL=en_US.UTF-8 /usr/bin/awk -v color="${1:-0}" -v lines="${2:-0}" -v keep="${3:-0}" -v question="${4:-0}" '
+  LC_ALL=en_US.UTF-8 /usr/bin/awk -v color="${1:-0}" -v lines="${2:-0}" -v question="${3:-0}" '
     # URL 范围只在展示文本上识别；不会改写真实请求或输出数据。
     function urlInit() {
       urlPattern = "[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]<>\"" sprintf("%c", 39) esc "]+"
@@ -745,25 +745,6 @@ jobs_prompt_format() {
         value = substr(value, start + size)
       }
       return output value
-    }
-    # 题干分段前临时遮蔽地址，地址里的 Enter、/、?、= 不参与选项识别。
-    function urlProtect(value, output, at, size, token, marker, number, original) {
-      urlProtectedCount = 0; output = ""; original = value; number = 0
-      while (match(value, urlPattern)) {
-        at = RSTART; size = RLENGTH; token = urlTrim(substr(value, at, size))
-        do { marker = sprintf("%c", 2) "U" ++number sprintf("%c", 3) } while (index(original, marker))
-        urlProtected[++urlProtectedCount] = token; urlMarkers[urlProtectedCount] = marker
-        output = output substr(value, 1, at - 1) marker
-        value = substr(value, at + length(token))
-      }
-      return output value
-    }
-    function urlRestore(value, idx, token, at) {
-      for (idx = urlProtectedCount; idx > 0; idx--) {
-        token = urlMarkers[idx]
-        while ((at = index(value, token))) value = substr(value, 1, at - 1) urlProtected[idx] substr(value, at + length(token))
-      }
-      return value
     }
     # 保存原 SGR 的有效序列；RGB 中的零值不能误认为整体复位。
     function urlTrack(tokens, token, code, idx, total, reset, fields) {
@@ -816,92 +797,11 @@ jobs_prompt_format() {
       }
       return output
     }
-    function typedEnter(value, start, prefix) {
-      prefix = substr(value, 1, start - 1)
-      gsub(/[“”‘’「」『』"]/, "", prefix)
-      gsub(sprintf("%c", 39), "", prefix)
-      if (prefix ~ /(空格|[Ss][Pp][Aa][Cc][Ee])[[:space:]]*(后|再|并|[Tt][Hh][Ee][Nn])?[[:space:]]*$/) return 1
-      return prefix ~ /(输入|键入|填写|[Tt]ype)[^；;|]*[[:alnum:]_+-]+[[:space:]]*(后|再|并)?[[:space:]]*$/
-    }
-    function greenPosition(value, token, start) {
-      if (match(value, /(直接|仅|只需|只|按下|按)?[[:space:]]*(回车|回車)/)) {
-        start = RSTART
-        return typedEnter(value, start) ? 0 : start
-      }
-      if (!match(value, /(^|[^[:alnum:]_])([Ee][Nn][Tt][Ee][Rr]|[Rr][Ee][Tt][Uu][Rr][Nn])([^[:alnum:]_]|$)/)) return 0
-      start = RSTART
-      token = substr(value, RSTART, RLENGTH)
-      match(token, /[Ee][Nn][Tt][Ee][Rr]|[Rr][Ee][Tt][Uu][Rr][Nn]/)
-      start += RSTART - 1
-      return typedEnter(value, start) ? 0 : start
-    }
-    function segment(value, inherited, is_question, start, kind, prefix, body, red, green, connector, left, right, splitAt) {
-      if (value == "") return value
-      kind = inherited
-      start = 1
-      if (!kind) {
-        if (match(value, /(输入)?(任意|任何)(非空)?(字符|内容|输入|键)|非空(字符|内容|输入)?|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key/)) {
-          red = RSTART
-        }
-        green = greenPosition(value)
-        if (red && green && green < red) {
-          left = substr(value, 1, red - 1)
-          right = substr(value, red)
-          connector = ""
-          if (match(left, /(或者|或)[[:space:]]*$/)) {
-            connector = substr(left, RSTART)
-            left = substr(left, 1, RSTART - 1)
-          }
-          return segment(left, 0, is_question) connector segment(right, 31, 0)
-        }
-        if (red && green && red < green && match(value, /或[[:space:]]*(直接|仅|只需|只|按下|按)?(回车|回車)/)) {
-          splitAt = RSTART
-          return segment(substr(value, 1, splitAt - 1), 31, is_question) "或" segment(substr(value, splitAt + length("或")), 0, 0)
-        }
-        if (red) {
-          kind = 31
-          start = red
-        } else if (green) {
-          kind = 32
-          start = green
-        }
-      }
-      if (!color) return value
-      if (!kind) return is_question && value !~ /^[[:space:]]*$/ ? esc "[1;36m" value esc "[0m" : value
-      prefix = substr(value, 1, start - 1)
-      body = substr(value, start)
-      if (is_question && prefix !~ /^[[:space:]]*$/) prefix = esc "[1;36m" prefix esc "[0m"
-      return prefix esc "[1;" kind "m" body esc "[0m"
-    }
-    function render(value, output, part, boundary, inherited, kind, consumed, depth, original, question_body) {
-      original = value
-      value = urlProtect(urlClean(value, 0))
-      if (color && keep && !greenPosition(value) && value !~ /(任意|任何|非空|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key)/) return urlRender(original)
-      output = ""
-      inherited = 0
-      depth = 0
-      question_body = question
-      while (match(value, /[；;\/|，,、？?：:=＝（）()\[\]【】]/)) {
-        part = substr(value, 1, RSTART - 1)
-        boundary = substr(value, RSTART, RLENGTH)
-        consumed = RSTART + RLENGTH
-        output = output segment(part, inherited, question_body) boundary
-        if (inherited || greenPosition(part) || part ~ /(任意|任何|非空|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key)/) question_body = 0
-        if (boundary ~ /[（(\[【]/) {
-          depth++
-          if (part ~ /(任意|任何|非空|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key)/) inherited = 31
-          else if (greenPosition(part)) inherited = 32
-        } else if (boundary ~ /[）)\]】]/) {
-          if (depth) depth--
-        } else if (boundary ~ /[：:=＝]/) {
-          if (!inherited) {
-            if (part ~ /(任意|任何|非空|其它输入|其他输入)/) inherited = 31
-            else if (greenPosition(part)) inherited = 32
-          }
-        } else if (!depth) inherited = 0
-        value = substr(value, consumed)
-      }
-      return urlRender(urlRestore(output segment(value, inherited, question_body) (question && color ? esc "[0m" : "")))
+    # 明确等待输入的提示覆盖原样式，普通输出保留原样式和 URL 高亮。
+    function render(value) {
+      if (!question) return urlRender(value)
+      value = urlClean(value, 0)
+      return color && value != "" ? esc "[1;31m" value esc "[0m" : value
     }
     BEGIN { esc = sprintf("%c", 27); first = 1; urlInit() }
     {
@@ -928,23 +828,29 @@ jobs_prompt_format() {
 jobs_prompt_render() {
   local jobs_prompt_color=0
   if [ -t 0 ] && [ -t 2 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
-  printf "%s" "$1" | jobs_prompt_format "$jobs_prompt_color" 0 0 1
+  printf "%s" "$1" | jobs_prompt_format "$jobs_prompt_color" 0 1
 }
 # 仅放在显示链末端；tee 在此函数之前接收纯文本，不把 ANSI 写入日志。
 jobs_prompt_stream() {
   local jobs_prompt_color=0
   if [ -t 1 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
-  jobs_prompt_format "$jobs_prompt_color" 1 1
+  jobs_prompt_format "$jobs_prompt_color" 1
 }
 # 显示管道保留原末尾换行；只删除本轮追加的最后一个结束标记。
 jobs_prompt_filter() {
-  local jobs_prompt_color=0
-  if [ -t 1 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
-  { /bin/cat; printf '\001'; } | jobs_prompt_format "$jobs_prompt_color" 2 1
+  local jobs_prompt_color=0 jobs_prompt_question=0
+  case "${1:-0}" in 1|2|--question) jobs_prompt_question=1 ;; esac
+  if [ "${1:-0}" != 2 ] && [ -t 1 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
+  { /bin/cat; printf '\001'; } | jobs_prompt_format "$jobs_prompt_color" 2 "$jobs_prompt_question"
 }
 # 仅包装原 printf/echo/print 展示，原参数、尾换行与显示命令退出码保持不变。
 jobs_prompt_output() {
-  local jobs_prompt_status=0 jobs_prompt_stderr=0 jobs_prompt_arg="" jobs_prompt_previous=""
+  local jobs_prompt_status=0 jobs_prompt_stderr=0 jobs_prompt_arg="" jobs_prompt_previous="" jobs_prompt_question=0
+  if [ "${1:-}" = --question ]; then
+    jobs_prompt_question=1
+    if [ ! -t 0 ]; then jobs_prompt_question=2; fi
+    shift
+  fi
   if [ "${1:-}" = print ]; then
     for jobs_prompt_arg in "$@"; do
       case "$jobs_prompt_arg" in -?*u2*|-u2) jobs_prompt_stderr=1 ;; esac
@@ -955,17 +861,17 @@ jobs_prompt_output() {
   fi
   if [ -n "${ZSH_VERSION:-}" ]; then
     if [ "$jobs_prompt_stderr" = 1 ]; then
-      "$@" 2>&1 | jobs_prompt_filter >&2
+      "$@" 2>&1 | jobs_prompt_filter "$jobs_prompt_question" >&2
       jobs_prompt_status=$(( ${pipestatus[1]} != 0 ? ${pipestatus[1]} : ${pipestatus[2]} ))
     else
-      "$@" | jobs_prompt_filter
+      "$@" | jobs_prompt_filter "$jobs_prompt_question"
       jobs_prompt_status=$(( ${pipestatus[1]} != 0 ? ${pipestatus[1]} : ${pipestatus[2]} ))
     fi
   elif [ -n "${BASH_VERSION:-}" ]; then
-    "$@" | jobs_prompt_filter
+    "$@" | jobs_prompt_filter "$jobs_prompt_question"
     jobs_prompt_status=$(( ${PIPESTATUS[0]} != 0 ? ${PIPESTATUS[0]} : ${PIPESTATUS[1]} ))
   else
-    "$@" | jobs_prompt_filter
+    "$@" | jobs_prompt_filter "$jobs_prompt_question"
     jobs_prompt_status=$?
   fi
   return "$jobs_prompt_status"
@@ -1068,6 +974,7 @@ show_script_intro_and_wait() {
   print -r -- "cobalt API：默认不调用公开托管 API；请通过 JOBS_DOWNLOAD_COBALT_API 指向自建实例。" | jobs_intro_style body
   print -r -- "日志文件：${LOG_FILE}" | jobs_intro_style body
   print -r -- "取消方式：确认前按 Ctrl+C 终止，不会继续执行下载业务。" | jobs_intro_style body
+  print -r -- "停止下载：下载中按 Ctrl+C。本轮未完成的文件会自动删除，已完成的文件会保留。" | jobs_intro_style body
   print -r -- "==========================================================================" | jobs_intro_style title
   echo "" | jobs_intro_style body
   if [[ ! -t 0 ]]; then
@@ -1085,6 +992,8 @@ usage:
   download --backend yt-dlp <url> [yt-dlp 参数...]
   download --backend cobalt <url>
   download --cobalt <url>
+
+下载中按 Ctrl+C 停止。本轮未完成的文件会自动删除，已完成的文件会保留。
 
 backend:
   auto      默认模式；先跑 yt-dlp，失败后在已配置 cobalt API 时自动兜底
@@ -1389,10 +1298,10 @@ jobs_download_unique_path() {
   emulate -L zsh
 
   local target_path="$1"
-  [[ ! -e "$target_path" ]] && print -r -- "$target_path" && return 0
+  [[ ! -e "$target_path" && ! -L "$target_path" ]] && print -r -- "$target_path" && return 0
 
   local stem ext index candidate
-  if [[ "$target_path" == *.* ]]; then
+  if [[ "${target_path:t}" == *.* ]]; then
     stem="${target_path%.*}"
     ext=".${target_path##*.}"
   else
@@ -1402,7 +1311,7 @@ jobs_download_unique_path() {
   index=1
   while true; do
     candidate="${stem} (${index})${ext}"
-    [[ ! -e "$candidate" ]] && print -r -- "$candidate" && return 0
+    [[ ! -e "$candidate" && ! -L "$candidate" ]] && print -r -- "$candidate" && return 0
     index=$((index + 1))
   done
 }
@@ -1438,26 +1347,64 @@ jobs_download_extension_from_url() {
       ;;
   esac
 }
-# 下载 cobalt 返回的单个媒体 URL 到当前目录。
+# 为不支持硬链接的卷独占目标名，再把已下载媒体移到本卷目标路径。
+jobs_download_move_without_link() (
+  emulate -L zsh
+
+  local staged_file="$1" target_path="$2" target_identity="" target_fd
+  zmodload zsh/system || return 1
+  trap '
+    if [[ -n "$target_identity" && ! -L "$target_path" && "$(stat -f "%d:%i" "$target_path" 2>/dev/null)" == "$target_identity" ]]; then
+      command rm -f -- "$target_path"
+    fi
+  ' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  sysopen -o creat,excl,nofollow -w -u target_fd -- "$target_path" 2>/dev/null || return 1
+  target_identity="$(stat -f '%d:%i' "$target_path")" || return 1
+  exec {target_fd}>&-
+  command mv -fh -- "$staged_file" "$target_path"
+)
+# 下载到本轮私有目录，传输成功后再发布 cobalt 媒体文件。
 jobs_download_fetch_url() {
   emulate -L zsh
 
   local url="$1"
   local filename="${2:-}"
-  local safe_filename target_path
+  local safe_filename item_dir staged_file target_path
+  local -a files
+
+  item_dir="$(mktemp -d "$cobalt_stage/media.XXXXXXXX")" || return 1
 
   if [[ -n "$filename" ]]; then
     safe_filename="$(jobs_download_sanitize_filename "$filename")" || safe_filename=""
   fi
   if [[ -n "$safe_filename" ]]; then
-    target_path="$(jobs_download_unique_path "$safe_filename")"
-    info_echo "cobalt: 下载到 ${target_path}"
-    curl -fL --retry 2 --connect-timeout 15 -o "$target_path" -- "$url"
-    return $?
+    info_echo "cobalt: 正在下载 ${safe_filename}"
+    curl -fL --retry 2 --connect-timeout 15 -o "$item_dir/media" -- "$url" || return $?
+    staged_file="$item_dir/media"
+  else
+    info_echo "cobalt: 下载远端文件名"
+    curl -fL --retry 2 --connect-timeout 15 --output-dir "$item_dir" -OJ -- "$url" || return $?
+    files=( "$item_dir"/*(DN.) )
+    if (( ${#files} != 1 )); then
+      error_echo "cobalt: 无法确定下载完成的文件"
+      return 1
+    fi
+    staged_file="${files[1]}"
+    safe_filename="${staged_file:t}"
   fi
 
-  info_echo "cobalt: 下载远端文件名"
-  curl -fL --retry 2 --connect-timeout 15 -OJ -- "$url"
+  while true; do
+    target_path="$(jobs_download_unique_path "$PWD/$safe_filename")"
+    if /bin/link "$staged_file" "$target_path" 2>/dev/null ||
+       jobs_download_move_without_link "$staged_file" "$target_path"; then
+      success_echo "cobalt: 已保存 ${target_path}"
+      return 0
+    fi
+    [[ -e "$target_path" || -L "$target_path" ]] || return 1
+  done
 }
 # 处理 cobalt redirect / tunnel 响应。
 jobs_download_handle_cobalt_single() {
@@ -1478,9 +1425,7 @@ jobs_download_handle_cobalt_picker() {
   emulate -L zsh
 
   local response_file="$1"
-  local index=0
-  local failed=0
-  local total=0
+  local index=0 failed=0 total=0 transfer_status
   local item_url item_type ext filename audio_url audio_filename
 
   while item_url="$(jobs_download_json_get "$response_file" "picker.${index}.url" || true)"; [[ -n "$item_url" ]]; do
@@ -1488,7 +1433,13 @@ jobs_download_handle_cobalt_picker() {
     [[ -z "$item_type" ]] && item_type="item"
     ext="$(jobs_download_extension_from_url "$item_url" "$item_type")"
     filename="$(printf 'cobalt-picker-%02d%s' "$((index + 1))" "$ext")"
-    jobs_download_fetch_url "$item_url" "$filename" || failed=1
+    transfer_status=0
+    jobs_download_fetch_url "$item_url" "$filename" || transfer_status=$?
+    case "$transfer_status" in
+      0) ;;
+      129|130|143) return "$transfer_status" ;;
+      *) failed=1 ;;
+    esac
     total=$((total + 1))
     index=$((index + 1))
   done
@@ -1497,7 +1448,13 @@ jobs_download_handle_cobalt_picker() {
   if [[ -n "$audio_url" ]]; then
     audio_filename="$(jobs_download_json_get "$response_file" "audioFilename" || true)"
     [[ -z "$audio_filename" ]] && audio_filename="cobalt-picker-audio$(jobs_download_extension_from_url "$audio_url" "audio")"
-    jobs_download_fetch_url "$audio_url" "$audio_filename" || failed=1
+    transfer_status=0
+    jobs_download_fetch_url "$audio_url" "$audio_filename" || transfer_status=$?
+    case "$transfer_status" in
+      0) ;;
+      129|130|143) return "$transfer_status" ;;
+      *) failed=1 ;;
+    esac
     total=$((total + 1))
   fi
 
@@ -1540,6 +1497,62 @@ jobs_download_handle_cobalt_response() {
       ;;
   esac
 }
+# 让 yt-dlp 按原参数解析最终路径，媒体和合并文件始终在目标卷内暂存。
+jobs_download_prepare_ytdlp_plugin() {
+  local plugin_dir="$download_work/plugins/jobs-download/yt_dlp_plugins/postprocessor"
+  command mkdir -p -- "$plugin_dir" || return 1
+  command cat > "$plugin_dir/jobs_download_staging.py" <<'EOFPLUGIN'
+import os
+import signal
+import tempfile
+
+from yt_dlp.postprocessor.common import PostProcessor
+
+
+class JobsDownloadStagingPP(PostProcessor):
+    def __init__(self, downloader):
+        super().__init__(downloader)
+        self.output_path = downloader.get_output_path
+        self.stages = {}
+        self.registry = os.path.join(os.environ['JOBS_DOWNLOAD_WORK'], 'stages')
+        downloader.get_output_path = self.staged_output_path
+        signal.signal(signal.SIGINT, self.interrupt)
+
+    @staticmethod
+    def interrupt(signum, _frame):
+        # yt-dlp catches KeyboardInterrupt during live streams and saves the clip.
+        raise SystemExit(128 + signum)
+
+    def staged_output_path(self, dir_type='', filename=None):
+        if dir_type != 'temp' or not filename or self.get_param('simulate'):
+            return self.output_path(dir_type, filename)
+
+        # yt-dlp normally ignores its temp path for absolute output templates.
+        destination = os.path.abspath(self.output_path(filename=filename))
+        directory, name = os.path.split(destination)
+        if directory not in self.stages:
+            os.makedirs(directory, exist_ok=True)
+            temp_dir = os.path.dirname(os.path.abspath(self.output_path('temp', filename)))
+            if temp_dir != directory:
+                os.makedirs(temp_dir, exist_ok=True)
+                if os.stat(temp_dir).st_dev != os.stat(directory).st_dev:
+                    temp_dir = directory
+            stage = tempfile.mkdtemp(prefix='.jobs-download.', dir=temp_dir)
+            try:
+                identity = os.stat(stage)
+                record = os.fsencode(stage) + f'\0{identity.st_dev}:{identity.st_ino}\0'.encode()
+                with open(self.registry, 'ab', buffering=0) as registry:
+                    registry.write(record)
+            except BaseException:
+                os.rmdir(stage)
+                raise
+            self.stages[directory] = stage
+        return os.path.join(self.stages[directory], name)
+
+    def run(self, info):
+        return [], info
+EOFPLUGIN
+}
 # 调用 yt-dlp，并自动使用默认浏览器 cookies。
 jobs_download_run_ytdlp() {
   emulate -L zsh
@@ -1557,7 +1570,12 @@ jobs_download_run_ytdlp() {
     browser="chrome"
   fi
   info_echo "download: using yt-dlp cookies from browser: $browser"
-  yt-dlp --cookies-from-browser "$browser" "$@"
+  if ! jobs_download_prepare_ytdlp_plugin; then
+    error_echo "download: 无法准备 yt-dlp 下载暂存"
+    return 1
+  fi
+  JOBS_DOWNLOAD_WORK="$download_work" yt-dlp --cookies-from-browser "$browser" "$@" \
+    --plugin-dirs "$download_work/plugins" --use-postprocessor JobsDownloadStaging:when=video
 }
 # 调用已配置的 cobalt API，并把响应里的媒体文件下载到当前目录。
 jobs_download_run_cobalt() {
@@ -1578,13 +1596,14 @@ jobs_download_run_cobalt() {
     return 2
   fi
 
-  local api response_file payload auth_header curl_status handle_status
+  local api response_file payload auth_header curl_status
   local -a curl_args
   api="$(jobs_download_cobalt_api_url)" || return 2
-  if ! response_file="$(mktemp "${TMPDIR:-/tmp}/download-cobalt-response.XXXXXX")"; then
-    error_echo "cobalt: 创建临时响应文件失败"
+  if ! cobalt_stage="$(mktemp -d "$PWD/.jobs-download.XXXXXXXX")"; then
+    error_echo "cobalt: 无法在当前目录创建下载暂存"
     return 1
   fi
+  response_file="$download_work/cobalt-response.json"
   payload="$(jobs_download_make_cobalt_payload)"
   auth_header="$(jobs_download_cobalt_auth_header || true)"
 
@@ -1598,15 +1617,11 @@ jobs_download_run_cobalt() {
   curl "${curl_args[@]}"
   curl_status=$?
   if (( curl_status != 0 )); then
-    rm -f "$response_file"
     error_echo "cobalt: API 请求失败，curl exit=${curl_status}"
     return $curl_status
   fi
 
   jobs_download_handle_cobalt_response "$response_file"
-  handle_status=$?
-  rm -f "$response_file"
-  return $handle_status
 }
 # 自动模式先走 yt-dlp，失败后在可用时兜底 cobalt。
 jobs_download_run_auto() {
@@ -1617,6 +1632,9 @@ jobs_download_run_auto() {
     jobs_download_run_ytdlp "$@"
     ytdlp_status=$?
     (( ytdlp_status == 0 )) && return 0
+    case "$ytdlp_status" in
+      129|130|143) return "$ytdlp_status" ;;
+    esac
     warn_echo "download: yt-dlp 下载失败，exit=${ytdlp_status}"
   else
     ytdlp_status=127
@@ -1658,13 +1676,45 @@ jobs_download_dispatch() {
       ;;
   esac
 }
-# 暴露 download 命令业务函数，便于脚本入口和 source 模式复用。
-download() {
+# 回收本轮登记的暂存目录，并检查路径仍指向原来的目录对象。
+jobs_download_cleanup() {
+  local stage identity
+  trap '' HUP INT TERM
+  if [[ -n "$download_work" && -f "$download_work/stages" ]]; then
+    while IFS= read -r -d '' stage && IFS= read -r -d '' identity; do
+      if [[ -d "$stage" && ! -L "$stage" && "$(stat -f '%d:%i' "$stage")" == "$identity" ]]; then
+        command rm -rf -- "$stage" || error_echo "download: 无法清理暂存目录 $stage"
+      fi
+    done < "$download_work/stages"
+  fi
+  if [[ -n "$cobalt_stage" && -d "$cobalt_stage" && ! -L "$cobalt_stage" ]]; then
+    command rm -rf -- "$cobalt_stage" || error_echo "download: 无法清理暂存目录 $cobalt_stage"
+  fi
+  if [[ -n "$download_work" && -d "$download_work" && ! -L "$download_work" ]]; then
+    command rm -rf -- "$download_work" || error_echo "download: 无法清理暂存目录 $download_work"
+  fi
+}
+# 在独立子 Shell 执行下载，退出清理不会改动调用方的信号处理。
+download() (
   emulate -L zsh
 
+  local download_work="" cobalt_stage=""
   jobs_download_parse_args "$@" || return $?
+  if [[ "$JOBS_DOWNLOAD_SHOW_HELP" == 1 || ${#JOBS_DOWNLOAD_FORWARD_ARGS} == 0 ]]; then
+    jobs_download_dispatch
+    return $?
+  fi
+
+  trap 'jobs_download_cleanup' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if ! download_work="$(mktemp -d "${TMPDIR:-/tmp}/jobs-download.XXXXXXXX")"; then
+    error_echo "download: 创建运行暂存目录失败"
+    return 1
+  fi
   jobs_download_dispatch
-}
+)
 # 编排脚本自述和媒体下载流程。
 # 只有独立入口确认后才清空本轮日志并加载业务模块。
 initialize_command_runtime() {

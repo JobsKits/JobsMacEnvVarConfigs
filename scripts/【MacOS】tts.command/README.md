@@ -68,7 +68,7 @@ fzf 选择 TTS 引擎
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、通过 `list` 菜单运行 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-安装 / 同步 `🌍JobsMacEnvVarConfigs` 后执行：
+安装 / 同步 `【MacOS】🌍JobsMacEnvVarConfigs` 后执行：
 
 ```shell
 list

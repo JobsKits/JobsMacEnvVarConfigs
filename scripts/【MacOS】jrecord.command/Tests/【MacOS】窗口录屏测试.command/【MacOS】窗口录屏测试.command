@@ -1057,8 +1057,8 @@ File.write(menu_engine, <<~'ZSH_MENU')
     exit 0
   fi
   print -r -- $'main-token\t12714\tGoogle Chrome\tChrome Main Alpha\t1200×800'
-  if [[ "$*" != *--browsers* ]]; then
-    print -r -- $'other-token\t14000\tSafari\tSafari Main Beta\t900×700'
+  if [[ "$*" != *--browsers* && "${MOCK_MENU_CASE:-}" != refresh ]]; then
+    print -r -- $'finder-token\t14000\tFinder\t项目文件\t900×700'
   fi
   if [[ "$*" == *--include-auxiliary* ]]; then
     for id in 5095 5096 5097 5098; do
@@ -1087,45 +1087,74 @@ end
 data_rows = lambda do |snapshot|
   snapshot.fetch('rows').reject { |line| line.empty? || line.start_with?('@') }
 end
-events = pty_case.call('pty-menu-default-one', [['范围：浏览器 | 普通窗口：1 个', "\e[D"]], menu_base + menu_end)
+default_entry = menu_base + <<~'ZSH'
+  initialize_runtime() { :; }
+  check_environment() { :; }
+  prepare_engine() { :; }
+  ensure_recording_permission() { return 0; }
+  record_target() { print -r -- "RECORD:$TARGET" >> "$TRACE"; }
+  trap 'print -r -- "RESULT:$?" >> "$TRACE"' EXIT
+  main
+ZSH
+events = pty_case.call('pty-default-entry-choose-finder', [
+  ['按回车继续', "\r"], ['范围：全部应用 | 普通窗口：2 个', "Finder\r"],
+  ['确认录制 >', "开始录制\r"]
+], default_entry)
 menus = snapshots.call(events)
-assert.call(menus.length == 1 && data_rows.call(menus.first).length == 1 && menus.first.fetch('header').include?('普通窗口：1 个'), '默认只计一条主窗口，操作行不计入窗口数')
-assert.call(menus.first.fetch('rows').none? { |line| line.start_with?('@aux') } && events.grep(/^ENGINE:/) == ['ENGINE:list --browsers'], '普通菜单无辅助开关且不隐式透传诊断参数')
+windows = data_rows.call(menus.first).map { |row| row.split("\t").first }
+assert.call(menus.length == 2 && windows == %w[main-token finder-token] && menus.first.fetch('header').include?('普通窗口：2 个'), '无参数入口默认列出浏览器与非浏览器的主窗口，操作行不计入窗口数')
+assert.call(events.grep(/^RECORD:/) == ['RECORD:finder-token'] && events.include?('RESULT:0'), '按应用名搜索 Finder 并确认开始，只传递该窗口的 token')
+assert.call(menus.first.fetch('rows').none? { |line| line.start_with?('@aux') } && events.grep(/^ENGINE:/) == ['ENGINE:list'], '默认普通菜单无辅助开关且不添加额外范围参数')
 assert.call(menus.first.fetch('arguments').include?('--info=hidden'), '隐藏 fzf 对操作行的计数，仅显示真实窗口数量')
-events = pty_case.call('pty-menu-explicit-diagnostic', [['诊断窗口（含辅助）：5 个', "\e[D"]], menu_base + "INCLUDE_AUXILIARY=1\n" + menu_end)
+events = pty_case.call('pty-menu-explicit-browsers', [['范围：浏览器 | 普通窗口：1 个', "\e[D"]], menu_base + "parse_arguments --browsers\n" + menu_end)
 menus = snapshots.call(events)
-assert.call(menus.length == 1 && data_rows.call(menus.first).length == 5 && menus.first.fetch('header').include?('范围：浏览器 | 诊断窗口（含辅助）：5 个') && events.include?('ENGINE:list --browsers --include-auxiliary'), '显式诊断模式清楚标注范围和辅助候选数')
+assert.call(menus.length == 1 && data_rows.call(menus.first).map { |row| row.split("\t").first } == ['main-token'] && events.grep(/^ENGINE:/) == ['ENGINE:list --browsers'], '显式浏览器模式的选窗菜单只显示浏览器窗口')
+events = pty_case.call('pty-menu-explicit-diagnostic', [['诊断窗口（含辅助）：6 个', "\e[D"]], menu_base + "parse_arguments --include-auxiliary\n" + menu_end)
+menus = snapshots.call(events)
+assert.call(menus.length == 1 && data_rows.call(menus.first).length == 6 && menus.first.fetch('header').include?('范围：全部应用 | 诊断窗口（含辅助）：6 个') && events.include?('ENGINE:list --include-auxiliary'), '显式诊断模式清楚标注范围和辅助候选数')
 assert.call(menus.first.fetch('rows').none? { |line| line.start_with?('@aux') } && events.include?('RESULT:20'), '诊断模式不暴露普通菜单辅助切换行，左键保留返回码')
 events = pty_case.call('pty-menu-refresh-empty-to-one', [['当前没有可录窗口', "重新加载窗口\r"], ['普通窗口：1 个', "\e[D"]], menu_base + "export MOCK_MENU_CASE=refresh\n" + menu_end)
 menus = snapshots.call(events)
 assert.call(menus.length == 2 && menus.first.fetch('header').include?('普通窗口：0 个') && menus.first.fetch('header').include?('当前没有可录窗口') && data_rows.call(menus.first).empty?, '空态属于当前 header，操作入口仍可用且窗口数量为零')
 assert.call(menus.last.fetch('header').include?('普通窗口：1 个') && !menus.last.fetch('header').include?('当前没有可录窗口') && data_rows.call(menus.last).length == 1, '重新加载从零到一时当前 header 清除空态')
 assert.call(events.grep(/^OUTSIDE_MENU:/).empty? && events.grep(/^FORBIDDEN_MENU/).empty?, '空态不输出框外历史日志，重载和取消均不进入业务')
-events = pty_case.call('pty-menu-scope-no-auxiliary', [['范围：浏览器 | 普通窗口：1 个', "切换浏览器\r"], ['范围：全部应用 | 普通窗口：2 个', "\e[D"]], menu_base + menu_end)
+events = pty_case.call('pty-menu-scope-no-auxiliary', [
+  ['范围：全部应用 | 普通窗口：2 个', "切换浏览器\r"],
+  ['范围：浏览器 | 普通窗口：1 个', "切换浏览器\r"],
+  ['范围：全部应用 | 普通窗口：2 个', "\e[D"]
+], menu_base + menu_end)
 menus = snapshots.call(events)
-assert.call(menus.length == 2 && events.grep(/^ENGINE:/) == ['ENGINE:list --browsers', 'ENGINE:list'] && menus.last.fetch('header').include?('范围：全部应用 | 普通窗口：2 个'), '切换范围只改变浏览器或全部应用，不隐式包含辅助候选')
+assert.call(menus.length == 3 && events.grep(/^ENGINE:/) == ['ENGINE:list', 'ENGINE:list --browsers', 'ENGINE:list'] && menus.last.fetch('header').include?('范围：全部应用 | 普通窗口：2 个'), '默认全部应用可切换到浏览器和返回全部应用，始终只列出普通窗口')
 assert.call(menus.all? { |menu| menu.fetch('rows').none? { |line| line.start_with?('@aux') } } && events.include?('RESULT:20'), '范围切换后无辅助开关且保持返回语义')
 
 # 使用真实fzf并仅观察argv，验证重入保留查询及候选变化清空。
 query_twice = menu_base + "choose_window || exit $?\nchoose_window\nresult=$?\nprint -r -- \"RESULT:$result\" >> \"$TRACE\"\n"
-events = pty_case.call('pty-query-retained', [['普通窗口：1 个', "Alpha\r"], ['普通窗口：1 个', "\e[D"]], query_twice)
+events = pty_case.call('pty-query-retained', [['普通窗口：2 个', "Alpha\r"], ['普通窗口：2 个', "\e[D"]], query_twice)
 menus = snapshots.call(events)
 assert.call(menus.length == 2 && menus.last.fetch('arguments').include?('--query=Alpha') && events.include?('RESULT:20'), '候选未变时重入保留真实fzf查询')
-query_changed = menu_base + "choose_window || exit $?\nALL_WINDOWS=1\nchoose_window\nresult=$?\nprint -r -- \"RESULT:$result\" >> \"$TRACE\"\n"
-events = pty_case.call('pty-query-cleared', [['普通窗口：1 个', "Alpha\r"], ['普通窗口：2 个', "\e[D"]], query_changed)
+query_changed = menu_base + "choose_window || exit $?\nparse_arguments --browsers\nchoose_window\nresult=$?\nprint -r -- \"RESULT:$result\" >> \"$TRACE\"\n"
+events = pty_case.call('pty-query-cleared', [['普通窗口：2 个', "项目文件\r"], ['普通窗口：1 个', "\e[D"]], query_changed)
 menus = snapshots.call(events)
-assert.call(menus.length == 2 && menus.last.fetch('arguments').include?('--query=') && !menus.last.fetch('arguments').include?('--query=Alpha') && events.include?('RESULT:20'), '候选变化后清空失效查询并保留左返回')
+assert.call(menus.length == 2 && menus.last.fetch('arguments').include?('--query=') && events.include?('RESULT:20'), '可按中文窗口标题搜索，切换范围后清空失效查询并保留左返回')
 
 # 范围开关独立透传；非交互列窗不应附带未授权的辅助范围。
 scope_base = <<~'ZSH'
-  ENGINE="$SCOPE_ENGINE"
   ensure_recording_permission() { return 0; }
 ZSH
-_, _, status, events = run_shell.call('list-auxiliary', scope_base + "MODE=list\nINCLUDE_AUXILIARY=1\nrun_business\n")
-assert.call(status == 0 && events.include?('ENGINE:list --browsers --include-auxiliary'), 'list 显式包含辅助窗口')
-_, _, status, events = run_shell.call('list-all-normal', scope_base + "MODE=list\nALL_WINDOWS=1\nrun_business\n")
-assert.call(status == 0 && events.include?('ENGINE:list') && events.grep(/--include-auxiliary/).empty?, '--all 不隐式包含辅助窗口')
+list_base = scope_base + "ENGINE=\"$MENU_ENGINE\"\n"
+[
+  ['default', '--list', 'ENGINE:list', %w[12714 14000]],
+  ['all', '--list --all', 'ENGINE:list', %w[12714 14000]],
+  ['browsers', '--list --browsers', 'ENGINE:list --browsers', %w[12714]],
+  ['auxiliary', '--list --include-auxiliary', 'ENGINE:list --include-auxiliary', %w[12714 14000 5095 5096 5097 5098]],
+  ['browsers-auxiliary', '--list --browsers --include-auxiliary', 'ENGINE:list --browsers --include-auxiliary', %w[12714 5095 5096 5097 5098]]
+].each do |name, options, engine_call, expected_ids|
+  output, _, status, events = run_shell.call("list-#{name}", list_base + "parse_arguments #{options}\nrun_business\n")
+  ids = output.lines.drop(1).map { |row| row.split("\t").first }
+  assert.call(status == 0 && events.grep(/^ENGINE:/) == [engine_call] && ids == expected_ids, "列窗范围和窗口 ID 正确：#{options}")
+end
 _, _, status, events = run_shell.call('resolve-auxiliary', scope_base + <<~'ZSH')
+  ENGINE="$SCOPE_ENGINE"
   MODE=interactive
   WINDOW_ID=12
   YES=1

@@ -615,7 +615,7 @@ install_safe_wrappers() {
   function _jobs_python_has_authorization() { return 0; }
   function jobs_brew_activate() { return 0; }
   function brew_cask_local_app_path() {
-    [[ "$1" == vlc ]] && print -r -- "$MOCK_ROOT/VLC.app"
+    [[ "$1" == iina ]] && print -r -- "$MOCK_ROOT/IINA.app"
   }
 }
 # 脚本退出时清理；不在初始化函数内注册局部 EXIT trap。
@@ -653,16 +653,16 @@ reset_fixture() {
 # 只创建临时 App 元数据，不能碰真实 /Applications。
 prepare_manual_app_fixture() {
   export MOCK_BREW_MODE=manual-app
-  /bin/mkdir -p "$TEST_ROOT/VLC.app/Contents"
-  /bin/cat > "$TEST_ROOT/VLC.app/Contents/Info.plist" <<'APP_PLIST'
+  /bin/mkdir -p "$TEST_ROOT/IINA.app/Contents"
+  /bin/cat > "$TEST_ROOT/IINA.app/Contents/Info.plist" <<'APP_PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleShortVersionString</key><string>3.0.24</string>
-<key>CFBundleVersion</key><string>3.0.24</string>
+<key>CFBundleShortVersionString</key><string>1.5.1</string>
+<key>CFBundleVersion</key><string>1.5.1</string>
 </dict></plist>
 APP_PLIST
-  print -r -- '{"casks":[{"token":"vlc","version":"3.0.24","bundle_version":"3.0.24","bundle_short_version":"3.0.24","artifacts":[{"app":["VLC.app"]}]}]}' > "$TEST_ROOT/cask.json"
+  print -r -- '{"casks":[{"token":"iina","version":"1.5.1","bundle_version":null,"bundle_short_version":null,"artifacts":[{"app":["IINA.app"],"target":"/Applications/IINA.app"}]}]}' > "$TEST_ROOT/cask.json"
 }
 # 检查调用次数与最终状态，避免只匹配展示文案。
 assert_equal() {
@@ -794,20 +794,20 @@ test_repeated_lock_is_bounded() {
 # 手动安装但版本确证最新时只核验，不接管、覆盖、安装或升级 App。
 test_manual_app_current() {
   prepare_manual_app_fixture
-  jobs_update_brew_cask_one vlc || return 1
+  jobs_update_brew_cask_one iina || return 1
   assert_equal 0 "$JOBS_UPDATE_SKIP_COUNT" || return 1
   assert_equal 0 "$JOBS_UPDATE_FAILURE_COUNT" || return 1
-  /usr/bin/grep -Fq '版本 3.0.24 已与 Homebrew 当前稳定版本核对一致' "$LOG_FILE" || return 1
+  /usr/bin/grep -Fq '版本 1.5.1 已与 Homebrew 当前稳定版本核对一致' "$LOG_FILE" || return 1
   ! /usr/bin/grep -Eq '^(install|upgrade|reinstall|adopt)' "$TEST_ROOT/calls"
 }
 # 本地版本落后和独立构建号都不能据短版本号误报已完成。
 test_manual_app_version_mismatch() {
   local key value
-  for key value in CFBundleShortVersionString 3.0.23 CFBundleVersion 999; do
+  for key value in CFBundleShortVersionString 1.5.0 CFBundleVersion 183; do
     reset_fixture
     prepare_manual_app_fixture
-    /usr/bin/plutil -replace "$key" -string "$value" "$TEST_ROOT/VLC.app/Contents/Info.plist" || return 1
-    jobs_update_brew_cask_one vlc || return 1
+    /usr/bin/plutil -replace "$key" -string "$value" "$TEST_ROOT/IINA.app/Contents/Info.plist" || return 1
+    jobs_update_brew_cask_one iina || return 1
     assert_equal 1 "$JOBS_UPDATE_SKIP_COUNT" || return 1
     ! /usr/bin/grep -Fq '已与 Homebrew 当前稳定版本核对一致' "$LOG_FILE" || return 1
   done
@@ -816,16 +816,16 @@ test_manual_app_version_mismatch() {
 test_manual_app_invalid_metadata() {
   local metadata
   for metadata in \
-    '{"casks":[{"token":"vlc","version":"latest","artifacts":[{"app":["VLC.app"]}]}]}' \
-    '{"casks":[{"token":"vlc","version":"3.0.24,1","artifacts":[{"app":["VLC.app"]}]}]}' \
-    '{"casks":[{"token":"vlc","version":"3.0.24","bundle_version":"999","artifacts":[{"app":["VLC.app"]}]}]}' \
-    '{"casks":[{"token":"other","version":"3.0.24","artifacts":[{"app":["VLC.app"]}]}]}' \
-    '{"casks":[{"token":"vlc","version":"3.0.24","artifacts":[{"app":["Other.app"]}]}]}' \
+    '{"casks":[{"token":"iina","version":"latest","artifacts":[{"app":["IINA.app"]}]}]}' \
+    '{"casks":[{"token":"iina","version":"1.5.1,1","artifacts":[{"app":["IINA.app"]}]}]}' \
+    '{"casks":[{"token":"iina","version":"1.5.1","bundle_version":"999","artifacts":[{"app":["IINA.app"]}]}]}' \
+    '{"casks":[{"token":"other","version":"1.5.1","artifacts":[{"app":["IINA.app"]}]}]}' \
+    '{"casks":[{"token":"iina","version":"1.5.1","artifacts":[{"app":["Other.app"]}]}]}' \
     '{"casks":[]}' 'invalid json'; do
     reset_fixture
     prepare_manual_app_fixture
     print -r -- "$metadata" > "$TEST_ROOT/cask.json"
-    jobs_update_brew_cask_one vlc || return 1
+    jobs_update_brew_cask_one iina || return 1
     assert_equal 1 "$JOBS_UPDATE_SKIP_COUNT" || return 1
     ! /usr/bin/grep -Fq '已与 Homebrew 当前稳定版本核对一致' "$LOG_FILE" || return 1
   done

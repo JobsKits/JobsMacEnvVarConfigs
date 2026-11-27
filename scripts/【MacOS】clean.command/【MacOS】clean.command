@@ -3,7 +3,7 @@
 # - 脚本名称：【MacOS】clean.command
 # - 核心用途：先可选进行 Xcode 六组精确选择，再清理历史、用户／Homebrew 缓存和失效开发 App 图标；残留模拟器登记统一归前置选择。
 # - 影响范围：仅最终确认后处理所选开发资料／设备；归档移废纸篓可恢复，其它选中资料可能永久删除。常规步骤另确认后清理缓存、历史与 App 登记，并刷新 Spotlight／Dock。
-# - 运行提示：开发阶段回车进入扫描，任意输入加回车跳过；fzf 分组选择后回车执行，非空输入跳过并进入常规阶段。常规阶段回车确认，失败后回车仅重试失败步骤，非空输入停止，Ctrl+C／EOF 取消。
+# - 运行提示：先阅读自述，按回车继续。开发阶段回车进入扫描，任意输入加回车跳过；检测到进程时回车主动结束已列出的本用户进程，非空输入跳过阶段；fzf 分组选择后回车执行，左方向键返回重选，非空输入跳过并进入常规阶段。常规阶段回车确认，失败后回车仅重试失败步骤，非空输入停止，Ctrl+C／EOF 取消。
 # - 失败诊断：具体系统错误同步打印到终端并写入日志，保留原失败与取消状态。
 
 # >>> Jobs terminal style protection v1 >>>
@@ -571,104 +571,109 @@ jobs_list_intro_read() {
 # 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
 # 输出当前脚本内的 Homebrew 健康诊断。
 # JOBS_INPUT_CHOICE_STYLE_BEGIN
-# 仅显式询问渲染青色粗体题干；选项沿用绿／红，不读取答案或改变业务。
+# 等待输入的提示整段红色加粗，保留原读取方式。
 jobs_prompt_color_ready() {
-  env | LC_ALL=C /usr/bin/grep -qiE '^(SOURCETREE|SOURCE_TREE)' && return 1
+  env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null && return 1
   [ -z "${NO_COLOR+x}" ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
     [ "${PLAIN_OUTPUT:-0}" != 1 ] && [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]
 }
-# 原生 awk 分段着色；题干模式仅由read提示启用，普通日志不追加青色。
+# 使用原生 awk 按实际输出类型显示提示与普通文本。
 jobs_prompt_format() {
   # 中文字符类按UTF-8字符处理，仅约束此awk进程，保留调用者locale。
-  LC_ALL=en_US.UTF-8 /usr/bin/awk -v color="${1:-0}" -v lines="${2:-0}" -v keep="${3:-0}" -v question="${4:-0}" '
-    function typedEnter(value, start, prefix) {
-      prefix = substr(value, 1, start - 1)
-      gsub(/[“”‘’「」『』"]/, "", prefix)
-      gsub(sprintf("%c", 39), "", prefix)
-      if (prefix ~ /(空格|[Ss][Pp][Aa][Cc][Ee])[[:space:]]*(后|再|并|[Tt][Hh][Ee][Nn])?[[:space:]]*$/) return 1
-      return prefix ~ /(输入|键入|填写|[Tt]ype)[^；;|]*[[:alnum:]_+-]+[[:space:]]*(后|再|并)?[[:space:]]*$/
+  LC_ALL=en_US.UTF-8 /usr/bin/awk -v color="${1:-0}" -v lines="${2:-0}" -v question="${3:-0}" '
+    # URL 范围只在展示文本上识别；不会改写真实请求或输出数据。
+    function urlInit() {
+      urlPattern = "[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]<>\"" sprintf("%c", 39) esc "]+"
+      urlPunctuationCount = split("，|。|；|：|！|？|、|（|）|【|】|《|》|「|」|『|』|“|”|‘|’", urlPunctuation, "\\|")
     }
-    function greenPosition(value, token, start) {
-      if (match(value, /(直接|仅|只需|只|按下|按)?[[:space:]]*(回车|回車)/)) {
-        start = RSTART
-        return typedEnter(value, start) ? 0 : start
+    function urlCount(value, token, total, idx) {
+      total = 0
+      for (idx = 1; idx <= length(value); idx++) if (substr(value, idx, 1) == token) total++
+      return total
+    }
+    function urlTrim(value, idx, at, last) {
+      for (idx = 1; idx <= urlPunctuationCount; idx++) {
+        at = index(value, urlPunctuation[idx])
+        if (at) value = substr(value, 1, at - 1)
       }
-      if (!match(value, /(^|[^[:alnum:]_])([Ee][Nn][Tt][Ee][Rr]|[Rr][Ee][Tt][Uu][Rr][Nn])([^[:alnum:]_]|$)/)) return 0
-      start = RSTART
-      token = substr(value, RSTART, RLENGTH)
-      match(token, /[Ee][Nn][Tt][Ee][Rr]|[Rr][Ee][Tt][Uu][Rr][Nn]/)
-      start += RSTART - 1
-      return typedEnter(value, start) ? 0 : start
-    }
-    function segment(value, inherited, is_question, start, kind, prefix, body, red, green, connector, left, right, splitAt) {
-      if (value == "") return value
-      kind = inherited
-      start = 1
-      if (!kind) {
-        if (match(value, /(输入)?(任意|任何)(非空)?(字符|内容|输入|键)|非空(字符|内容|输入)?|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key/)) {
-          red = RSTART
-        }
-        green = greenPosition(value)
-        if (red && green && green < red) {
-          left = substr(value, 1, red - 1)
-          right = substr(value, red)
-          connector = ""
-          if (match(left, /(或者|或)[[:space:]]*$/)) {
-            connector = substr(left, RSTART)
-            left = substr(left, 1, RSTART - 1)
-          }
-          return segment(left, 0, is_question) connector segment(right, 31, 0)
-        }
-        if (red && green && red < green && match(value, /或[[:space:]]*(直接|仅|只需|只|按下|按)?(回车|回車)/)) {
-          splitAt = RSTART
-          return segment(substr(value, 1, splitAt - 1), 31, is_question) "或" segment(substr(value, splitAt + length("或")), 0, 0)
-        }
-        if (red) {
-          kind = 31
-          start = red
-        } else if (green) {
-          kind = 32
-          start = green
-        }
+      while (length(value)) {
+        last = substr(value, length(value), 1)
+        if (index(".,;:!?", last) > 0 || (last == ")" && urlCount(value, ")") > urlCount(value, "(")) ||
+            (last == "]" && urlCount(value, "]") > urlCount(value, "[")) || (last == "}" && urlCount(value, "}") > urlCount(value, "{"))) {
+          value = substr(value, 1, length(value) - 1)
+        } else break
       }
-      if (!color) return value
-      if (!kind) return is_question && value !~ /^[[:space:]]*$/ ? esc "[1;36m" value esc "[0m" : value
-      prefix = substr(value, 1, start - 1)
-      body = substr(value, start)
-      if (is_question && prefix !~ /^[[:space:]]*$/) prefix = esc "[1;36m" prefix esc "[0m"
-      return prefix esc "[1;" kind "m" body esc "[0m"
+      return value
     }
-    function render(value, output, part, boundary, inherited, kind, consumed, depth, original, question_body) {
-      original = value
-      gsub(esc "\\[[0-9;]*m", "", value)
-      if (color && keep && !greenPosition(value) && value !~ /(任意|任何|非空|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key)/) return original
+    function urlClean(value, preserve, output, token, start, size) {
+      gsub(esc "\\][^" esc sprintf("%c", 7) "]*(" sprintf("%c", 7) "|" esc "\\\\)", "", value)
       output = ""
-      inherited = 0
-      depth = 0
-      question_body = question
-      while (match(value, /[；;\/|，,、？?：:=＝（）()\[\]【】]/)) {
-        part = substr(value, 1, RSTART - 1)
-        boundary = substr(value, RSTART, RLENGTH)
-        consumed = RSTART + RLENGTH
-        output = output segment(part, inherited, question_body) boundary
-        if (inherited || greenPosition(part) || part ~ /(任意|任何|非空|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key)/) question_body = 0
-        if (boundary ~ /[（(\[【]/) {
-          depth++
-          if (part ~ /(任意|任何|非空|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key)/) inherited = 31
-          else if (greenPosition(part)) inherited = 32
-        } else if (boundary ~ /[）)\]】]/) {
-          if (depth) depth--
-        } else if (boundary ~ /[：:=＝]/) {
-          if (!inherited) {
-            if (part ~ /(任意|任何|非空|其它输入|其他输入)/) inherited = 31
-            else if (greenPosition(part)) inherited = 32
-          }
-        } else if (!depth) inherited = 0
-        value = substr(value, consumed)
+      while (match(value, esc "\\[[0-?]*[ -/]*[@-~]")) {
+        start = RSTART; size = RLENGTH; token = substr(value, start, size)
+        output = output substr(value, 1, start - 1)
+        if (preserve && token ~ /m$/) output = output token
+        value = substr(value, start + size)
       }
-      return output segment(value, inherited, question_body) (question && color ? esc "[0m" : "")
+      return output value
     }
-    BEGIN { esc = sprintf("%c", 27); first = 1 }
+    # 保存原 SGR 的有效序列；RGB 中的零值不能误认为整体复位。
+    function urlTrack(tokens, token, code, idx, total, reset, fields) {
+      while (match(tokens, esc "\\[[0-9;:]*m")) {
+        token = substr(tokens, RSTART, RLENGTH)
+        tokens = substr(tokens, RSTART + RLENGTH)
+        code = substr(token, 3, length(token) - 3); reset = (code == "")
+        total = split(code, fields, ";")
+        for (idx = 1; idx <= total; idx++) {
+          if (fields[idx] == "0") reset = 1
+          if ((fields[idx] == "38" || fields[idx] == "48" || fields[idx] == "58") && idx < total) {
+            if (fields[idx + 1] == "2") idx += 4
+            else if (fields[idx + 1] == "5") idx += 2
+          }
+        }
+        if (reset) urlActive = ""
+        urlActive = urlActive token
+      }
+    }
+    # 用可见字符位置映射原 SGR，URL 内已有样式也会重新覆为绿下划线。
+    function urlRender(value, output, visible, rest, key, at, size, token, idx, offset, url, inURL) {
+      value = urlClean(value, color)
+      if (!color) return value
+      for (key in urlStyles) delete urlStyles[key]
+      for (key in urlStarts) delete urlStarts[key]
+      for (key in urlEnds) delete urlEnds[key]
+      visible = ""; rest = value
+      while (match(rest, esc "\\[[0-9;:]*m")) {
+        at = RSTART; size = RLENGTH; token = substr(rest, at, size)
+        visible = visible substr(rest, 1, at - 1)
+        urlStyles[length(visible) + 1] = urlStyles[length(visible) + 1] token
+        rest = substr(rest, at + size)
+      }
+      visible = visible rest; rest = visible; offset = 0
+      while (match(rest, urlPattern)) {
+        at = RSTART; size = RLENGTH; url = urlTrim(substr(rest, at, size))
+        urlStarts[offset + at] = 1; urlEnds[offset + at + length(url) - 1] = 1
+        offset += at + length(url) - 1; rest = substr(visible, offset + 1)
+      }
+      output = ""; inURL = 0
+      for (idx = 1; idx <= length(visible) + 1; idx++) {
+        if (idx in urlStyles) {
+          token = urlStyles[idx]; output = output token; urlTrack(token)
+          if (inURL) output = output esc "[32;4m"
+        }
+        if (idx > length(visible)) break
+        if (idx in urlStarts) { output = output esc "[32;4m"; inURL = 1 }
+        output = output substr(visible, idx, 1)
+        if (idx in urlEnds) { output = output esc "[0m" urlActive; inURL = 0 }
+      }
+      return output
+    }
+    # 明确等待输入的提示覆盖原样式，普通输出保留原样式和 URL 高亮。
+    function render(value) {
+      if (!question) return urlRender(value)
+      value = urlClean(value, 0)
+      return color && value != "" ? esc "[1;31m" value esc "[0m" : value
+    }
+    BEGIN { esc = sprintf("%c", 27); first = 1; urlInit() }
     {
       if (lines == 2) {
         if (!first) printf "%s\n", render(pending)
@@ -693,23 +698,29 @@ jobs_prompt_format() {
 jobs_prompt_render() {
   local jobs_prompt_color=0
   if [ -t 0 ] && [ -t 2 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
-  printf "%s" "$1" | jobs_prompt_format "$jobs_prompt_color" 0 0 1
+  printf "%s" "$1" | jobs_prompt_format "$jobs_prompt_color" 0 1
 }
 # 仅放在显示链末端；tee 在此函数之前接收纯文本，不把 ANSI 写入日志。
 jobs_prompt_stream() {
   local jobs_prompt_color=0
   if [ -t 1 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
-  jobs_prompt_format "$jobs_prompt_color" 1 1
+  jobs_prompt_format "$jobs_prompt_color" 1
 }
 # 显示管道保留原末尾换行；只删除本轮追加的最后一个结束标记。
 jobs_prompt_filter() {
-  local jobs_prompt_color=0
-  if [ -t 1 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
-  { /bin/cat; printf '\001'; } | jobs_prompt_format "$jobs_prompt_color" 2 1
+  local jobs_prompt_color=0 jobs_prompt_question=0
+  case "${1:-0}" in 1|2|--question) jobs_prompt_question=1 ;; esac
+  if [ "${1:-0}" != 2 ] && [ -t 1 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
+  { /bin/cat; printf '\001'; } | jobs_prompt_format "$jobs_prompt_color" 2 "$jobs_prompt_question"
 }
 # 仅包装原 printf/echo/print 展示，原参数、尾换行与显示命令退出码保持不变。
 jobs_prompt_output() {
-  local jobs_prompt_status=0 jobs_prompt_stderr=0 jobs_prompt_arg="" jobs_prompt_previous=""
+  local jobs_prompt_status=0 jobs_prompt_stderr=0 jobs_prompt_arg="" jobs_prompt_previous="" jobs_prompt_question=0
+  if [ "${1:-}" = --question ]; then
+    jobs_prompt_question=1
+    if [ ! -t 0 ]; then jobs_prompt_question=2; fi
+    shift
+  fi
   if [ "${1:-}" = print ]; then
     for jobs_prompt_arg in "$@"; do
       case "$jobs_prompt_arg" in -?*u2*|-u2) jobs_prompt_stderr=1 ;; esac
@@ -720,17 +731,17 @@ jobs_prompt_output() {
   fi
   if [ -n "${ZSH_VERSION:-}" ]; then
     if [ "$jobs_prompt_stderr" = 1 ]; then
-      "$@" 2>&1 | jobs_prompt_filter >&2
+      "$@" 2>&1 | jobs_prompt_filter "$jobs_prompt_question" >&2
       jobs_prompt_status=$(( ${pipestatus[1]} != 0 ? ${pipestatus[1]} : ${pipestatus[2]} ))
     else
-      "$@" | jobs_prompt_filter
+      "$@" | jobs_prompt_filter "$jobs_prompt_question"
       jobs_prompt_status=$(( ${pipestatus[1]} != 0 ? ${pipestatus[1]} : ${pipestatus[2]} ))
     fi
   elif [ -n "${BASH_VERSION:-}" ]; then
-    "$@" | jobs_prompt_filter
+    "$@" | jobs_prompt_filter "$jobs_prompt_question"
     jobs_prompt_status=$(( ${PIPESTATUS[0]} != 0 ? ${PIPESTATUS[0]} : ${PIPESTATUS[1]} ))
   else
-    "$@" | jobs_prompt_filter
+    "$@" | jobs_prompt_filter "$jobs_prompt_question"
     jobs_prompt_status=$?
   fi
   return "$jobs_prompt_status"
@@ -889,6 +900,7 @@ clean - 磁盘空间清理
 ============================================================
 
 功能：
+  - 可先扫描并选择 Xcode 的 Device Support、Simulators、SwiftUI Previews、DerivedData、Archives 和 Caches。
   - 清空 zsh 历史和 zsh_sessions 残留。
   - 完整枚举用户缓存候选，明确勾选并核对最终范围后才处理；未选项目保留。
   - 将 Spotlight 收录且无法在 macOS 打开的 Apple 平台构建 App 移入废纸篓。
@@ -901,8 +913,9 @@ clean - 磁盘空间清理
   - 保护规则按实际结构与权限判断，不依赖本机用户名、工程路径或特定开发环境目录名。
   - 选中的普通缓存直接删除，不经过废纸篓；应用后续可能重新生成缓存。
   - 常规清理失败后列出未完成步骤；回车仅重试失败步骤，任意非空输入停止，EOF / Ctrl+C 取消。
-  - fzf 中 Enter 勾选，Space 确认；未勾选时取当前行，已有选择不增加光标项，默认跳过与最终确认保留。
-  - Xcode 最终范围回车确认，任意非空输入跳过；Xcode 失败仍进入常规清理，最终保留未完成状态。
+  - fzf 中 Enter 勾选，Space 确认；未勾选时取当前行，已有选择不增加光标项；用户缓存默认焦点为全选，删除前仍须确认，也可按左方向键重选。
+  - Xcode 扫描及清理前检查 Xcode 和 xcodebuild。检测到运行中的进程时，回车主动结束已列出的本用户进程，任意字符后回车跳过 Xcode 清理。
+  - Xcode 最终范围回车确认，左方向键返回重选，任意非空输入跳过；Xcode 失败仍进入常规清理，最终保留未完成状态。
   - 重试仍执行原有安全检查，不自动提权或修改权限；每轮结果追加到同一日志。
   - 删除、移动、备份或查询失败的具体系统错误同时打印到终端并写入日志。
   - 只移动用户目录中 Build/Products 或 build/*-iphone 等开发输出下的 .app。
@@ -916,19 +929,30 @@ clean - 磁盘空间清理
 ============================================================
 EOFREADME
 }
-# 打印完整自述，并沿用终端 clean 的回车确认。
-show_script_intro_and_wait() {
+# 在检查或扫描之前展示完整自述并等待回车。
+jobs_clean_confirm_start() {
   emulate -L zsh
-  if (( ${JOBS_CLEAN_XCODE_RESULT:-0} == 0 )); then
-    clear 2>/dev/null || true
-  fi
   jobs_clean_show_intro
   if [[ ! -t 0 ]]; then
     print -u2 -r -- '当前没有可交互输入，请在终端中重新运行。'
     return 1
   fi
   local answer=""
-  if ! IFS= jobs_list_intro_read -r "?$(jobs_prompt_render '👉 已了解缓存、历史、构建 App 和失效模拟器登记的清理范围，按回车继续；任意非空输入或 Ctrl+C 取消：')" answer; then
+  if ! IFS= jobs_list_intro_read -r "?$(jobs_prompt_render '👉 已阅读清理自述，按回车继续；任意非空输入或 Ctrl+C 取消：')" answer || [[ -n "$answer" ]]; then
+    print -r -- '已取消清理，未扫描或执行清理。'
+    return 130
+  fi
+}
+# 在常规清理之前单独展示范围并等待确认。
+show_script_intro_and_wait() {
+  emulate -L zsh
+  print -r -- '常规清理范围：zsh 历史、用户／Homebrew 缓存、开发 App 与相关登记。' | jobs_intro_style body
+  if [[ ! -t 0 ]]; then
+    print -u2 -r -- '当前没有可交互输入，请在终端中重新运行。'
+    return 1
+  fi
+  local answer=""
+  if ! IFS= jobs_list_intro_read -r "?$(jobs_prompt_render '👉 是否继续常规清理？按回车继续；任意非空输入或 Ctrl+C 取消：')" answer; then
     print -r -- '无法读取确认输入，已取消 clean，未执行常规清理。' | jobs_intro_style body
     return 1
   fi
@@ -1086,7 +1110,7 @@ jobs_clean_cache_snapshot() (
   (( count > 0 )) || return 2
   return 0
 )
-# 全选只展开本轮冻结候选；未勾选时确认当前行，默认行仍是跳过。
+# 全选只展开本轮冻结候选，清理前仍需核对范围。
 jobs_clean_cache_select_candidates() {
   emulate -L zsh
   local rows="$1" picker="" picked="" line="" key="" code=0 all_selected=0 skip_selected=0
@@ -1095,8 +1119,8 @@ jobs_clean_cache_select_candidates() {
   picker="$(command -v fzf 2>/dev/null)" || { print -u2 -r -- '缺少健康的fzf，用户缓存未删除。'; return 1; }
   "$picker" --version >/dev/null 2>&1 || return 1
   picked="$(FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' "$picker" --multi --no-sort --reverse --delimiter=$'\t' --with-nth=2.. \
-    --bind='load:pos(2),up:up,down:down,tab:down,shift-tab:up,enter:toggle,space:accept-non-empty,esc:abort,left:abort' \
-    --header='用户缓存：首行全选、次行跳过（默认）；↑↓/Tab移动；Enter勾选/取消；Space确认，未勾选则取当前行；Esc/←取消' \
+    --bind='load:pos(1),up:up,down:down,tab:down,shift-tab:up,enter:toggle,space:accept-non-empty,esc:abort,left:abort' \
+    --header='用户缓存：首行全选（默认焦点）、次行跳过；↑↓/Tab移动；Enter勾选/取消；Space确认，未勾选则取当前行；Esc/←取消' \
     --prompt='用户缓存 > ' < "$rows")" || code=$?
   (( code == 0 )) || return "$code"
   [[ -n "$picked" && "$picked" != __EMPTY__ && "$picked" != __EMPTY__$'\n'* ]] || return 0
@@ -1119,14 +1143,42 @@ jobs_clean_cache_select_candidates() {
   fi
   return 0
 }
-# 明确列出通过检查的准确范围；非空输入跳过，输入结束传播取消。
-jobs_clean_cache_confirm_selected() {
+# 只在最终范围上读取方向键；返回20用于重选，2仍表示跳过本阶段。
+jobs_clean_read_selection_review() (
   emulate -L zsh
-  local answer=""
+  local key="" prefix="" direction="" terminal_mode=""
+  local -i has_text=0
+  if [[ -t 0 ]]; then
+    terminal_mode="$(/bin/stty -g <&0)" || return 130
+    trap '/bin/stty "$terminal_mode" <&0' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    /bin/stty -icanon -echo -isig min 1 time 0 <&0 || return 130
+  fi
+  print -u2 -n -r -- "$(jobs_prompt_render "$1")"
+  while IFS= builtin read -rsk1 -u 0 key; do
+    case "$key" in
+      $'\r'|$'\n') print -u2; return "$(( has_text ? 2 : 0 ))" ;;
+      $'\e')
+        print -u2
+        IFS= builtin read -rsk1 -u 0 -t 0.12 prefix || return 130
+        [[ "$prefix" == '[' || "$prefix" == 'O' ]] || return 130
+        IFS= builtin read -rsk1 -u 0 -t 0.12 direction || return 130
+        [[ "$direction" == D ]] || return 130
+        return 20
+        ;;
+      $'\003'|$'\004') break ;;
+      *) has_text=1 ;;
+    esac
+  done
+  print -u2
+  return 130
+)
+# 明确列出通过检查的准确范围；可返回重选，跳过与中止分别传播。
+jobs_clean_cache_confirm_selected() {
   [[ -t 0 ]] || return 130
-  IFS= builtin read -r "?$(jobs_prompt_render '确认仅删除以上已选用户缓存？[回车确认 / 任意字符后回车跳过用户缓存]：')" answer || return 130
-  [[ -z "$answer" ]] || return 2
-  return 0
+  jobs_clean_read_selection_review '确认仅删除以上已选用户缓存？[回车确认 / ← 返回重选 / 任意字符后回车跳过 / Esc 或 Ctrl+C 取消]：'
 }
 # 检查当前树是首次授权树的子集，重试不能接纳新建或被替换的成员。
 jobs_clean_cache_matches_original() {
@@ -1182,7 +1234,7 @@ jobs_clean_user_caches() {
   (( JOBS_CLEAN_CONFIRMED == 1 )) || return 1
   local cache_dir="$HOME/Library/Caches" item="" plan="" cache_id="" work="" selected="" index="" entry="" metadata=""
   local -i removed=0 failed=0 protected=0 count=0 code=0 first_plan=0
-  local -A candidates=() eligible=()
+  local -A candidates=() candidate_ids=()
   if (( ! ${+JOBS_CLEAN_CACHE_PLAN_READY} )); then
     local -i JOBS_CLEAN_CACHE_PLAN_READY=0
     local JOBS_CLEAN_CACHE_ROOT_ID=""
@@ -1202,82 +1254,93 @@ jobs_clean_user_caches() {
         error_echo '缓存完整枚举失败，未删除缓存。'
         return 1
       fi
-      printf 'ALL\t全选用户缓存（选择后检查）\nSKIP\t跳过用户缓存清理（默认）\n' > "$work/rows" || return 1
+      printf 'ALL\t全选用户缓存（选择后检查）\nSKIP\t跳过用户缓存清理\n' > "$work/rows" || return 1
       while IFS= read -r -d '' item; do
         (( count += 1 ))
         candidates[$count]="$item"
-        JOBS_CLEAN_CACHE_PENDING[$item]="$(/usr/bin/stat -f '%d:%i' "$item" 2>/dev/null)"
+        candidate_ids[$count]="$(/usr/bin/stat -f '%d:%i' "$item" 2>/dev/null)"
         print -r -- "$count"$'\t'"${(q)${item:t}}（选择后检查）" >> "$work/rows" || return 1
       done < "$plan"
       JOBS_CLEAN_CACHE_ROOT_ID="$cache_id"
       JOBS_CLEAN_CACHE_PLAN_READY=1
       (( count )) || { info_echo '用户缓存无候选，已跳过。'; return 0; }
-      jobs_clean_cache_select_candidates "$work/rows" > "$work/selected" || code=$?
-      if (( code != 0 )); then
-        JOBS_CLEAN_CACHE_PENDING=()
-        JOBS_CLEAN_CACHE_PLAN_READY=-1
-        return "$code"
-      fi
-      while IFS= read -r index; do
-        [[ "$index" == <-> && -n "${candidates[$index]:-}" ]] || { JOBS_CLEAN_CACHE_PENDING=(); JOBS_CLEAN_CACHE_PLAN_READY=-1; return 1; }
-        eligible[${candidates[$index]}]=1
-      done < "$work/selected"
-      for item in "${(@k)JOBS_CLEAN_CACHE_PENDING}"; do
-        [[ -n "${eligible[$item]:-}" ]] || unset "JOBS_CLEAN_CACHE_PENDING[$item]"
-      done
-      (( ${#JOBS_CLEAN_CACHE_PENDING} )) || { info_echo '用户缓存未勾选或已跳过，未删除。'; return 0; }
     fi
-    [[ "$cache_id" == "$JOBS_CLEAN_CACHE_ROOT_ID" ]] || { warn_echo '缓存根目录已变化，保留原失败清单，不采纳新目录。'; return 1; }
-    for item in "${(@k)JOBS_CLEAN_CACHE_PENDING}"; do
-      if ! jobs_disk_clean_reliable_path "$cache_dir" ||
-         [[ "$(/usr/bin/stat -f '%d:%i' "$cache_dir" 2>/dev/null)" != "$JOBS_CLEAN_CACHE_ROOT_ID" || "${item:h}" != "$cache_dir" ]]; then
-        warn_echo "缓存入口或候选已变化，停止当前缓存清理：$item"
-        ((failed += 1))
-        break
-      fi
-      if [[ ! -e "$item" && ! -L "$item" ]]; then
-        unset "JOBS_CLEAN_CACHE_PENDING[$item]"
-        continue
-      fi
-      if [[ -z "${JOBS_CLEAN_CACHE_PENDING[$item]:-}" ||
-            "$(/usr/bin/stat -f '%d:%i' "$item" 2>/dev/null)" != "${JOBS_CLEAN_CACHE_PENDING[$item]}" ]]; then
-        warn_echo "缓存候选已变化，保留且不采纳重建项：$item"
-        ((failed += 1))
-        continue
-      fi
-      code=0
-      jobs_clean_run_logged jobs_clean_cache_snapshot "$item" "${cache_id%%:*}" "$work/snapshot" || code=$?
-      case "$code" in
-        129|130|143) return "$code" ;;
-        0) ;;
-        *) warn_echo "保护缓存候选，未进入删除或重试：${(q)item}"; unset "JOBS_CLEAN_CACHE_PENDING[$item]"; ((protected += 1)); continue ;;
-      esac
+    while true; do
       if (( first_plan )); then
-        while IFS= read -r -d '' entry && IFS= read -r -d '' metadata; do
-          JOBS_CLEAN_CACHE_ORIGINAL[$entry]="$metadata"
-        done < "$work/snapshot"
-      elif ! jobs_clean_cache_matches_original "$work/snapshot"; then
-        warn_echo "候选出现未授权的新建、替换或修改内容，整项保留：${(q)item}"
-        unset "JOBS_CLEAN_CACHE_PENDING[$item]"
-        ((protected += 1))
-      fi
-    done
-    if (( first_plan && ${#JOBS_CLEAN_CACHE_PENDING} )); then
-      note_echo '以下是本次已选且通过检查的准确范围；删除后不可从废纸篓恢复：'
-      for item in "${(@ok)JOBS_CLEAN_CACHE_PENDING}"; do
-        note_echo "${(q)item}"
-      done
-      code=0
-      jobs_clean_cache_confirm_selected || code=$?
-      if (( code != 0 )); then
         JOBS_CLEAN_CACHE_PENDING=()
+        JOBS_CLEAN_CACHE_ORIGINAL=()
+        failed=0
+        protected=0
+        code=0
+        jobs_clean_cache_select_candidates "$work/rows" > "$work/selected" || code=$?
+        if (( code != 0 )); then
+          JOBS_CLEAN_CACHE_PLAN_READY=-1
+          return "$code"
+        fi
+        while IFS= read -r index; do
+          if [[ "$index" != <-> || -z "${candidates[$index]:-}" ]]; then
+            JOBS_CLEAN_CACHE_PENDING=()
+            JOBS_CLEAN_CACHE_PLAN_READY=-1
+            return 1
+          fi
+          JOBS_CLEAN_CACHE_PENDING[${candidates[$index]}]="${candidate_ids[$index]}"
+        done < "$work/selected"
+        (( ${#JOBS_CLEAN_CACHE_PENDING} )) || { info_echo '用户缓存未勾选或已跳过，未删除。'; return 0; }
+      fi
+      [[ "$cache_id" == "$JOBS_CLEAN_CACHE_ROOT_ID" ]] || { warn_echo '缓存根目录已变化，保留原失败清单，不采纳新目录。'; return 1; }
+      for item in "${(@k)JOBS_CLEAN_CACHE_PENDING}"; do
+        if ! jobs_disk_clean_reliable_path "$cache_dir" ||
+           [[ "$(/usr/bin/stat -f '%d:%i' "$cache_dir" 2>/dev/null)" != "$JOBS_CLEAN_CACHE_ROOT_ID" || "${item:h}" != "$cache_dir" ]]; then
+          warn_echo "缓存入口或候选已变化，停止当前缓存清理：$item"
+          ((failed += 1))
+          break
+        fi
+        if [[ ! -e "$item" && ! -L "$item" ]]; then
+          unset "JOBS_CLEAN_CACHE_PENDING[$item]"
+          continue
+        fi
+        if [[ -z "${JOBS_CLEAN_CACHE_PENDING[$item]:-}" ||
+              "$(/usr/bin/stat -f '%d:%i' "$item" 2>/dev/null)" != "${JOBS_CLEAN_CACHE_PENDING[$item]}" ]]; then
+          warn_echo "缓存候选已变化，保留且不采纳重建项：$item"
+          ((failed += 1))
+          continue
+        fi
+        code=0
+        jobs_clean_run_logged jobs_clean_cache_snapshot "$item" "${cache_id%%:*}" "$work/snapshot" || code=$?
         case "$code" in
           129|130|143) return "$code" ;;
-          2) info_echo '已跳过用户缓存清理，未删除。'; return 0 ;;
-          *) JOBS_CLEAN_CACHE_PLAN_READY=-1; return "$code" ;;
+          0) ;;
+          *) warn_echo "保护缓存候选，未进入删除或重试：${(q)item}"; unset "JOBS_CLEAN_CACHE_PENDING[$item]"; ((protected += 1)); continue ;;
         esac
+        if (( first_plan )); then
+          while IFS= read -r -d '' entry && IFS= read -r -d '' metadata; do
+            JOBS_CLEAN_CACHE_ORIGINAL[$entry]="$metadata"
+          done < "$work/snapshot"
+        elif ! jobs_clean_cache_matches_original "$work/snapshot"; then
+          warn_echo "候选出现未授权的新建、替换或修改内容，整项保留：${(q)item}"
+          unset "JOBS_CLEAN_CACHE_PENDING[$item]"
+          ((protected += 1))
+        fi
+      done
+      if (( first_plan && ${#JOBS_CLEAN_CACHE_PENDING} )); then
+        note_echo '以下是本次已选且通过检查的准确范围；删除后不可从废纸篓恢复：'
+        for item in "${(@ok)JOBS_CLEAN_CACHE_PENDING}"; do
+          note_echo "${(q)item}"
+        done
+        code=0
+        jobs_clean_cache_confirm_selected || code=$?
+        (( code != 20 )) || continue
+        if (( code != 0 )); then
+          JOBS_CLEAN_CACHE_PENDING=()
+          case "$code" in
+            129|130|143) return "$code" ;;
+            2) info_echo '已跳过用户缓存清理，未删除。'; return 0 ;;
+            *) JOBS_CLEAN_CACHE_PLAN_READY=-1; return "$code" ;;
+          esac
+        fi
       fi
-    fi
+      break
+    done
     for item in "${(@k)JOBS_CLEAN_CACHE_PENDING}"; do
       code=0
       jobs_clean_run_logged jobs_clean_cache_snapshot "$item" "${cache_id%%:*}" "$work/snapshot" || code=$?
@@ -1871,10 +1934,121 @@ jobs_xcode_show_log_delta() {
 jobs_xcode_interactive() {
   [[ -t 0 && -t 1 ]]
 }
+# 内核锁文件保留同一 inode；兼容链接使旧版 mkdir 锁在新版运行时同样生效。
+jobs_xcode_acquire_lock() {
+  local compatibility_lock="$1" guard="$1.flock" identity="" fd=""
+  if [[ ! -e "$guard" && ! -L "$guard" ]]; then
+    (umask 077; setopt NO_CLOBBER; : > "$guard") 2>/dev/null || true
+  fi
+  if [[ ! -f "$guard" || -L "$guard" || ! -O "$guard" ||
+        "$(/usr/bin/stat -f '%Lp' "$guard" 2>/dev/null)" != 600 ]]; then
+    print -u2 -r -- "无法使用 Xcode 清理锁文件：$guard"
+    return 1
+  fi
+  identity="$(/usr/bin/stat -f '%d:%i' "$guard")" || return 1
+  zmodload zsh/system || return 1
+  if ! zsystem flock -t 0 -f fd "$guard"; then
+    print -u2 -r -- "无法取得 Xcode 清理锁，请检查是否已有清理任务：$guard"
+    return 1
+  fi
+  [[ ! -L "$guard" && "$(/usr/bin/stat -f '%d:%i' "$guard" 2>/dev/null)" == "$identity" ]] || return 1
+  if ! /bin/link "$guard" "$compatibility_lock" 2>/dev/null; then
+    if [[ ! -f "$compatibility_lock" || -L "$compatibility_lock" ||
+          "$(/usr/bin/stat -f '%d:%i' "$compatibility_lock" 2>/dev/null)" != "$identity" ]]; then
+      print -u2 -r -- "发现旧版 Xcode 清理锁或路径异常，已保留并停止扫描：$compatibility_lock"
+      return 1
+    fi
+  fi
+  lock_identity="$identity"
+}
+jobs_xcode_release_lock() {
+  local compatibility_lock="$1" identity="$2"
+  if [[ ! -L "$compatibility_lock" &&
+        "$(/usr/bin/stat -f '%d:%i' "$compatibility_lock" 2>/dev/null)" == "$identity" ]]; then
+    /bin/unlink "$compatibility_lock" 2>/dev/null
+  fi
+}
 # 仅渲染Xcode询问提示，原始输入、IFS和read退出状态保持。
 jobs_xcode_read() {
   local prompt="$1"
   IFS= builtin read -r "?$(jobs_prompt_render "$prompt")" REPLY
+}
+jobs_xcode_read_process_table() {
+  LC_ALL=C /bin/ps -ww "$@" -o pid= -o uid= -o stat= -o lstart= -o comm=
+}
+# 忽略已退出的僵尸进程，按 PID、所属用户、启动时间和完整可执行路径记录身份。
+jobs_xcode_process_snapshot() {
+  local table="" pid="" owner="" state="" weekday="" month="" day="" started="" year="" executable=""
+  table="$(jobs_xcode_read_process_table "$@")" || return $?
+  while IFS=' ' read -r pid owner state weekday month day started year executable; do
+    [[ "$pid" == <-> && "$owner" == <-> && -n "$state" && "$state" != Z* && -n "$year" ]] || continue
+    case "${executable:t}" in
+      Xcode|xcodebuild)
+        printf '%s\t%s\t%s\t%s\n' "$pid" "$owner" "$weekday $month $day $started $year" "$executable"
+        ;;
+    esac
+  done <<< "$table"
+  return 0
+}
+jobs_xcode_probe_running() {
+  jobs_xcode_running_processes="$(jobs_xcode_process_snapshot -ax)" || return 2
+  [[ -n "$jobs_xcode_running_processes" ]]
+}
+jobs_xcode_send_term() {
+  builtin kill -TERM "$1"
+}
+jobs_xcode_pause() {
+  /bin/sleep 0.5
+}
+# 回车只授权当时列出的进程，复用的 PID 或之后启动的进程须重新确认。
+jobs_xcode_end_confirmed_processes() {
+  local record="" pid="" owner="" started="" executable="" current=""
+  while IFS=$'\t' read -r pid owner started executable; do
+    [[ "$pid" == <-> && "$owner" == "$EUID" ]] && (( pid > 1 )) || continue
+    printf -v record '%s\t%s\t%s\t%s' "$pid" "$owner" "$started" "$executable"
+    current="$(jobs_xcode_process_snapshot -p "$pid" 2>/dev/null)" || continue
+    [[ "$current" == "$record" ]] || continue
+    jobs_xcode_send_term "$pid" || print -u2 -r -- "无法结束 PID $pid（${executable:t}），将复查进程状态。"
+  done <<< "$1"
+}
+# 扫描前和执行前共用同一门禁。进程未退出时可以重新确认或跳过。
+jobs_xcode_wait_for_exit() {
+  local REPLY="" jobs_xcode_running_processes="" pid="" owner="" started="" executable=""
+  local probe_code=0 remaining_checks=0
+  while true; do
+    probe_code=0
+    jobs_xcode_probe_running || probe_code=$?
+    case "$probe_code" in
+      1) return 0 ;;
+      0)
+        if (( remaining_checks > 0 )); then
+          remaining_checks=$((remaining_checks - 1))
+          jobs_xcode_pause || return "$?"
+          continue
+        fi
+        print -r -- '检测到 Xcode 或 xcodebuild 仍在运行：'
+        while IFS=$'\t' read -r pid owner started executable; do
+          if [[ "$owner" == "$EUID" ]]; then
+            print -r -- "  PID $pid | $executable"
+          else
+            print -r -- "  PID $pid | $executable（属于其他用户，本次不会结束）"
+          fi
+        done <<< "$jobs_xcode_running_processes"
+        print -r -- '主动结束仅作用于上述本用户的进程，可能丢失未保存内容或中断构建。'
+        jobs_xcode_read '[回车 = 主动结束；任意字符后回车 = 跳过 Xcode 清理]：' || return 130
+        if [[ -n "$REPLY" ]]; then
+          print -r -- '已跳过 Xcode 清理，继续常规清理。'
+          return 3
+        fi
+        jobs_xcode_end_confirmed_processes "$jobs_xcode_running_processes"
+        remaining_checks=10
+        ;;
+      *)
+        print -u2 -r -- '无法读取 Xcode 和 xcodebuild 进程状态，停止 Xcode 阶段。'
+        return 1
+        ;;
+    esac
+  done
 }
 # 只接受当前用户目录内的真实路径；逐层拒绝符号链接，不能用规范化掩盖越界。
 jobs_xcode_safe_path() {
@@ -2187,44 +2361,55 @@ jobs_xcode_execute_simulator() {
 jobs_clean_xcode_stage() (
   emulate -L zsh
   setopt NO_NOMATCH PIPE_FAIL
-  local REPLY="" xwork="" xsimctl="" xfzf="" index="" group="" code=0 result=0 xrecovery="" lock="" lockid=""
+  local REPLY="" xwork="" xsimctl="" xfzf="" index="" group="" code=0 result=0 xrecovery="" lock="" lock_identity=""
   local -i xcounter=0 action_log_start=0
   local -A xpaths=() xids=() xgroups=() xkinds=() xrefs=() xsizes=() xlabels=() xselected=()
   print -r -- 'Xcode 六组清理：Device Support / Simulators / SwiftUI Previews / DerivedData / Archives / Caches。'
-  print -r -- '回车只进入扫描和选择；输入任意字符后回车跳过本阶段。EOF / Ctrl+C 取消。'
-  print -r -- '最终范围回车确认清理，任意非空输入跳过本阶段；失败仍进入常规清理，最终汇总未完成状态。'
+  print -r -- '回车进入检查、扫描和选择。若检测到 Xcode 或 xcodebuild，脚本会询问是否结束进程。'
+  print -r -- '输入任意字符后回车跳过本阶段。EOF / Ctrl+C 取消。'
+  print -r -- '最终范围回车确认清理，左方向键返回重选，任意非空输入跳过本阶段；失败仍进入常规清理，最终汇总未完成状态。'
   jobs_xcode_interactive || { print -u2 '无交互终端，未扫描或清理。'; return 130; }
   jobs_xcode_read '是否进入 Xcode 清理？[回车继续 / 其它输入跳过]：' || return 130
   [[ -z "$REPLY" ]] || { print -r -- '已跳过 Xcode 阶段；未扫描。'; return 0; }
   [[ -n "$HOME" && "$HOME" == /* && -d "$HOME" && ! -L "$HOME" && "${HOME:A}" != / ]] || return 1
   xfzf="$(command -v fzf 2>/dev/null)" || { print -u2 '需要健康的 fzf，请先安装后重试；未扫描或删除。'; return 1; }
   "$xfzf" --version >/dev/null 2>&1 || return 1
-  xwork="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/JobsXcodeCleanup.XXXXXXXX")" || return 1
   lock="${TMPDIR:-/tmp}/JobsXcodeCleanup-${UID}.lock"
-  /bin/mkdir -m 700 "$lock" 2>/dev/null || { print -u2 '已有 Xcode 清理任务或遗留锁，停止本次扫描。'; return 1; }
-  lockid="$(/usr/bin/stat -f '%d:%i' "$lock")" || return 1
-  trap '[[ ! -L "$lock" && "$(/usr/bin/stat -f "%d:%i" "$lock" 2>/dev/null)" == "$lockid" ]] && /bin/rmdir "$lock" 2>/dev/null; true' EXIT
+  jobs_xcode_acquire_lock "$lock" || return 1
+  trap 'jobs_xcode_release_lock "$lock" "$lock_identity" || true' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
+  jobs_xcode_wait_for_exit || code=$?
+  (( code != 3 )) || return 0
+  (( code == 0 )) || return "$code"
+  xwork="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/JobsXcodeCleanup.XXXXXXXX")" || return 1
   print -r -- "Xcode 本次日志／清单：$xwork"
   xsimctl="$(/usr/bin/xcrun --find simctl 2>/dev/null)" || xsimctl=""
   jobs_xcode_scan || return $?
-  for group in 'Device Support' Simulators 'SwiftUI Previews' DerivedData Archives Caches; do
-    jobs_xcode_pick_group "$group" || return $?
+  while true; do
+    xselected=()
+    for group in 'Device Support' Simulators 'SwiftUI Previews' DerivedData Archives Caches; do
+      jobs_xcode_pick_group "$group" || return $?
+    done
+    (( ${#xselected} )) || { print -r -- '六组均无选中项目，未清理。'; return 0; }
+    print -r -- '最终范围如下；除 Archives 进入废纸篓可恢复外，所选目录与模拟器数据会永久删除。'
+    print -r -- '删除 Device Support 后调试需重新准备；DerivedData/缓存需重建；模拟器已安装App与数据不可恢复，Runtime保留。'
+    for index in ${(on)${(k)xselected}}; do
+      print -r -- "${xgroups[$index]} | ${xsizes[$index]} KiB | ${xpaths[$index]}"
+    done | /usr/bin/tee "$xwork/selected.txt" || return 1
+    code=0
+    jobs_clean_read_selection_review '确认仅执行以上 Xcode 范围？[回车确认清理 / ← 返回重选 / 任意字符后回车跳过 / Esc 或 Ctrl+C 取消]：' || code=$?
+    case "$code" in
+      0) break ;;
+      2) print -r -- '已取消本次 Xcode 清理，继续常规清理；未删除所选项目。'; return 0 ;;
+      20) : > "$xwork/selected.txt" || return 1 ;;
+      *) return "$code" ;;
+    esac
   done
-  (( ${#xselected} )) || { print -r -- '六组均无选中项目，未清理。'; return 0; }
-  print -r -- '最终范围如下；除 Archives 进入废纸篓可恢复外，所选目录与模拟器数据会永久删除。'
-  print -r -- '删除 Device Support 后调试需重新准备；DerivedData/缓存需重建；模拟器已安装App与数据不可恢复，Runtime保留。'
-  for index in ${(on)${(k)xselected}}; do
-    print -r -- "${xgroups[$index]} | ${xsizes[$index]} KiB | ${xpaths[$index]}"
-  done | /usr/bin/tee "$xwork/selected.txt"
-  jobs_xcode_read '确认仅执行以上 Xcode 范围？[回车确认清理 / 任意字符后回车跳过并继续常规清理]：' || return 130
-  [[ -z "$REPLY" ]] || { print -r -- '已取消本次 Xcode 清理，继续常规清理；未删除所选项目。'; return 0; }
-  if /usr/bin/pgrep -x Xcode >/dev/null || /usr/bin/pgrep -x xcodebuild >/dev/null; then
-    print -u2 'Xcode 或 xcodebuild 仍在运行；请结束构建并退出 Xcode 后重试，未删除。'
-    return 1
-  fi
+  jobs_xcode_wait_for_exit || code=$?
+  (( code != 3 )) || return 0
+  (( code == 0 )) || return "$code"
   for index in ${(on)${(k)xselected}}; do
     code=0
     action_log_start=0
@@ -2285,6 +2470,7 @@ jobs_clean_run_regular_stage() {
 jobs_clean_run_stages() {
   local JOBS_CLEAN_XCODE_RESULT=0
   JOBS_CLEAN_CONFIRMED=0
+  jobs_clean_confirm_start || return $? # 未确认前不进入任何清理阶段。
   jobs_clean_run_xcode_stage || return $? # 先执行可选开发阶段；普通失败不阻断常规阶段。
   show_script_intro_and_wait || return $? # 单独取得常规清理授权，取消后不初始化或清理。
   jobs_clean_prepare_runtime || return $? # 确认成功后才准备日志和安全上下文。

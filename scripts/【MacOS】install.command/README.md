@@ -85,7 +85,7 @@
     hammerspoon
     flutter
     trex
-    vlc
+    iina
     jdownloader
     codex-app # 图形化界面
     codex # 终端使用
@@ -153,14 +153,14 @@
 
   ```zsh
   brew install git-lfs
-  brew install --cask vlc
+  brew install iina
   ```
 
   正确写法：
 
   ```zsh
   git-lfs
-  vlc
+  iina
   ```
 
 - 菜单项会根据这两个数组自动生成，执行时会自动拼出：
@@ -180,7 +180,7 @@
 
 - [**trex**](https://formulae.brew.sh/cask/trex)
 
-- [**VLC**](https://www.videolan.org/vlc/)
+- [**IINA**](https://iina.io/download/) 是 macOS 视频播放器，单独安装可执行 `brew install iina`。
 
 - [**JDownloader**](https://formulae.brew.sh/cask/jdownloader)
   下载管理工具，对应：
@@ -277,8 +277,8 @@
   xattr -dr com.apple.quarantine $APPLICATIONS_DIR/GitHub-Store.app
   ```
 
-- [**VLC**](https://www.videolan.org/vlc/)
-  如果 Homebrew 未登记 `vlc`，但本机已经存在 `/Applications/VLC.app`，脚本会识别为本机已有 App 并跳过重复安装。
+- [**IINA**](https://iina.io/download/)
+  如果 Homebrew 未登记 `iina`，但本机已经存在 `/Applications/IINA.app`，脚本会识别为本机已有 App 并跳过重复安装。
 
 - [**fvm**](https://fvm.app)
   安装 / 更新前会自动执行：
@@ -339,7 +339,7 @@
   brew cask：hammerspoon
   brew cask：flutter
   brew cask：trex
-  brew cask：vlc
+  brew cask：iina
   brew cask：jdownloader
   brew cask：codex-app
   brew cask：codex

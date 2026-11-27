@@ -591,7 +591,17 @@ if [[ "$url" == https://api.github.com/repos/CocoaPods/Specs/commits/master ]]; 
   print -rn -- "${MOCK_API_STATUS:-200}"
   exit 0
 fi
-[[ "$url" == *'/Specs/a/7/5/AFNetworking/4.0.1/AFNetworking.podspec.json' ]] || exit 96
+if [[ "$url" == */all_pods_versions_a_7_5.txt ]]; then
+  if [[ "$url" == https://cdn.cocoapods.org/* && "${MOCK_INDEX_MODE:-valid}" == mirror ]]; then
+    exit 28
+  elif [[ "${MOCK_INDEX_MODE:-valid}" == invalid ]]; then
+    print -r -- '<html>AFNetworking/9.2.0</html>' > "$target"
+  else
+    print -rl -- 'OtherPod/1.0.0' 'AFNetworking/9.0.0/9.2.0/10.0.0-beta' > "$target"
+  fi
+  exit 0
+fi
+[[ "$url" == *'/Specs/a/7/5/AFNetworking/9.2.0/AFNetworking.podspec.json' ]] || exit 96
 candidate=cdn
 [[ "$url" == https://raw.githubusercontent.com/* ]] && candidate=git
 print -r -- "$candidate" >> "$MOCK_ROOT/probes"
@@ -624,12 +634,12 @@ fi
 [[ "$delay" != 0 ]] && /bin/sleep "$delay"
 case "$mode" in
   fail) exit 28 ;;
-  html) print -r -- '<html>"name":"AFNetworking","version":"4.0.1"</html>' > "$target" ;;
-  malformed) print -r -- '{"name":"AFNetworking","version":"4.0.1",' > "$target" ;;
+  html) print -r -- '<html>"name":"AFNetworking","version":"9.2.0"</html>' > "$target" ;;
+  malformed) print -r -- '{"name":"AFNetworking","version":"9.2.0",' > "$target" ;;
   wrong-version) print -r -- '{"name":"AFNetworking","version":"9.0"}' > "$target" ;;
-  embedded-fields) print -r -- '{"notice":"\"name\":\"AFNetworking\",\"version\":\"4.0.1\""}' > "$target" ;;
+  embedded-fields) print -r -- '{"notice":"\"name\":\"AFNetworking\",\"version\":\"9.2.0\""}' > "$target" ;;
   empty) : > "$target" ;;
-  *) print -r -- '{"name":"AFNetworking","version":"4.0.1","source":{"git":"https://github.com/AFNetworking/AFNetworking.git","tag":"4.0.1"}}' > "$target" ;;
+  *) print -r -- '{"name":"AFNetworking","version":"9.2.0","source":{"git":"https://github.com/AFNetworking/AFNetworking.git","tag":"9.2.0"}}' > "$target" ;;
 esac
 print -rn -- "$duration"
 MOCK_CURL
@@ -836,6 +846,20 @@ assert_selection() {
 }
 # 两源健康且 Git 优势不足时保留 CDN。
 test_cdn_default() { assert_selection 0 cdn; }
+# 主索引失败仍可用官方镜像，详情 GET 继续验证发现版本。
+test_dynamic_sample_from_mirror() {
+  export MOCK_INDEX_MODE=mirror
+  assert_selection 0 cdn || return 1
+  /usr/bin/grep -Fq 'https://cocoapods.github.io/cdn.cocoapods.org/all_pods_versions_a_7_5.txt' "$TEST_ROOT/calls" || return 1
+  assert_equal 2 "$(/usr/bin/grep -Fc '/AFNetworking/9.2.0/AFNetworking.podspec.json' "$TEST_ROOT/calls")"
+}
+# 索引成功但内容不是版本行时保留缓存。
+test_invalid_dynamic_sample() {
+  export MOCK_INDEX_MODE=invalid
+  assert_selection 1 '' || return 1
+  /usr/bin/grep -Fq '未验证 podspec' "$TEST_ROOT/selector.stderr" || return 1
+  assert_no_call '/AFNetworking/9.2.0/AFNetworking.podspec.json'
+}
 # Git GET 快过 CDN 15% 时允许优先 Git。
 test_git_faster() { export MOCK_GIT_TIME=0.84; assert_selection 0 git; }
 # 15% 阈值边界仍选择 CDN，避免轻微抖动切源。
@@ -954,7 +978,7 @@ install_timer_stop_fixture() {
 # 探测已完成后回收timer，不得因为它的sleep被终止而写出假超时。
 test_completed_probe_timer_stop_is_not_timeout() {
   install_timer_stop_fixture
-  local specs_work_dir specs_probe_timeout=8 specs_connect_timeout=2
+  local specs_work_dir specs_probe_timeout=8 specs_connect_timeout=2 specs_sample_version=9.2.0
   specs_work_dir="$(/usr/bin/mktemp -d "$TMPDIR/jobs-update-specs.XXXXXXXX")" || return 1
   jobs_update_specs_run_candidate cdn || return 1
   [[ -f "$TEST_ROOT/timer-stop-exercised" && -f "$specs_work_dir/cdn.result" && ! -f "$specs_work_dir/cdn.reason" ]] || return 1
@@ -1434,6 +1458,8 @@ run_case() {
 # 覆盖有效性、阈值、并发、进程回收、源身份和升级来源分支。
 run_network_cases() {
   run_case '健康双源默认 CDN' test_cdn_default
+  run_case '主索引不可用时从官方镜像动态取样' test_dynamic_sample_from_mirror
+  run_case '索引内容无效时保留缓存' test_invalid_dynamic_sample
   run_case 'Git 明显更快' test_git_faster
   run_case 'Git 15% 阈值边界' test_git_threshold
   run_case 'CDN 失败回退 Git' test_cdn_failure

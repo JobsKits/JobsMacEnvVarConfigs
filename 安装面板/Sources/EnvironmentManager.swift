@@ -6,6 +6,47 @@
 //
 
 import AppKit
+import Darwin
+
+private enum PanelSingleInstance {
+    static func run(_ launch: (Notification.Name) throws -> Void) throws {
+        guard let identity = Bundle.main.bundleIdentifier,
+              identity.range(of: #"^[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)+$"#, options: .regularExpression) != nil else {
+            throw PanelError.message("Missing or invalid management panel bundle identifier")
+        }
+        // Finder and Terminal must use the same per-user directory even if TMPDIR differs.
+        var directory = [CChar](repeating: 0, count: Int(confstr(_CS_DARWIN_USER_TEMP_DIR, nil, 0)))
+        let length = confstr(_CS_DARWIN_USER_TEMP_DIR, &directory, directory.count)
+        guard length > 1, length <= directory.count else {
+            throw PanelError.message("Could not resolve the current user's panel lock directory")
+        }
+        let lockPath = String(cString: directory) + identity + ".instance.lock"
+        let descriptor = Darwin.open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0o600)
+        guard descriptor >= 0 else {
+            throw PanelError.message("Could not open the management panel lock: " + String(cString: strerror(errno)))
+        }
+        // Never unlink the lock file. Every contender must lock the same inode.
+        defer {
+            Darwin.close(descriptor)
+        }
+        var information = stat()
+        guard fstat(descriptor, &information) == 0,
+              information.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+              information.st_uid == getuid() else {
+            throw PanelError.message("Invalid management panel lock file")
+        }
+        let reopen = Notification.Name(identity + ".reopen")
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            let failure = errno
+            guard failure == EWOULDBLOCK else {
+                throw PanelError.message("Could not acquire the management panel lock: " + String(cString: strerror(failure)))
+            }
+            DistributedNotificationCenter.default().postNotificationName(reopen, object: nil, userInfo: nil, deliverImmediately: true)
+            return
+        }
+        try launch(reopen)
+    }
+}
 
 struct PanelConfiguration: Decodable {
     let kind: String
@@ -278,6 +319,20 @@ final class EnvironmentPanel: NSObject,
 
     private var title: String {
         return t(configuration.kind == "system" ? "System Setup Manager" : "Environment Configuration Manager")
+    }
+
+    func runApplication(_ application: NSApplication, reopenNotification: Notification.Name) {
+        let notifications = DistributedNotificationCenter.default()
+        notifications.addObserver(self, selector: #selector(reopenRequested), name: reopenNotification, object: nil, suspensionBehavior: .deliverImmediately)
+        defer {
+            notifications.removeObserver(self, name: reopenNotification, object: nil)
+        }
+        application.delegate = self
+        application.run()
+    }
+
+    @objc private func reopenRequested(_ notification: Notification) {
+        restoreWindow()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -1196,8 +1251,13 @@ final class EnvironmentPanel: NSObject,
     }
 
     @objc private func restoreWindow() {
+        let application = NSApplication.shared
+        application.unhide(nil)
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
         window.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        application.activate(ignoringOtherApps: true)
     }
 
     private func wakeRunLoop() {
@@ -1434,18 +1494,19 @@ do {
             let components = try Component.parse(String(decoding: data, as: UTF8.self))
             print("Catalog components: \(components.count); read-only inspection passed")
         }
-    } else {
+    } else if arguments == ["--smoke-test-native"] {
         let application = NSApplication.shared
-        let disposable = arguments == ["--smoke-test-native"]
-        let profile = disposable ? PanelConfiguration(kind: configuration.kind, backend: configuration.backend, preferenceDomain: "com.jobs.environmentmanager.native-smoke." + UUID().uuidString) : configuration
+        let profile = PanelConfiguration(kind: configuration.kind, backend: configuration.backend, preferenceDomain: "com.jobs.environmentmanager.native-smoke." + UUID().uuidString)
         let panel = try EnvironmentPanel(configuration: profile, resources: resources)
         application.setActivationPolicy(.regular)
-        if disposable {
-            application.finishLaunching()
-            try panel.smokeTest()
-        } else {
-            application.delegate = panel
-            application.run()
+        application.finishLaunching()
+        try panel.smokeTest()
+    } else {
+        try PanelSingleInstance.run { reopenNotification in
+            let application = NSApplication.shared
+            let panel = try EnvironmentPanel(configuration: configuration, resources: resources)
+            application.setActivationPolicy(.regular)
+            panel.runApplication(application, reopenNotification: reopenNotification)
         }
     }
 } catch {

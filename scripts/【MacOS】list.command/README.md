@@ -69,6 +69,7 @@ iOS 模拟器：simios
 终端清理：clean
 App 打开修复：dq
 目录共享：df
+内网穿透：tunnel
 颜色转换：cor
 URL 解码：decode
 时间戳：ts
@@ -117,13 +118,15 @@ Flutter Doctor：check
 
 菜单优先使用 Homebrew 安装的 fzf。缺少 Homebrew 或 fzf 时，会按普通工具流程询问是否安装；无法进入 fzf 时退回文本清单。`list` 这个入口名称很通用，存在与系统或第三方命令冲突的风险。
 
-选择[窗口录屏](../【MacOS】jrecord.command/README.md)后，执行相邻的完整录屏包。真实入口先展示用途并体检所需依赖，再用可返回的菜单选择浏览器 / 应用窗口及配置；取消不开始录制，默认无声音，输出为不覆盖的独立 MP4。窗口按真实身份再次验证，不按菜单位置选择，也不回退到整屏录制。系统录屏权限仍须由本人在系统设置中授予。
+选择[窗口录屏](../【MacOS】jrecord.command/README.md)后，执行相邻的完整录屏包。真实入口先展示用途并体检所需依赖，再打开 fzf，从全部应用（含浏览器）中搜索并选择一个窗口。选窗层按 `←` 返回功能菜单。取消不开始录制，默认无声音，输出为不覆盖的独立 MP4。录制前再次验证窗口身份。系统录屏权限仍须由本人在系统设置中授予。
 
 录屏配置中的 `←` 返回窗口选择；帧率／声音子菜单中的 `←` 返回配置，手动帧率输入中的 `←` 返回帧率菜单。窗口选择中的 `←` 直接回到当前 `list` 功能菜单，不取消整个菜单，也不额外要求按回车。Esc 保留取消本轮的含义。录制完成后的目录询问按 `←` 同样回到功能菜单，已经保存的文件保留且不重复录制。
 
 选择[文件拆分](../【MacOS】split.command/README.md)或[分卷合并](../【MacOS】merge.command/README.md)后，由对应脚本展示自述并等待确认，再要求手动输入或拖入目标。两个功能不接收路径参数，也不默认处理当前目录；空输入、无效路径或没有可处理文件时持续询问。拆分支持文件及第一层目录文件，合并要求至少一组完整的两卷以上分卷；最终执行菜单默认取消，可用 `←` 返回上一选择层。源文件和分卷默认保留，删除仅接受精确 `YES`。
 
 选择[离线 OCR](../【MacOS】orc.command/README.md)后，转交 [**Indra OCR**](https://pypi.org/project/indra-ocr/) 包；首屏 `←` 返回本菜单，回车继续后可输入或拖入图片／PDF。缺工具时另行确认准备独立虚拟环境，首次识别按需下载模型；工具和完整模型就绪后可从终端使用 `orc --offline` 离线运行。菜单本身只负责转发，不在读取清单时安装依赖或获取模型。
+
+选择[内网穿透](../【MacOS】tunnel.command/README.md)后，可将所选目录、本地 HTTP(S) 地址或端口临时映射到公网，也可查看或结束现有共享。启用共享后关闭终端，可选择“结束共享”或“保留后台”。已保留的共享可从同一菜单按编号结束，关机或重启后需手动重新开始。
 
 ## <span id="jobs-toc-heading-6" data-jobs-toc="v2">五、结构约定 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -193,4 +196,4 @@ $TMPDIR/list.log
 
 ## <span id="jobs-toc-heading-10" data-jobs-toc="v2">搜索说明 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-搜索说明：`list` 菜单搜索会匹配功能名、短命令、说明和脚本目标，例如输入 `tts` 可匹配本地朗读，输入 `orc`、`OCR` 或“文字识别”可匹配离线 OCR。
+搜索说明：`list` 菜单搜索会匹配功能名、短命令、说明和脚本目标，例如输入 `tts` 可匹配本地朗读，输入 `orc`、`OCR` 或“文字识别”可匹配离线 OCR，输入 `tunnel` 或“内网穿透”可匹配公网映射。

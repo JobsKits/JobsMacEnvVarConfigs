@@ -56,7 +56,13 @@
 ### <span id="jobs-toc-heading-4" data-jobs-toc="v2">2.1、终端短命令 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 ```zsh
-mp4 ~/Desktop/input.webm
+mp4 "$HOME/Desktop/源视频 [完整版].webm"
+```
+
+确认输出文件名后，终端在同一行刷新转换进度。能读取源时长时显示百分比、已处理的视频时长、速度和预计剩余时间；时长未知时仍显示已处理时长和速度。文件保存成功后显示 `100%`。例如：
+
+```text
+转换进度  48% | 已处理 00:01:35 | 速度 2.50x | 预计剩余 00:00:42
 ```
 
 也可以先只输入目标格式，再回车拖入文件：
@@ -82,7 +88,7 @@ mp4
 直接回车会沿用源文件名，例如：
 
 ```text
-input.mp4
+源视频 [完整版].mp4
 ```
 
 输入：
@@ -172,6 +178,8 @@ to audio "$HOME/Desktop/视频.mp4"
 
 音轨提取及指定音频格式输出还需要同包的 `ffprobe` 检查真实音轨；优先使用 `ffmpeg` 同目录的探测器，并验证其可运行。探测器不可用时停止音频处理，提示检查安装。
 
+视频转换也用 `ffprobe` 读取源时长，探测失败时继续转换并按已处理时长显示进度。
+
 - 如果已安装：直接执行转换。
 - 如果未安装，但检测到 [**Homebrew**](https://brew.sh/)：会询问是否执行 `brew install ffmpeg`。
 - 如果 [**Homebrew**](https://brew.sh/) 也不存在：脚本停止，并提示手动安装命令。
@@ -243,14 +251,11 @@ flowchart TD
 
 ## <span id="jobs-toc-heading-12" data-jobs-toc="v2">六、日志文件 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-日志会写入 `$TMPDIR/命令名.log`。
-
-常见示例：
+每次运行创建一份独立日志，终端最后会显示实际位置。进度与 FFmpeg 诊断均以纯文本记录。路径示例：
 
 ```text
-$TMPDIR/to.log
-$TMPDIR/mp4.log
-$TMPDIR/mov.log
+$TMPDIR/【MacOS】to.log.A1b2C3d4
+$TMPDIR/mp4.log.E5f6G7h8
 ```
 
 ## <span id="jobs-toc-heading-13" data-jobs-toc="v2">七、风险说明 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -260,12 +265,14 @@ $TMPDIR/mov.log
 - 只输入 `mp4`、`mov`、`webm` 等快捷命令时，会进入源文件路径交互输入。
 - 交互输入源文件时，支持 Finder 拖入产生的 `\ `、`\[`、`\]` 等转义路径。
 - 交互输入源文件时，输入 `q` / `quit` / `exit` 可以取消。
-- 转换失败时，会清理本次生成的半成品输出文件。
+- 内置格式在源目录内暂存，转换失败或按 `Ctrl+C` 中断时清理临时输出。交由 FFmpeg 自动推断的格式可能直接写出分片或图片序列，失败后请按日志检查输出目录。
 - 脚本不会删除源文件。
 
 ## <span id="jobs-toc-heading-14" data-jobs-toc="v2">八、验证范围 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-本机已实际从含 AAC 双声道音轨的视频提取约 49.67 秒的 M4A，输出仅含音频流，原视频与输出音频的压缩音频包 SHA-256 一致，证明音频内容未重新编码。已验证中文空格及方括号路径、重名编号、MP3 指定格式、双音轨仅取首条、PCM 原样保存为 MKA、无音轨与损坏文件的不同错误，以及硬链接故障注入下的复制回退、转码失败清理和脚本语法。完整视频格式转码、其它机器及真实外置磁盘未在本任务验证。
+本机已实际从含 AAC 双声道音轨的视频提取约 49.67 秒的 M4A，输出仅含音频流，原视频与输出音频的压缩音频包 SHA-256 一致，证明音频内容未重新编码。已验证中文空格及方括号路径、重名编号、MP3 指定格式、双音轨仅取首条、PCM 原样保存为 MKA、无音轨与损坏文件的不同错误，以及硬链接故障注入下的复制回退、转码失败清理和脚本语法。
+
+视频进度已用 65 秒样本验证。中文、空格及方括号路径正常转为含 H.264 视频和 AAC 音频的 MP4，同名文件自动编号。转换期间能看到多次进度刷新，按 `Ctrl+C` 可中断并清理暂存，损坏视频保留错误日志。其它机器和实际外置磁盘待验证。
 
 **终端配色保护：** 独立运行时，在支持完整保存与恢复配色的交互终端中临时使用黑底白字及统一强调色；正常结束、失败或可捕获中断后恢复进入前的配色，不修改终端全局偏好或 Shell 启动配置。不支持完整保护、无交互终端、`NO_COLOR`、既有纯文本模式和 Sourcetree 场景不切换配色，并沿用纯文本输出约定。强制终止（如 `kill -9`）无法由脚本自身保证恢复，请使用运行时显示的独立恢复入口。
 

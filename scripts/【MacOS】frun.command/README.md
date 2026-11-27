@@ -74,7 +74,7 @@ frun --help
 
 ## 四、<span id="deployment">安装、分项管理与验证</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-[环境同步入口](../../【MacOS】install.command/README.md)部署完整命令包和 `~/.local/bin/frun` 转发器；[分项管理后端](../../【MacOS】环境管理后端.command/README.md)通过 `cmd-frun` 独立选择并按原有收据撤回。`list` 中的 Flutter Demo 与终端函数均调用同一包；分发时保留相邻 `_lib` SDK 资源，不能单独把真实脚本复制到 `bin/`。
+[环境同步入口](../../【MacOS】install.command/README.md)部署完整命令包和 `~/.local/bin/frun` 转发器；[分项管理后端](../../安装面板/【MacOS】环境管理后端.command/README.md)通过 `cmd-frun` 独立选择并按原有收据撤回。`list` 中的 Flutter Demo 与终端函数均调用同一包；分发时保留相邻 `_lib` SDK 资源，不能单独把真实脚本复制到 `bin/`。
 
 本轮验证记录见[独立运行验收](../../项目相关报告/Flutter-Demo终端独立运行.md)。源码合同、替身及 PTY 验证、当前机器命令部署、真实 Demo 编译运行分别记账，不把只读计划当作已启动全部 Demo。
 

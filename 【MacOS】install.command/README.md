@@ -36,6 +36,8 @@
 
 配置同步会将 [【MacOS】codemap.command](../scripts/【MacOS】codemap.command/README.md) 部署到用户的 JobsMacEnv 脚本目录，同时注册 `codemap` 函数和终端命令。`codemap` 用于构建当前目录或指定目录的 [**CodeGraph**](https://github.com/colbymchenry/codegraph) 地图；配置同步只部署命令，不隐式安装 CodeGraph 引擎。
 
+配置同步会部署[内网穿透](../scripts/【MacOS】tunnel.command/README.md)完整入口，供 `list` 和 `tunnel` 使用。启动公网共享在 `tunnel` 中单独确认。
+
 配置同步会部署 [【MacOS】orc.command](../scripts/【MacOS】orc.command/README.md)，注册不区分大小写的 `orc`／`ORC` 等终端入口，并加入 `list` 功能菜单。该命令调用 [**Indra OCR**](https://pypi.org/project/indra-ocr/) 识别图片与 PDF；环境同步只复制和注册入口，不执行 `pip install` 或下载模型。首次实际识别时按需准备独立虚拟环境及缺失模型，`orc --install` 只安装工具；工具和模型准备完成后可用 `orc --offline` 离线处理。
 
 配置同步同时部署[文件拆分](../scripts/【MacOS】split.command/README.md)与[分卷合并](../scripts/【MacOS】merge.command/README.md)，注册 `jsplit` / `jmerge` 函数、独立终端命令和 `list` 菜单入口，不覆盖系统 `split`。运行两个功能时，每次手动输入或拖入目标，无效目录或没有可处理文件会持续重问；执行确认默认取消，源文件和分卷默认保留。同步入口只复制和注册工具，不自动拆分或合并文件，也不代替工具自身的依赖检查。

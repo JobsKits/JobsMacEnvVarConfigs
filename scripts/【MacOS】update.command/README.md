@@ -47,7 +47,7 @@
 
 该脚本适合 `.command` 双击运行，也可以在终端直接输入 `update`。无参数默认低打扰：显示内置自述后自动按顺序维护，最多启动阶段系统密码，不等待开场回车、逐项确认或收尾重试输入。
 
-**桌面右键入口：** [JobsEnvironmentUpdater](../../../../OS@Extension/MacOS@Extension/JobsEnvironmentUpdater/README.md) 将本脚本及其私有依赖完整随 App 打包。在 [Finder 扩展管理面板](../../../../OS@Extension/MacOS@Extension/README.md) 的“文件与通用工具”中勾选“更新开发环境（update）”安装／更新后，系统桌面空白处提供“🔄 更新开发环境（update）”。点击新建 Terminal 会话无参数运行包内副本，与终端直接输入 `update` 一样默认低打扰，自动维护并直接汇总，最多启动阶段系统密码。菜单安装／卸载只管理右键入口，不执行升级或删除已有工具。此入口独立于终端 `update` 的 alias／PATH 和本源码目录；两份脚本遵循同一默认交互约定，保留已有业务差异。维护本脚本或 `_lib/` 依赖后，应同步菜单包并更新安装，源码更新不代表已安装菜单已经变化。范围、差异和验证见[资产盘点](../../../../OS@Extension/项目相关报告/update桌面菜单资产盘点.md)。
+**桌面右键入口：** [JobsEnvironmentUpdater](../../../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md) 将本脚本及其私有依赖完整随 App 打包。在 [Finder 扩展管理面板](../../../../OS@Extension/MacOS@Extension/README.md) 的“文件与通用工具”中勾选“更新开发环境（update）”安装／更新后，系统桌面空白处提供“🔄 更新开发环境（update）”。点击新建 Terminal 会话无参数运行包内副本，与终端直接输入 `update` 一样默认低打扰，自动维护并直接汇总，最多启动阶段系统密码。菜单安装／卸载只管理右键入口，不执行升级或删除已有工具。此入口独立于终端 `update` 的 alias／PATH 和本源码目录；两份脚本遵循同一默认交互约定，保留已有业务差异。维护本脚本或 `_lib/` 依赖后，应同步菜单包并更新安装，源码更新不代表已安装菜单已经变化。范围、差异和验证见[资产盘点](../../../../OS@Extension/项目相关报告/update桌面菜单资产盘点.md)。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、运行方式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -169,7 +169,7 @@ readonly -a BREW_CASKS=(
   hammerspoon
   flutter
   trex
-  vlc
+  iina
   jdownloader
   codex-app
   codex
@@ -188,7 +188,7 @@ readonly -a BREW_CASKS=(
 | [**hammerspoon**](https://www.hammerspoon.org/) | 自动化与快捷键工具 |
 | [**flutter**](https://flutter.dev/) | Flutter SDK / 桌面开发工具链 |
 | [**trex**](https://formulae.brew.sh/cask/trex) | OCR / 取词相关工具 |
-| [**vlc**](https://www.videolan.org/vlc/) | 视频播放器 |
+| [**iina**](https://iina.io/download/) | macOS 视频播放器，可单独执行 `brew install iina` |
 | [**jdownloader**](https://formulae.brew.sh/cask/jdownloader) | 下载管理工具 |
 | [**codex-app**](https://formulae.brew.sh/cask/codex-app) | Codex 图形化应用入口 |
 | [**codex**](https://formulae.brew.sh/cask/codex) | Codex 相关图形化入口 |
@@ -300,7 +300,7 @@ readonly -a BREW_FORMULAE=(
 
 - `github-store`：升级前执行 `brew tap OpenHub-Store/tap` 确认 tap；检测已安装后执行 `brew upgrade --cask github-store`；升级后执行 `xattr -dr com.apple.quarantine $APPLICATIONS_DIR/GitHub-Store.app`
 - [**Flutter**](https://flutter.dev/)：升级后先使用 `codesign` 校验 SDK 内 Dart 的官方签名，通过后才定向解除 Flutter SDK 的 `com.apple.quarantine` 标记；签名无效或签名方变更时保留隔离标记并输出警告。
-- `vlc`：Homebrew 未登记、但本机已有 `/Applications/VLC.app` 时，只读核对官方 cask 元数据与 App 版本；对象、App 路径及简单稳定版本严格一致才记为已完成，不接管或覆盖 App。版本不等、独立构建号、多段版本、`latest` 或无效元数据仍明确跳过，不能仅凭 App 存在宣称已更新。
+- `iina`：Homebrew 未登记、但本机已有 `/Applications/IINA.app` 时，只读核对官方 cask 元数据与 App 版本。对象、App 路径及简单稳定版本严格一致才记为已完成。版本不等、独立构建号无法核对、复合版本、`latest` 或元数据无效时保留手动安装并报告跳过。
 
 少数特殊 `formula` 的更新后置动作已经适配：
 
@@ -385,7 +385,7 @@ codegraph index --force
 
 1、保留显式 `JOBS_POD_PROXY_URL`、代理环境变量及目标 URL 的 Git 代理设置，包括显式空值。自动模式先读取 macOS 已开启的 HTTPS / HTTP / SOCKS 手工代理并发验证，把选中的代理真正传给本次 CDN、Git 与 pod 子进程；已有代理不可用时再验证原链路。不能仅因 PATH 中的 Git 包装器自行选路成功，就认定后续 CDN 已继承代理。update 专用策略验证真实 CocoaPods CDN podspec JSON 或 Specs Git 协议，任一可达即可将环境交给下一步双源实测，不因无关仓库失败而拒绝可用 CDN。单个 HTTP / Git 探测默认限时 `6` 秒，系统配置读取另限时 `1` 秒；不运行 PAC、不扫描端口、不猜代理、不安装软件。选路失败或 Ruby 不可用时，告警并保留原环境，继续独立判断 Specs 是否可达。此顺序只用于 update 的公共源维护，共用工程网络模块原文保持独立。
 
-2、同时从 `https://cdn.cocoapods.org/` 和 GitHub Raw 获取同一个 `AFNetworking 4.0.1` podspec，验证完整 JSON、名称和版本。GitHub 候选额外执行 `git ls-remote` 检查 Specs 仓库协议，并访问真正刷新还会调用的 `https://api.github.com/repos/CocoaPods/Specs/commits/master`，使用 CocoaPods 的 SHA 响应协议严格校验提交号；仅 Raw 和 Git 可达不代表 GitHub API 可用。每个候选默认整体限时 `8` 秒，包含 HTTP、API 和 Git 子进程。该额外请求来自 [CocoaPods Core 的 GitHub 预检实现](https://raw.githubusercontent.com/CocoaPods/Core/1.17.0/lib/cocoapods-core/github.rb)。
+2、从 CocoaPods 官方分片索引选出一个已发布的稳定 AFNetworking 版本，再同时从 `https://cdn.cocoapods.org/` 和 GitHub Raw 获取同一份 podspec，验证完整 JSON、名称和版本。主索引不可用时尝试官方镜像。两个索引均缺少可用样本时保留现有缓存并跳过刷新。GitHub 候选额外执行 `git ls-remote` 检查 Specs 仓库协议，并访问真正刷新还会调用的 `https://api.github.com/repos/CocoaPods/Specs/commits/master`，使用 CocoaPods 的 SHA 响应协议严格校验提交号；仅 Raw 和 Git 可达不代表 GitHub API 可用。每个候选默认整体限时 `8` 秒，包含 HTTP、API 和 Git 子进程。该额外请求来自 [CocoaPods Core 的 GitHub 预检实现](https://raw.githubusercontent.com/CocoaPods/Core/1.17.0/lib/cocoapods-core/github.rb)。
 
 3、只选通过探测的源；两者可用时，GitHub GET 必须比 CDN 快超过 `15%` 且已有对应的本地 Git Specs，才优先选 Git，避免相近测量导致选源反复变化或引发首次大仓库克隆。Git 尚未登记、但 CDN 测通时，自动模式改用 CDN。小文件探测成功不保证完整大仓库或具体 Pod 下载成功。
 

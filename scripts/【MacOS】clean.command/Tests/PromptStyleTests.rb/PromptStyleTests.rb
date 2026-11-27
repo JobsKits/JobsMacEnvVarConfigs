@@ -9,7 +9,7 @@ require 'timeout'
 
 class PromptStyleTests < Minitest::Test
   TERMINAL = File.expand_path('../../【MacOS】clean.command', __dir__)
-  MENU = File.expand_path('../../../../../../OS@Extension/MacOS@Extension/JobsDiskSpaceInfo/Scripts/【MacOS】清理磁盘空间.command/【MacOS】清理磁盘空间.command', __dir__)
+  MENU = File.expand_path('../../../../../../OS@Extension/MacOS@Extension/【MacOS】JobsDiskSpaceInfo/Scripts/【MacOS】清理磁盘空间.command/【MacOS】清理磁盘空间.command', __dir__)
   SCRIPTS = [TERMINAL, MENU].freeze
   CSI = /\e\[[0-9;]*m/.freeze
   QUESTION = '是否进入 Xcode 清理？[回车继续 / 其它输入跳过]：'
@@ -61,18 +61,9 @@ class PromptStyleTests < Minitest::Test
     transcript.force_encoding(Encoding::UTF_8)
   end
 
-  def assert_prompt_colors(output, question, green, red)
-    assert_includes output, "\e[1;36m#{question}\e[0m"
-    assert_includes output, "\e[1;32m#{green}"
-    assert_includes output, "\e[1;31m#{red}"
-    state = ''
-    output.split(/(\e\[[0-9;]*m)/).each do |part|
-      if part.match?(CSI)
-        state = part
-      elsif part.include?('/') || part.include?('[') || part.include?(']') || part.include?('？')
-        assert_equal "\e[0m", state, "separator leaked style: #{output.inspect}"
-      end
-    end
+  def assert_prompt_colors(output, question)
+    assert_includes output, "\e[1;31m#{question}\e[0m"
+    refute_includes output, "\e[1;36m"
   end
 
   def test_xcode_question_is_styled_and_read_preserves_spaces_unicode_and_backslashes
@@ -84,7 +75,7 @@ class PromptStyleTests < Minitest::Test
         printf '\nREAD_STATUS:%s\nANSWER:<%s>\n' "$result" "$REPLY"
       ZSH
       output = run_pty(directory, definitions, code, input: answer + "\n", ready: '其它输入跳过')
-      assert_prompt_colors(output, '是否进入 Xcode 清理', '回车继续', '其它输入跳过')
+      assert_prompt_colors(output, QUESTION)
       assert_includes output, 'READ_STATUS:0'
       assert_includes output, "ANSWER:<#{answer}>"
       assert_includes output, "]：\e[0m"
@@ -97,20 +88,18 @@ class PromptStyleTests < Minitest::Test
         jobs_prompt_render $'\033[0;35mContinue cleanup? [Enter to continue / type anything to skip]:\033[0m\n确认下一步？[回车执行 / 任意字符取消]：'
       ZSH
       output = run_pty(directory, definitions, code)
-      assert_includes output, "\e[1;36mContinue cleanup\e[0m?"
-      assert_includes output, "\e[1;32mEnter to continue"
-      assert_includes output, "\e[1;31mtype anything to skip"
-      assert_includes output, "\e[1;36m确认下一步\e[0m？"
+      assert_prompt_colors(output, 'Continue cleanup? [Enter to continue / type anything to skip]:')
+      assert_prompt_colors(output, '确认下一步？[回车执行 / 任意字符取消]：')
       refute_includes output, "\e[0;35m"
       assert_equal "Continue cleanup? [Enter to continue / type anything to skip]:\r\n确认下一步？[回车执行 / 任意字符取消]：", output.gsub(CSI, '')
       assert output.end_with?("\e[0m"), output.inspect
     end
   end
 
-  def test_prompt_without_choices_uses_cyan_bold
+  def test_prompt_without_choices_uses_red_bold_and_resets
     fixtures do |directory, definitions|
       output = run_pty(directory, definitions, "jobs_prompt_render '请输入目标名称：'\n")
-      assert_equal "\e[1;36m请输入目标名称\e[0m：\e[0m", output
+      assert_equal "\e[1;31m请输入目标名称：\e[0m", output
     end
   end
 
@@ -139,6 +128,7 @@ class PromptStyleTests < Minitest::Test
       assert_includes out, QUESTION
       assert_includes out, 'READ_STATUS:1'
       refute_includes out + err, "\e"
+      assert_empty err
     end
   end
 
@@ -164,8 +154,7 @@ class PromptStyleTests < Minitest::Test
         assert_includes output, "LOCALE:<#{expected_locale}>"
         assert_includes output, 'READ_STATUS:0'
         if colored
-          assert_includes output, "\e[1;36m安装路径选择\e[0m"
-          assert_includes output, "\e[1;32m回车继续"
+          prompt.split("\n").each { |line| assert_prompt_colors(output, line) }
         else
           refute_includes output, "\e"
         end
@@ -177,13 +166,13 @@ class PromptStyleTests < Minitest::Test
     fixtures do |directory, definitions|
       code = <<~'ZSH'
         printf '\033[0;34m普通功能说明\033[0m\n' | jobs_prompt_filter
-        printf '\033[32;4mhttps://example.com/help?q=1\033[0m\n' | jobs_prompt_filter
+        printf '\033[0;34m帮助 https://example.com/help?q=1。尾部\033[0m\n' | jobs_prompt_filter
         printf '\033[1;35m是否继续？[回车确认 / 其它输入跳过]\033[0m\n' | jobs_prompt_tee "$TMPDIR/render.log"
       ZSH
       output = run_pty(directory, definitions, code)
       refute_includes output, "\e[1;36m"
       assert_includes output, "\e[0;34m普通功能说明\e[0m"
-      assert_includes output, "\e[32;4mhttps://example.com/help?q=1\e[0m"
+      assert_includes output, "\e[0;34m帮助 \e[32;4mhttps://example.com/help?q=1\e[0m\e[0;34m。尾部\e[0m"
       log = File.read(File.join(directory, 'render.log'))
       assert_equal "是否继续？[回车确认 / 其它输入跳过]\n", log
       refute_includes log, "\e"

@@ -31,6 +31,8 @@
 
 `orc`、`orC`、`oRc`、`oRC`、`Orc`、`OrC`、`ORc`、`ORC` 均映射到[离线 OCR 包](../【MacOS】orc.command/README.md)，参数与退出码原样透传。source 只定义函数，不安装 [**Indra OCR**](https://pypi.org/project/indra-ocr/) 或下载模型；第一次实际识别才按业务入口确认并准备。
 
+`tunnel` 映射到[内网穿透包](../【MacOS】tunnel.command/README.md)。加载模块时只注册入口，从交互界面确认开始共享后才会启动映射。
+
 该文件主要作为 JobsMacEnv 的 shell 函数模块 / 入口注册模块使用，通常由 shell 配置或上层脚本 `source` 加载。
 
 `frun` 映射到 [Flutter Demo 运行包](../【MacOS】frun.command/README.md)：无参等待输入 / 拖入一个 Dart main，按所属工程的 SDK 运行，退出后继续等待。短命令采用完整包转发器，保留相邻 `_lib` SDK 资源；不会在 source 阶段启动 Flutter。
@@ -60,6 +62,7 @@ simios
 pods
 clean
 df
+tunnel
 cor
 decode
 ts
@@ -106,7 +109,7 @@ config
 
 `jsplit` 由[文件拆分](../【MacOS】split.command/README.md)执行，`jmerge` 由[分卷合并](../【MacOS】merge.command/README.md)执行；两个命令均不接收路径参数，每次运行后手动输入或拖入目标。空输入、无效路径或没有可处理文件时持续重问；合并至少需要一组连续完整的两卷以上文件。最终执行菜单默认取消，源文件和分卷默认保留，删除必须精确输入 `YES`。短命令使用 `j` 前缀，不覆盖系统 `split`。
 
-`jrecord` 默认交互选择浏览器窗口，先体检依赖、按需修复并编译原生内核，再确认录制；`--doctor` 只体检，`--prepare` 只准备，`--list` 只列窗口。`--window-id`、输出、时长、帧率和声音参数直接交给真实入口解析；本模块只负责转发，不跳过真实入口的确认与体检。
+`jrecord` 先体检依赖、按需修复并编译原生内核，再用 fzf 从全部应用（含浏览器）中选择一个窗口并确认录制。`--doctor` 只体检，`--prepare` 只准备，`--list` 输出窗口清单，`--browsers` 仅列浏览器。范围、`--window-id`、输出、时长、帧率和声音参数均由真实入口解析。
 
 `codemap` 由 [【MacOS】codemap.command](../【MacOS】codemap.command/README.md) 执行；不传参数时构建当前目录，传入一个或多个手工输入、拖入的目录时分别构建。入口模块仅注册函数，实际运行时由主脚本展示内置自述并等待回车。 `mp4` / `mov` / `webm` / `mp3` 等媒体格式短命令不单独维护脚本，统一复用 `Scripts/【MacOS】to.command/【MacOS】to.command`。`gif` 已作为录制入口保留；需要转换 GIF 时使用 `to gif 文件`。
 

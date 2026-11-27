@@ -160,6 +160,8 @@ clr() { _jobs_run_scripts_command clr "$@"; }
 dq() { _jobs_run_scripts_command dq "$@"; }
 # df：dufs + Caddy 临时开放本地目录给局域网浏览器访问。注意：系统磁盘 df 请用 /bin/df。
 df() { _jobs_run_scripts_command df "$@"; }
+# tunnel：临时把本地目录或 HTTP 服务映射到公网。
+tunnel() { _jobs_run_scripts_command tunnel "$@"; }
 # cor：转换 HEX / RGB / RGBA / 0xAARRGGBB，并输出终端色块预览。
 cor() { _jobs_run_scripts_command cor "$@"; }
 # decode：交互式 URL Decode，并自动复制结果到剪贴板。

@@ -706,14 +706,14 @@ jobs_url_stream() {
   jobs_url_format "$url_color" "${1:-1}"
 }
 jobs_prompt_color_ready() {
-  env | LC_ALL=C /usr/bin/grep -qiE '^(SOURCETREE|SOURCE_TREE)' && return 1
+  env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null && return 1
   [ -z "${NO_COLOR+x}" ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
     [ "${PLAIN_OUTPUT:-0}" != 1 ] && [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]
 }
-# 原生 awk 分段着色；任意/非空输入优先，括号内外沿用同一个选项。
+# 使用原生 awk 按实际输出类型显示提示与普通文本。
 jobs_prompt_format() {
   # 中文字符类按UTF-8字符处理，仅约束此awk进程，保留调用者locale。
-  LC_ALL=en_US.UTF-8 /usr/bin/awk -v color="${1:-0}" -v lines="${2:-0}" -v keep="${3:-0}" -v question="${4:-0}" '
+  LC_ALL=en_US.UTF-8 /usr/bin/awk -v color="${1:-0}" -v lines="${2:-0}" -v question="${3:-0}" '
     # URL 范围只在展示文本上识别；不会改写真实请求或输出数据。
     function urlInit() {
       urlPattern = "[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]<>\"" sprintf("%c", 39) esc "]+"
@@ -748,25 +748,6 @@ jobs_prompt_format() {
         value = substr(value, start + size)
       }
       return output value
-    }
-    # 题干分段前临时遮蔽地址，地址里的 Enter、/、?、= 不参与选项识别。
-    function urlProtect(value, output, at, size, token, marker, number, original) {
-      urlProtectedCount = 0; output = ""; original = value; number = 0
-      while (match(value, urlPattern)) {
-        at = RSTART; size = RLENGTH; token = urlTrim(substr(value, at, size))
-        do { marker = sprintf("%c", 2) "U" ++number sprintf("%c", 3) } while (index(original, marker))
-        urlProtected[++urlProtectedCount] = token; urlMarkers[urlProtectedCount] = marker
-        output = output substr(value, 1, at - 1) marker
-        value = substr(value, at + length(token))
-      }
-      return output value
-    }
-    function urlRestore(value, idx, token, at) {
-      for (idx = urlProtectedCount; idx > 0; idx--) {
-        token = urlMarkers[idx]
-        while ((at = index(value, token))) value = substr(value, 1, at - 1) urlProtected[idx] substr(value, at + length(token))
-      }
-      return value
     }
     # 保存原 SGR 的有效序列；RGB 中的零值不能误认为整体复位。
     function urlTrack(tokens, token, code, idx, total, reset, fields) {
@@ -819,92 +800,11 @@ jobs_prompt_format() {
       }
       return output
     }
-    function typedEnter(value, start, prefix) {
-      prefix = substr(value, 1, start - 1)
-      gsub(/[“”‘’「」『』"]/, "", prefix)
-      gsub(sprintf("%c", 39), "", prefix)
-      if (prefix ~ /(空格|[Ss][Pp][Aa][Cc][Ee])[[:space:]]*(后|再|并|[Tt][Hh][Ee][Nn])?[[:space:]]*$/) return 1
-      return prefix ~ /(输入|键入|填写|[Tt]ype)[^；;|]*[[:alnum:]_+-]+[[:space:]]*(后|再|并)?[[:space:]]*$/
-    }
-    function greenPosition(value, token, start) {
-      if (match(value, /(直接|仅|只需|只|按下|按)?[[:space:]]*(回车|回車)/)) {
-        start = RSTART
-        return typedEnter(value, start) ? 0 : start
-      }
-      if (!match(value, /(^|[^[:alnum:]_])([Ee][Nn][Tt][Ee][Rr]|[Rr][Ee][Tt][Uu][Rr][Nn])([^[:alnum:]_]|$)/)) return 0
-      start = RSTART
-      token = substr(value, RSTART, RLENGTH)
-      match(token, /[Ee][Nn][Tt][Ee][Rr]|[Rr][Ee][Tt][Uu][Rr][Nn]/)
-      start += RSTART - 1
-      return typedEnter(value, start) ? 0 : start
-    }
-    function segment(value, inherited, is_question, start, kind, prefix, body, red, green, connector, left, right, splitAt) {
-      if (value == "") return value
-      kind = inherited
-      start = 1
-      if (!kind) {
-        if (match(value, /(输入)?(任意|任何)(非空)?(字符|内容|输入|键)|非空(字符|内容|输入)?|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key/)) {
-          red = RSTART
-        }
-        green = greenPosition(value)
-        if (red && green && green < red) {
-          left = substr(value, 1, red - 1)
-          right = substr(value, red)
-          connector = ""
-          if (match(left, /(或者|或)[[:space:]]*$/)) {
-            connector = substr(left, RSTART)
-            left = substr(left, 1, RSTART - 1)
-          }
-          return segment(left, 0, is_question) connector segment(right, 31, 0)
-        }
-        if (red && green && red < green && match(value, /或[[:space:]]*(直接|仅|只需|只|按下|按)?(回车|回車)/)) {
-          splitAt = RSTART
-          return segment(substr(value, 1, splitAt - 1), 31, is_question) "或" segment(substr(value, splitAt + length("或")), 0, 0)
-        }
-        if (red) {
-          kind = 31
-          start = red
-        } else if (green) {
-          kind = 32
-          start = green
-        }
-      }
-      if (!color) return value
-      if (!kind) return is_question && value !~ /^[[:space:]]*$/ ? esc "[1;36m" value esc "[0m" : value
-      prefix = substr(value, 1, start - 1)
-      body = substr(value, start)
-      if (is_question && prefix !~ /^[[:space:]]*$/) prefix = esc "[1;36m" prefix esc "[0m"
-      return prefix esc "[1;" kind "m" body esc "[0m"
-    }
-    function render(value, output, part, boundary, inherited, kind, consumed, depth, original, question_body) {
-      original = value
-      value = urlProtect(urlClean(value, 0))
-      if (color && keep && !greenPosition(value) && value !~ /(任意|任何|非空|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key)/) return urlRender(original)
-      output = ""
-      inherited = 0
-      depth = 0
-      question_body = question
-      while (match(value, /[；;\/|，,、？?：:=＝（）()\[\]【】]/)) {
-        part = substr(value, 1, RSTART - 1)
-        boundary = substr(value, RSTART, RLENGTH)
-        consumed = RSTART + RLENGTH
-        output = output segment(part, inherited, question_body) boundary
-        if (inherited || greenPosition(part) || part ~ /(任意|任何|非空|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key)/) question_body = 0
-        if (boundary ~ /[（(\[【]/) {
-          depth++
-          if (part ~ /(任意|任何|非空|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key)/) inherited = 31
-          else if (greenPosition(part)) inherited = 32
-        } else if (boundary ~ /[）)\]】]/) {
-          if (depth) depth--
-        } else if (boundary ~ /[：:=＝]/) {
-          if (!inherited) {
-            if (part ~ /(任意|任何|非空|其它输入|其他输入)/) inherited = 31
-            else if (greenPosition(part)) inherited = 32
-          }
-        } else if (!depth) inherited = 0
-        value = substr(value, consumed)
-      }
-      return urlRender(urlRestore(output segment(value, inherited, question_body) (question && color ? esc "[0m" : "")))
+    # 明确等待输入的提示覆盖原样式，普通输出保留原样式和 URL 高亮。
+    function render(value) {
+      if (!question) return urlRender(value)
+      value = urlClean(value, 0)
+      return color && value != "" ? esc "[1;31m" value esc "[0m" : value
     }
     BEGIN { esc = sprintf("%c", 27); first = 1; urlInit() }
     {
@@ -931,23 +831,29 @@ jobs_prompt_format() {
 jobs_prompt_render() {
   local jobs_prompt_color=0
   if [ -t 0 ] && [ -t 2 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
-  printf "%s" "$1" | jobs_prompt_format "$jobs_prompt_color" 0 0 1
+  printf "%s" "$1" | jobs_prompt_format "$jobs_prompt_color" 0 1
 }
 # 仅放在显示链末端；tee 在此函数之前接收纯文本，不把 ANSI 写入日志。
 jobs_prompt_stream() {
   local jobs_prompt_color=0
   if [ -t 1 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
-  jobs_prompt_format "$jobs_prompt_color" 1 1
+  jobs_prompt_format "$jobs_prompt_color" 1
 }
 # 显示管道保留原末尾换行；只删除本轮追加的最后一个结束标记。
 jobs_prompt_filter() {
-  local jobs_prompt_color=0
-  if [ -t 1 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
-  { /bin/cat; printf '\001'; } | jobs_prompt_format "$jobs_prompt_color" 2 1
+  local jobs_prompt_color=0 jobs_prompt_question=0
+  case "${1:-0}" in 1|2|--question) jobs_prompt_question=1 ;; esac
+  if [ "${1:-0}" != 2 ] && [ -t 1 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
+  { /bin/cat; printf '\001'; } | jobs_prompt_format "$jobs_prompt_color" 2 "$jobs_prompt_question"
 }
 # 仅包装原 printf/echo/print 展示，原参数、尾换行与显示命令退出码保持不变。
 jobs_prompt_output() {
-  local jobs_prompt_status=0 jobs_prompt_stderr=0 jobs_prompt_arg="" jobs_prompt_previous=""
+  local jobs_prompt_status=0 jobs_prompt_stderr=0 jobs_prompt_arg="" jobs_prompt_previous="" jobs_prompt_question=0
+  if [ "${1:-}" = --question ]; then
+    jobs_prompt_question=1
+    if [ ! -t 0 ]; then jobs_prompt_question=2; fi
+    shift
+  fi
   if [ "${1:-}" = print ]; then
     for jobs_prompt_arg in "$@"; do
       case "$jobs_prompt_arg" in -?*u2*|-u2) jobs_prompt_stderr=1 ;; esac
@@ -958,17 +864,17 @@ jobs_prompt_output() {
   fi
   if [ -n "${ZSH_VERSION:-}" ]; then
     if [ "$jobs_prompt_stderr" = 1 ]; then
-      "$@" 2>&1 | jobs_prompt_filter >&2
+      "$@" 2>&1 | jobs_prompt_filter "$jobs_prompt_question" >&2
       jobs_prompt_status=$(( ${pipestatus[1]} != 0 ? ${pipestatus[1]} : ${pipestatus[2]} ))
     else
-      "$@" | jobs_prompt_filter
+      "$@" | jobs_prompt_filter "$jobs_prompt_question"
       jobs_prompt_status=$(( ${pipestatus[1]} != 0 ? ${pipestatus[1]} : ${pipestatus[2]} ))
     fi
   elif [ -n "${BASH_VERSION:-}" ]; then
-    "$@" | jobs_prompt_filter
+    "$@" | jobs_prompt_filter "$jobs_prompt_question"
     jobs_prompt_status=$(( ${PIPESTATUS[0]} != 0 ? ${PIPESTATUS[0]} : ${PIPESTATUS[1]} ))
   else
-    "$@" | jobs_prompt_filter
+    "$@" | jobs_prompt_filter "$jobs_prompt_question"
     jobs_prompt_status=$?
   fi
   return "$jobs_prompt_status"
@@ -1526,7 +1432,7 @@ ensure_ffmpeg() {
   error_echo "FFmpeg 安装后仍不可用，请检查 PATH。"
   return 1
 }
-# 优先使用 FFmpeg 同目录的探测器，确认音轨检查工具确实可运行。
+# 优先使用 FFmpeg 同目录、可实际运行的探测器。
 ensure_ffprobe() {
   emulate -L zsh
 
@@ -1540,7 +1446,6 @@ ensure_ffprobe() {
       return 0
     fi
   done
-  error_echo "FFprobe 不可用，无法检查源文件音轨。请检查 FFmpeg 安装：$FFMPEG_BIN"
   return 1
 }
 # 判断目标是否需要明确选择音轨，避免把封面或视频误写入音频文件。
@@ -1751,14 +1656,87 @@ run_ffmpeg_audio() {
   esac
   run_and_log "$ffmpeg_bin" -nostdin -n -i "$input_abs" -map 0:a:0 -vn -sn -dn "${codec_args[@]}" "$output"
 }
-# 先检查音轨，再在私有临时目录生成音频，成功后以不覆盖方式发布到源文件同目录。
-extract_audio_one() (
+# 单文件格式先在源目录内转换，成功后才发布，避免覆盖并发生成的同名文件。
+write_converted_media() (
+  emulate -L zsh
+
+  local runner="$1" ffmpeg_bin="$2" input_abs="$3" target_ext="$4" output_ext="$5"
+  local dir="${input_abs:h}" output_stem="" output=""
+  local stage_dir="" stage_output="" command_status=0
+  local publish_fd output_identity="" publish_complete=0
+
+  highlight_echo "输入：$input_abs"
+  output_stem="$(prompt_output_stem "${${input_abs:t}:r}" "$output_ext")" || return 1
+  output="$(next_output_path "$dir" "$output_stem" "$output_ext")"
+  highlight_echo "输出：$output"
+  if [[ "$runner" == run_ffmpeg_convert ]] && ! is_format_shortcut "$target_ext"; then
+    # FFmpeg 自行推断的格式可能含分片或序列，须保留用户指定的输出路径。
+    "$runner" "$ffmpeg_bin" "$input_abs" "$output" "$target_ext"
+    command_status=$?
+    if (( command_status == 0 )); then
+      success_echo "转换完成（100%）：$output"
+    else
+      error_echo "转换失败：$input_abs；详情见 $LOG_FILE"
+    fi
+    return "$command_status"
+  fi
+
+  if ! stage_dir="$(mktemp -d "$dir/.jobs-to.XXXXXX")"; then
+    error_echo "无法在源目录创建转换文件：$dir"
+    return 1
+  fi
+  stage_output="$stage_dir/media.$output_ext"
+  trap '
+    rm -f -- "$stage_output"
+    rmdir -- "$stage_dir"
+    if [[ "$publish_complete" != 1 && -n "$output_identity" && "$(stat -f "%d:%i" "$output" 2>/dev/null)" == "$output_identity" ]]; then
+      rm -f -- "$output"
+    fi
+  ' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  "$runner" "$ffmpeg_bin" "$input_abs" "$stage_output" "$target_ext"
+  command_status=$?
+  if (( command_status != 0 )); then
+    error_echo "处理失败：$input_abs；详情见 $LOG_FILE"
+    return "$command_status"
+  fi
+  # 优先原子发布；不支持硬链接的磁盘用独占文件描述符复制，不覆盖并发出现的文件。
+  setopt NO_CLOBBER
+  while ! /bin/link "$stage_output" "$output" 2>/dev/null; do
+    if [[ -e "$output" || -L "$output" ]]; then
+      output="$(next_output_path "$dir" "$output_stem" "$output_ext")"
+    elif { exec {publish_fd}> "$output"; } 2>/dev/null; then
+      output_identity="$(stat -f '%d:%i' "$output")"
+      cat "$stage_output" >&$publish_fd
+      command_status=$?
+      exec {publish_fd}>&-
+      if (( command_status != 0 )); then
+        error_echo "保存文件失败：$output"
+        return "$command_status"
+      fi
+      break
+    elif [[ -e "$output" || -L "$output" ]]; then
+      output="$(next_output_path "$dir" "$output_stem" "$output_ext")"
+    else
+      error_echo "无法保存输出文件，请检查目录权限：$output"
+      return 1
+    fi
+  done
+  publish_complete=1
+  if [[ "$runner" == run_ffmpeg_audio ]]; then
+    success_echo "音轨提取完成：$output"
+  else
+    success_echo "转换完成（100%）：$output"
+  fi
+)
+# 在转换前检查首条音轨，保持原编码提取和指定格式转码的行为。
+extract_audio_one() {
   emulate -L zsh
 
   local ffmpeg_bin="$1" target_ext="$2" input_abs="$3"
-  local codec="" output_ext="$target_ext" output_stem="" output=""
-  local stage_dir="" stage_output="" command_status=0
-  local publish_fd output_identity="" publish_complete=0
+  local codec="" output_ext="$target_ext"
 
   if ! codec="$("$FFPROBE_BIN" -v error -select_streams a:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 "$input_abs" 2>> "$LOG_FILE")"; then
     error_echo "无法读取媒体文件，音轨检查失败：$input_abs；详情见 $LOG_FILE"
@@ -1780,91 +1758,92 @@ extract_audio_one() (
     info_echo "提取首条音轨并转换：${codec} → .${target_ext}。"
   fi
 
-  highlight_echo "输入：$input_abs"
-  output_stem="$(prompt_output_stem "${${input_abs:t}:r}" "$output_ext")" || return 1
-  output="$(next_output_path "${input_abs:h}" "$output_stem" "$output_ext")"
-  stage_dir="$(mktemp -d "${input_abs:h}/.jobs-to-audio.XXXXXX")" || return 1
-  stage_output="${stage_dir}/audio.${output_ext}"
-  trap '
-    rm -f -- "$stage_output"
-    rmdir -- "$stage_dir"
-    if [[ "$publish_complete" != 1 && -n "$output_identity" && "$(stat -f "%d:%i" "$output" 2>/dev/null)" == "$output_identity" ]]; then
-      rm -f -- "$output"
-    fi
-  ' EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
+  write_converted_media run_ffmpeg_audio "$ffmpeg_bin" "$input_abs" "$target_ext" "$output_ext"
+}
+# 当前媒体时间来自 FFmpeg；源时长未知时只显示处理时间和速度。
+render_video_progress() {
+  local duration="$1" interactive="$2"
 
-  run_ffmpeg_audio "$ffmpeg_bin" "$input_abs" "$stage_output" "$target_ext"
-  command_status=$?
-  if (( command_status != 0 )); then
-    error_echo "音轨提取失败：$input_abs"
-    return "$command_status"
-  fi
-  # 优先原子发布；不支持硬链接的磁盘用独占文件描述符复制，不覆盖并发出现的文件。
-  setopt NO_CLOBBER
-  while ! /bin/link "$stage_output" "$output" 2>/dev/null; do
-    if [[ -e "$output" || -L "$output" ]]; then
-      output="$(next_output_path "${input_abs:h}" "$output_stem" "$output_ext")"
-    elif { exec {publish_fd}> "$output"; } 2>/dev/null; then
-      output_identity="$(stat -f '%d:%i' "$output")"
-      cat "$stage_output" >&$publish_fd
-      command_status=$?
-      exec {publish_fd}>&-
-      if (( command_status != 0 )); then
-        error_echo "保存音频失败：$output"
-        return "$command_status"
-      fi
-      break
-    elif [[ -e "$output" || -L "$output" ]]; then
-      output="$(next_output_path "${input_abs:h}" "$output_stem" "$output_ext")"
-    else
-      error_echo "无法保存提取的音频，请检查目录权限：$output"
-      return 1
-    fi
-  done
-  publish_complete=1
-  success_echo "音轨提取完成：$output"
-)
-# 执行已经拆分完成的独立业务步骤。
+  LC_ALL=C JOBS_TO_PROGRESS_LOG="$LOG_FILE" /usr/bin/awk -F= -v duration="$duration" -v interactive="$interactive" '
+    function clock_display(seconds) {
+      return sprintf("%02d:%02d:%02d", int(seconds / 3600), int(seconds / 60) % 60, int(seconds) % 60)
+    }
+    function show_progress(    line, percent, remaining, speed_text, padding) {
+      speed_text = speed > 0 ? sprintf("%.2fx", speed) : "--"
+      line = sprintf("已处理 %s | 速度 %s", clock_display(processed), speed_text)
+      if (duration > 0) {
+        percent = int(100 * processed / duration)
+        if (percent > 99) percent = 99
+        remaining = "--:--:--"
+        if (speed > 0 && processed < duration) remaining = clock_display((duration - processed) / speed + 0.999)
+        line = sprintf("%3d%% | %s | 预计剩余 %s", percent, line, remaining)
+      }
+      line = "转换进度 " line
+      if (line == previous_line) return
+      if (interactive) {
+        padding = length(previous_line) - length(line)
+        printf "\r%s%*s", line, (padding > 0 ? padding : 0), ""
+      } else {
+        print line
+      }
+      fflush()
+      print line >> log_file
+      if (close(log_file) != 0) log_failed = 1
+      previous_line = line
+    }
+    BEGIN {
+      log_file = ENVIRON["JOBS_TO_PROGRESS_LOG"]
+      if (duration !~ /^[0-9]+([.][0-9]+)?$/) duration = 0
+      show_progress()
+    }
+    $1 == "out_time_us" && $2 ~ /^[0-9]+$/ {
+      seconds = $2 / 1000000
+      if (seconds > processed) processed = seconds
+    }
+    $1 == "speed" { speed = $2 + 0 }
+    $1 == "progress" { show_progress() }
+    END {
+      if (interactive) print ""
+      if (log_failed) exit 1
+    }
+  '
+}
+# FFmpeg 的诊断写入日志，避免与终端的实时进度混在一起。
 run_ffmpeg_convert() {
   emulate -L zsh
 
-  local ffmpeg_bin="$1"
-  local input_abs="$2"
-  local output="$3"
-  local target_ext="$4"
+  local ffmpeg_bin="$1" input_abs="$2" output="$3" target_ext="$4"
+  local duration="" interactive=0
+  local -a codec_args pipe_codes
 
   case "$target_ext" in
-    mp4)
-      run_and_log "$ffmpeg_bin" -i "$input_abs" -c:v libx264 -c:a aac -movflags +faststart "$output"
-      ;;
-    mov)
-      run_and_log "$ffmpeg_bin" -i "$input_abs" -c:v libx264 -c:a aac "$output"
-      ;;
-    webm)
-      run_and_log "$ffmpeg_bin" -i "$input_abs" -c:v libvpx-vp9 -c:a libopus "$output"
-      ;;
-    mkv)
-      run_and_log "$ffmpeg_bin" -i "$input_abs" -c copy "$output"
-      ;;
-    m4v)
-      run_and_log "$ffmpeg_bin" -i "$input_abs" -c:v libx264 -c:a aac -movflags +faststart "$output"
-      ;;
-    avi)
-      run_and_log "$ffmpeg_bin" -i "$input_abs" -c:v mpeg4 -q:v 5 -c:a libmp3lame -q:a 2 "$output"
-      ;;
-    mp3|m4a|aac|wav|flac|ogg|opus)
-      run_ffmpeg_audio "$ffmpeg_bin" "$input_abs" "$output" "$target_ext"
-      ;;
-    gif)
-      run_and_log "$ffmpeg_bin" -i "$input_abs" -vf "fps=15,scale=720:-1:flags=lanczos" "$output"
-      ;;
+    mp4|m4v) codec_args=(-c:v libx264 -c:a aac -movflags +faststart) ;;
+    mov) codec_args=(-c:v libx264 -c:a aac) ;;
+    webm) codec_args=(-c:v libvpx-vp9 -c:a libopus) ;;
+    mkv) codec_args=(-c copy) ;;
+    avi) codec_args=(-c:v mpeg4 -q:v 5 -c:a libmp3lame -q:a 2) ;;
+    gif) codec_args=(-vf "fps=15,scale=720:-1:flags=lanczos") ;;
     *)
       warn_echo "未写入 ${target_ext} 的专用参数，改用 FFmpeg 自动推断。"
-      run_and_log "$ffmpeg_bin" -i "$input_abs" "$output"
       ;;
   esac
+
+  info_echo "正在读取源文件时长…"
+  if [[ -n "$FFPROBE_BIN" ]]; then
+    duration="$(LC_ALL=C "$FFPROBE_BIN" -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$input_abs" 2>> "$LOG_FILE")" || duration=""
+  fi
+  if [[ -t 1 && -n "${TERM:-}" && "$TERM" != dumb ]]; then
+    interactive=1
+  fi
+
+  AV_LOG_FORCE_NOCOLOR=1 "$ffmpeg_bin" -nostdin -n -hide_banner -nostats -stats_period 1 -progress pipe:1 \
+    -i "$input_abs" "${codec_args[@]}" "$output" 2>> "$LOG_FILE" | render_video_progress "$duration" "$interactive"
+  pipe_codes=("${pipestatus[@]}")
+  (( pipe_codes[1] == 0 )) || return "${pipe_codes[1]}"
+  if (( pipe_codes[2] != 0 )); then
+    error_echo "显示或写入转换进度失败：$LOG_FILE"
+    return "${pipe_codes[2]}"
+  fi
 }
 # 封装 convert_one 对应的独立处理逻辑。
 convert_one() {
@@ -1874,7 +1853,7 @@ convert_one() {
   local target_ext="$2"
   local input="$3"
 
-  input="$(strip_outer_quotes "$input")"
+  [[ -f "$input" ]] || input="$(strip_outer_quotes "$input")"
 
   if [[ ! -f "$input" ]]; then
     error_echo "文件不存在：$input"
@@ -1886,38 +1865,15 @@ convert_one() {
     extract_audio_one "$ffmpeg_bin" "$target_ext" "$input_abs"
     return $?
   fi
-  local dir="${input_abs:h}"
   local filename="${input_abs:t}"
-  local old_stem="${filename:r}"
   local input_ext="$(normalize_ext "${filename:e}")"
-  local output_stem=""
-  local output=""
 
   if [[ -n "$input_ext" && "$input_ext" == "$target_ext" ]]; then
     warn_echo "输入文件已经是 .${target_ext} 格式，不执行转换：$input_abs"
     return 1
   fi
 
-  log ""
-  highlight_echo "输入：$input_abs"
-  output_stem="$(prompt_output_stem "$old_stem" "$target_ext")"
-  output="$(next_output_path "$dir" "$output_stem" "$target_ext")"
-  highlight_echo "输出：$output"
-
-  run_ffmpeg_convert "$ffmpeg_bin" "$input_abs" "$output" "$target_ext"
-  local command_status=$?
-
-  if (( command_status == 0 )); then
-    success_echo "转换完成：$output"
-    return 0
-  fi
-
-  error_echo "转换失败：$input_abs"
-  if [[ -f "$output" ]]; then
-    rm -f "$output" 2>/dev/null || true
-    warn_echo "已清理失败产生的半成品文件：$output"
-  fi
-  return "$command_status"
+  write_converted_media run_ffmpeg_convert "$ffmpeg_bin" "$input_abs" "$target_ext" "$target_ext"
 }
 # 封装 convert_many 对应的独立处理逻辑。
 convert_many() {
@@ -1937,8 +1893,9 @@ convert_many() {
   fi
 
   local ffmpeg_bin="$FFMPEG_BIN"
-  if is_audio_target "$target_ext"; then
-    ensure_ffprobe || return 1
+  if ! ensure_ffprobe && is_audio_target "$target_ext"; then
+    error_echo "FFprobe 不可用，无法检查源文件音轨。请检查 FFmpeg 安装：$ffmpeg_bin"
+    return 1
   fi
 
   local input=""
@@ -2026,7 +1983,8 @@ show_script_intro_and_wait() {
 initialize_command_runtime() {
   set -o pipefail
   setopt NO_NOMATCH
-  : > "$LOG_FILE"
+  local log_dir="${TMPDIR:-/tmp}"
+  LOG_FILE="$(mktemp "${log_dir%/}/${SCRIPT_BASENAME}.log.XXXXXXXX")"
 }
 
 main() {

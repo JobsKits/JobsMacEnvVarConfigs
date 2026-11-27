@@ -570,10 +570,12 @@ initialize_build() {
         system)
             APP_NAME='【MacOS】🧰新系统配置管理.app'
             BUNDLE_ID='com.jobs.systemsetup.managementpanel'
+            OUTPUT_APP="$PROJECT_ROOT/$APP_NAME"
             ;;
         env)
             APP_NAME='【MacOS】🌍环境配置管理.app'
             BUNDLE_ID='com.jobs.environmentconfig.managementpanel'
+            OUTPUT_APP="$PANEL_ROOT/$APP_NAME"
             ;;
         *) printf '%s\n' '构建类型无效：Resources/BuildProfile.txt 必须是 system 或 env。' >&2; return 2 ;;
     esac
@@ -589,7 +591,6 @@ initialize_build() {
             *) printf '未知参数：%s\n' "$1" >&2; return 2 ;;
         esac
     done
-    [[ -n "$OUTPUT_APP" ]] || OUTPUT_APP="$PROJECT_ROOT/$APP_NAME"
     [[ "$OUTPUT_APP" == *.app && -d "${OUTPUT_APP:h}" && ! -L "${OUTPUT_APP:h}" && ! -L "$OUTPUT_APP" ]] || {
         printf '%s\n' '目标必须是实际目录中的 .app 路径，不能是符号链接。' >&2
         return 2
@@ -670,24 +671,26 @@ copy_tree() {
 }
 
 copy_environment_payload() {
-    local source_root="$1" target_root="$2" item=""
-    for item in scripts zsh Sys 【MacOS】环境管理后端.command; do
+    local source_root="$1" panel_root="$2" target_root="$3" item=""
+    for item in scripts zsh Sys; do
         copy_tree "$source_root/$item" "$target_root/$item" || return 1
     done
+    copy_tree "$panel_root/【MacOS】环境管理后端.command" "$target_root/【MacOS】环境管理后端.command" || return 1
     /bin/cp -p "$source_root/sync_env.txt" "$target_root/sync_env.txt" || return 1
 }
 
 stage_resources() {
-    local application="$1" package_root="" backend_relative=""
+    local application="$1" package_root="" backend_relative="" environment_root=""
     package_root="$application/Contents/Resources/package"
     /bin/mkdir -p "$application/Contents/MacOS" "$application/Contents/Resources" "$package_root" || return 1
     /bin/cp -p "$PANEL_ROOT/Resources/PanelTranslations.json" "$application/Contents/Resources/PanelTranslations.json" || return 1
     if [[ "$PROFILE" == system ]]; then
         copy_tree "$PROJECT_ROOT/【MacOS】🆕新系统配置.command" "$package_root/【MacOS】🆕新系统配置.command" || return 1
-        copy_environment_payload "$PROJECT_ROOT/🌍JobsMacEnvVarConfigs" "$package_root/🌍JobsMacEnvVarConfigs" || return 1
+        environment_root="$PROJECT_ROOT/【MacOS】🌍JobsMacEnvVarConfigs"
+        copy_environment_payload "$environment_root" "$environment_root/安装面板" "$package_root/【MacOS】🌍JobsMacEnvVarConfigs" || return 1
         backend_relative='package/【MacOS】🆕新系统配置.command/【MacOS】环境管理后端.command/【MacOS】环境管理后端.command'
     else
-        copy_environment_payload "$PROJECT_ROOT" "$package_root" || return 1
+        copy_environment_payload "$PROJECT_ROOT" "$PANEL_ROOT" "$package_root" || return 1
         backend_relative='package/【MacOS】环境管理后端.command/【MacOS】环境管理后端.command'
     fi
     /bin/cat > "$application/Contents/Resources/PanelConfiguration.json" <<PROFILE_JSON

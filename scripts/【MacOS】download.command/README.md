@@ -31,6 +31,7 @@
 - 默认后端为 `auto`：先执行 `yt-dlp`；如果失败，并且已经配置 [**cobalt**](https://github.com/imputnet/cobalt) API，则自动切换到 cobalt 兜底。
 - 支持 `--backend yt-dlp`、`--backend cobalt`、`--cobalt` 等显式后端选择。
 - cobalt 后端通过 API 返回的 `redirect` / `tunnel` / `picker` 响应下载文件；`picker` 多图、多视频场景默认全部保存，减少交互卡壳。
+- 两种后端都先暂存媒体，逐个完成后保存。取消或失败时清理本轮暂存文件，已经保存的文件继续保留。
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、运行 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -55,6 +56,8 @@ download --cobalt "https://example.com/video"
 ```zsh
 download --help
 ```
+
+确认前按 `Ctrl+C` 退出。下载进行中，在当前终端按住 `Control` 再按 `C`（`Ctrl+C`）停止。脚本会清除本次未完成的下载和分片，保留已完成的文件，包括同一播放列表或批次里较早完成的项目。`auto` 模式收到取消后结束流程。重新运行时，未完成的项目从头下载。`kill -9`、断电或系统崩溃可能留下 `.jobs-download.*` 暂存目录。
 
 ## <span id="jobs-toc-heading-4" data-jobs-toc="v2">三、cobalt API <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -108,7 +111,7 @@ flowchart TD
     C[解析后端与下载参数]
     D{后端}
     E[yt-dlp + 浏览器 cookies]
-    F{yt-dlp 是否成功}
+    F{yt-dlp 结果}
     G{是否配置 cobalt API}
     H[cobalt POST API]
     I{cobalt 响应}
@@ -121,6 +124,7 @@ flowchart TD
     D -->|cobalt| H
     D -->|auto| E --> F
     F -->|成功| M
+    F -->|取消| N[删除本轮暂存] --> M
     F -->|失败| G
     G -->|是| H
     G -->|否| L --> M
@@ -139,6 +143,8 @@ brew install yt-dlp
 ```
 
 cobalt 后端使用 [**macOS**](https://www.apple.com/macos/) 自带 `curl` 和 `plutil` 处理 API 请求与 JSON 响应，不额外要求 `jq`。
+
+yt-dlp 后端使用支持 `--plugin-dirs` 和 `--use-postprocessor` 的版本，以便在指定绝对输出路径时继续隔离未完成的媒体。暂存优先使用同一文件系统内指定的 `-P temp` 路径，跨卷时使用目标目录。`-o -` 的数据会直接写到标准输出，Shell 重定向生成的文件由调用方管理。
 
 ## <span id="jobs-toc-heading-7" data-jobs-toc="v2">六、风险边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 

@@ -9,7 +9,7 @@ require 'timeout'
 
 class CacheScopeTests < Minitest::Test
   TERMINAL = File.expand_path('../../【MacOS】clean.command', __dir__)
-  MENU = File.expand_path('../../../../../../OS@Extension/MacOS@Extension/JobsDiskSpaceInfo/Scripts/【MacOS】清理磁盘空间.command/【MacOS】清理磁盘空间.command', __dir__)
+  MENU = File.expand_path('../../../../../../OS@Extension/MacOS@Extension/【MacOS】JobsDiskSpaceInfo/Scripts/【MacOS】清理磁盘空间.command/【MacOS】清理磁盘空间.command', __dir__)
   SCRIPTS = [TERMINAL, MENU].freeze
 
   def fixtures(source_transform = nil, scripts: SCRIPTS)
@@ -104,6 +104,7 @@ class CacheScopeTests < Minitest::Test
     fixtures(nil, scripts: [TERMINAL]) do |home, temp, _cache, definitions|
       missing_temp = File.join(temp, '不存在 临时目录')
       out, err, status = run_runtime(home, missing_temp, definitions, <<~'ZSH')
+        jobs_clean_confirm_start() { return 0; }
         jobs_clean_run_xcode_stage() { return 0; }
         show_script_intro_and_wait() { JOBS_CLEAN_CONFIRMED=1; }
         jobs_clean_run_regular_stage() { print -r -- 'unexpected cleanup'; }
@@ -357,7 +358,7 @@ class CacheScopeTests < Minitest::Test
     fixture_code = <<~'ZSH'
       source "$1"
       stty rows 25 columns 110
-      printf 'ALL\t全选用户缓存\nSKIP\t跳过（默认）\n1\t数据候选\n2\t其它候选\n' > "$TMPDIR/rows"
+      printf 'ALL\t全选用户缓存\nSKIP\t跳过\n1\t数据候选\n2\t其它候选\n' > "$TMPDIR/rows"
       jobs_clean_cache_select_candidates "$TMPDIR/rows" > "$TMPDIR/result"
     ZSH
     PTY.spawn({ 'HOME' => home, 'TMPDIR' => temp, 'TERM' => 'xterm-256color', 'NO_COLOR' => '1' }, '/bin/zsh', '-c', fixture_code, '--', definitions) do |reader, writer, pid|
@@ -390,18 +391,18 @@ class CacheScopeTests < Minitest::Test
   def test_real_fzf_space_uses_current_row_only_without_an_existing_selection
     skip 'fzf unavailable' unless system('/bin/zsh', '-c', 'command -v fzf >/dev/null')
     {
-      ' ' => [0, ''], # 默认跳过操作行保持跳过。
-      "\e[A " => [0, "1\n2\n"],
-      "\e[B " => [0, "1\n"],
-      "\e[B\r\r " => [0, "1\n"], # 取消最后一个勾选后提交当前行。
-      "\e[B\r\e[B " => [0, "1\n"], # 已选时不增选当前光标。
-      "\e[B\r\e[B\r " => [0, "1\n2\n"],
-      "\e[A\r " => [0, "1\n2\n"],
-      "\e[A\r\e[B\r " => [0, ''],
-      "\e[A\r数据 " => [0, "1\n2\n"],
-      "\e[A\r\e" => [130, ''],
+      ' ' => [0, "1\n2\n"], # 首次显示时空格直接提交全选候选。
+      "\e[B " => [0, ''], # 第二行仍可显式跳过。
+      "\e[B\e[B " => [0, "1\n"],
+      "\e[B\e[B\r\r " => [0, "1\n"], # 取消最后一个勾选后提交当前行。
+      "\e[B\e[B\r\e[B " => [0, "1\n"], # 已选时不增选当前光标。
+      "\e[B\e[B\r\e[B\r " => [0, "1\n2\n"],
+      "\r " => [0, "1\n2\n"],
+      "\r\e[B\r " => [0, ''],
+      "\r数据 " => [0, "1\n2\n"],
+      "\r\e" => [130, ''],
       "\e" => [130, ''],
-      [['4/4 (0)', "\e[B\rzzzz"], ['0/4 (1)', ' ']] => [0, "1\n"],
+      [['4/4 (0)', "\e[B\e[B\rzzzz"], ['0/4 (1)', ' ']] => [0, "1\n"],
       [['4/4 (0)', 'zzzz'], ['0/4 (0)', " \x15"], ['4/4 (0)', "\e[B\e[B "]] => [0, "1\n"]
     }.each do |keys, expected|
       fixtures do |home, temp, _cache, definitions|

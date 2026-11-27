@@ -24,7 +24,7 @@
 
 ## 一、<span id="purpose">用途</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-[【MacOS】构建安装面板.command](./【MacOS】构建安装面板.command) 编译上一级 `Sources/EnvironmentManager.swift`，读取 `Resources/BuildProfile.txt` 与十语翻译，打包项目当前后端和所需资源，生成同仓原生管理 App。完整功能见[面板说明](../README.md)。
+[【MacOS】构建安装面板.command](./【MacOS】构建安装面板.command) 编译上一级 `Sources/EnvironmentManager.swift`，读取 `Resources/BuildProfile.txt` 与十语翻译，将面板目录的后端与仓库根目录的环境资源打包到原生 App。默认成品位于 `安装面板/`。完整功能见[面板说明](../README.md)。
 
 ## 二、<span id="run">运行</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
@@ -50,16 +50,16 @@
 
 ## 四、<span id="source-product-match">源码与成品对账</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-[环境配置管理 App](../../【MacOS】🌍环境配置管理.app)由本仓[面板源码](../Sources/EnvironmentManager.swift)和当前环境资源独立构建，不在运行时依赖父仓。签名前生成包内 `Contents/Resources/BuildReceipt.plist`，记录 `profile=env`、真实 UTC 构建时间及该源码的 SHA-256；同目录 `Payload.sha256` 覆盖构建收据、翻译、图标、配置和全部包内后端资源，并在发布前逐份复检。
+[环境配置管理 App](../【MacOS】🌍环境配置管理.app)由本仓[面板源码](../Sources/EnvironmentManager.swift)和当前环境资源独立构建，不在运行时依赖父仓。签名前生成包内 `Contents/Resources/BuildReceipt.plist`，记录 `profile=env`、真实 UTC 构建时间及该源码的 SHA-256；同目录 `Payload.sha256` 覆盖构建收据、翻译、图标、配置和全部包内后端资源，并在发布前逐份复检。
 
 在本 README 所在目录可核对当前默认产物：
 
 ```zsh
 shasum -a 256 ../Sources/EnvironmentManager.swift
-plutil -p '../../【MacOS】🌍环境配置管理.app/Contents/Resources/BuildReceipt.plist'
-(cd '../../【MacOS】🌍环境配置管理.app/Contents/Resources' && shasum -a 256 -c Payload.sha256)
-codesign --verify --deep --strict '../../【MacOS】🌍环境配置管理.app'
-'../../【MacOS】🌍环境配置管理.app/Contents/MacOS/JobsEnvironmentManager' --self-test
+plutil -p '../【MacOS】🌍环境配置管理.app/Contents/Resources/BuildReceipt.plist'
+(cd '../【MacOS】🌍环境配置管理.app/Contents/Resources' && shasum -a 256 -c Payload.sha256)
+codesign --verify --deep --strict '../【MacOS】🌍环境配置管理.app'
+'../【MacOS】🌍环境配置管理.app/Contents/MacOS/JobsEnvironmentManager' --self-test
 ```
 
 使用 `--output` 时把上面的 App 路径改成实际目标。收据和资源清单用于核对成品关联与内容完整性；构建与自测不执行环境安装／卸载，也不代表另一台 Mac 或人工界面操作已验。
