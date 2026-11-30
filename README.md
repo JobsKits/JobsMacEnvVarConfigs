@@ -946,7 +946,7 @@ source ~/.zshrc
 
 网络策略由 [`jobs_git_network_strategy`](./scripts/_lib/jobs_git_network_strategy/README.md) 独立模块处理：`【MacOS】git_behavior.zsh/【MacOS】git_behavior.zsh` 把运行目录中的 `bin/` 加到 `PATH`，原有 `git` 函数继续负责中文路径修正。终端的 HTTP / HTTPS `clone`、`fetch`、`pull`、`ls-remote`、`push` 与 [**Sourcetree**](https://www.sourcetreeapp.com/) 对应操作使用同一入口；Sourcetree 须选择系统 Git，并指向该模块的 `bin/git`。
 
-网络操作前动态读取当前 macOS HTTPS / HTTP / SOCKS 代理，默认优先验证并使用可达的系统代理；VPN 关闭或代理候选不可用时，再短时探测正常链路，两路均不可用则明确报错。选路后，原始 Git 业务命令只执行一次；代理只注入该次子进程，不保存全局 `http.proxy`，也不依赖 VPN 品牌或固定端口。TUN 接管由正常网络路径承接；可用 `JOBS_GIT_ROUTE_PRIORITY=direct` 改为直连优先。显式代理、空代理、旁路、认证 / 权限 / 证书错误及未支持的调用形式保持原行为；详细覆盖边界和验证入口见模块说明。
+网络操作前动态读取当前 macOS HTTPS / HTTP / SOCKS 代理，默认优先验证并使用可达的系统代理；VPN 关闭或代理候选不可用时，再短时探测直连。两路均不可用时，单目标 HTTP(S) 推送默认等待网络恢复，重新探测后自动继续。可以取消任务，终端也可用 `JOBS_GIT_PUSH_WAIT_FOR_NETWORK=0` 在首次无线路时返回失败。选路后，原始 Git 业务命令只执行一次；代理只注入该次子进程，不保存全局 `http.proxy`，也不依赖 VPN 品牌或固定端口。TUN 接管由正常网络路径承接；可用 `JOBS_GIT_ROUTE_PRIORITY=direct` 改为直连优先。显式代理、空代理、旁路、认证 / 权限 / 证书错误及未支持的调用形式保持原行为；详细覆盖边界和验证入口见模块说明。
 
 #### <span id="jobs-toc-heading-28" data-jobs-toc="v2">3.11 `trs`：macOS 原生翻译入口 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -1320,6 +1320,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
   * CocoaPods 源按实际连通性选用并刷新对应缓存；发现 Ruby 原生扩展缺失时调用修复入口并保留备份。
   * Flutter 仅升级已配置的独立全局 SDK，沿用当前频道获取最新版本；没有则跳过且不安装，项目 FVM SDK 与绑定保持不变。
   * 已有 Android SDK 通过 Google 稳定频道查找并安装最高正式平台和 Build Tools。安装后复检，保留已有版本和项目绑定。
+  * Dart pub 修复可能重新下载缓存包。修复期间每 20 秒在终端和日志报告已用时间，Dart 的实际输出随时显示。
 * 继续后续独立项目，最后直接汇总成功、跳过、失败与日志，不等待收尾重试输入；未完成时返回非零，处理阻塞后重新执行 `update`。
 
 ### <span id="jobs-toc-heading-40" data-jobs-toc="v2">[【MacOS】install_jdk17.command](./scripts/【MacOS】install_jdk17.command/【MacOS】install_jdk17.command)</span><!-- jobs-toc:heading-end -->

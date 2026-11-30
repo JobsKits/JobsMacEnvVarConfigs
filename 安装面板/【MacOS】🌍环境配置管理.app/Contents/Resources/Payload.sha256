@@ -1,4 +1,4 @@
-5fe166ad13e0902acef9d60ebdb509594208874e0e48bd47e7c292aeb33b61e7  ./BuildReceipt.plist
+1de12ccf87d1ad6481982fb58fc32bd841815725de6a6493b8b9ba3b34e7b95e  ./BuildReceipt.plist
 a6afa3c9cf1f06f9b90282b2f3269a230fc69618793eac1f2454dd867c0ec879  ./JobsEnvironmentManager.icns
 62d56728071b70049c643b830ef962465ae90d6481e752f8371bfefbe4e5bc03  ./PanelConfiguration.json
 e1762bb430ca49a69ae1ec9250dc86aff6a0284ca1757b1bbb5804d0139f8ad7  ./PanelTranslations.json
@@ -12,10 +12,10 @@ e1762bb430ca49a69ae1ec9250dc86aff6a0284ca1757b1bbb5804d0139f8ad7  ./PanelTransla
 517c242d76e8b2b8eec9019b05cd5f18c29262283427f19f37af0aad304cc52e  ./package/Sys/README.md
 af3bbedbc8d547ccc953ff8e6cec8ea5685b31cc51fd6783d6ec6b2046c13e25  ./package/scripts/README.md
 5b865fe2582167036d1063a6a323a3e249bacf4cf819751fab74b7d1e00a92a6  ./package/scripts/_lib/README.md
-f1a19e63821241512f014a3e58f6e74cef84914d03113b5023ffea62cc4fdea2  ./package/scripts/_lib/jobs_git_network_strategy/README.md
+e30994e4a776a1e429e3a2475613424ef2cd8ba05547555b4116b04a69c73545  ./package/scripts/_lib/jobs_git_network_strategy/README.md
 e103457e204aad5252e5be37456c155f29e44e958567cf69f56e0b4fdf9cfaaa  ./package/scripts/_lib/jobs_git_network_strategy/bin/git
-61a520760cebea0291807ee6d784a8534c944a98c736b3ea1199372f9a511896  ./package/scripts/_lib/jobs_git_network_strategy/bin/【MacOS】git.zsh/README.md
-8edc2c232e20ddca491cebecabab672573a382d297ff2b69db5bbf798197aec3  ./package/scripts/_lib/jobs_git_network_strategy/bin/【MacOS】git.zsh/【MacOS】git.zsh
+83de331e9793a2468deb355610d785fa5b90ad9242b8d15e77a20a206579e973  ./package/scripts/_lib/jobs_git_network_strategy/bin/【MacOS】git.zsh/README.md
+77c2237f27d3c0decb6cb1ca498842c1290bbffd77fd5ba351bd946cb2a69177  ./package/scripts/_lib/jobs_git_network_strategy/bin/【MacOS】git.zsh/【MacOS】git.zsh
 7d1503db64454f2ab37dd5f1604345f58b6cb5f8a9fc7c7bcf1933a30e7ace11  ./package/scripts/_lib/jobs_git_network_strategy/【MacOS】rollback.command/README.md
 5b03e91df0b12c009b182748ba30305feaffaf5e333a51b31272c8d00d5bb62b  ./package/scripts/_lib/jobs_git_network_strategy/【MacOS】rollback.command/【MacOS】rollback.command
 84da9bb3454e533528e14c429d8d5513c18618eedef4c3bbc9c5a9bf14c2327b  ./package/scripts/_lib/【MacOS】FlutterSDK命令适配.sh/README.md
@@ -140,8 +140,8 @@ b2f7d05d4e6bb1921da86296db0093246165167cf8624166b8bd1f925868f12b  ./package/scri
 e58cc853b6dce58daf18527df07b3ccd49bebcdf7a38ac9e19f4255f32a249af  ./package/scripts/【MacOS】ts.command/【MacOS】ts.command
 0327906530c3638d40af2dce0fd46e57307628c9df1478281fed5e9e3d2a5b35  ./package/scripts/【MacOS】tts.command/README.md
 f0dc9fb89ce5dcb3ff934fb75b728f8716400604d8b84d21742c9d08860feb01  ./package/scripts/【MacOS】tts.command/【MacOS】tts.command
-68c10d576067cdfff53fc29c63c8d31ee60be232c99bd11e561744eb7a79d35d  ./package/scripts/【MacOS】update.command/README.md
-c007080fda28f70423d6ba8aa6af6aedaf208d8621963ed0c9b17b09065d55db  ./package/scripts/【MacOS】update.command/【MacOS】update.command
+689725c9f7aabfd359075164030b62535148771704079c4c5072a41a9744afa3  ./package/scripts/【MacOS】update.command/README.md
+18fee8bad16edcb7331d6f24d60ddca54d3900a0117f71ce5aec67e54ab26ec9  ./package/scripts/【MacOS】update.command/【MacOS】update.command
 f40de0169ce2f367a963536ee7c0e8bbfc6c5aaf70768f185e9341cd7b8ed8d0  ./package/scripts/【MacOS】x.command/README.md
 26d2cf9396e669d390c08a7ef0013af327c1cef005fb98be74bdf172e80914af  ./package/scripts/【MacOS】x.command/【MacOS】x.command
 82e238728d6f155b03d0a7e5ce42af0170096be7c8ab105bcd799cde1d6c94a2  ./package/scripts/【MacOS】zz.command/README.md

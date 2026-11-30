@@ -84,6 +84,7 @@ update --help
 终端 `update`、直接运行脚本和桌面右键使用同一默认交互约定：
 
 - 自述只展示，不等待回车，按既定顺序自动执行各项维护及必要依赖准备。
+- 支持 ANSI 的终端用绿色下划线显示日志里的 URL，地址前后的原样式继续生效。重定向输出、关闭颜色的终端和日志文件保留纯文本。
 - 启动阶段可能需要一次系统管理员密码；本轮保活，后续提权命令只使用 `sudo -n`。无交互终端不询问密码，授权不足计入未完成。
 - 普通子命令以输入结束运行，已知确认点定点自动回答；不把未知输入等待交给用户，不自动打开手动下载页。
 - 单项失败、缺失或无权限后继续其它独立项目；`Ctrl+C` 可中止本轮，已完成更新不自动回滚。
@@ -156,6 +157,7 @@ update --help
   - 对应更新：先执行内嵌运行时预检，再按已安装工具执行 `pyenv update`、`pyenv rehash`、`pipx upgrade-all`；pip 使用预检选定的解释器。检测到 `EXTERNALLY-MANAGED` 时只检查 pip 版本，其升级随 Homebrew Python 公式维护，避免触发 [PEP 668](https://peps.python.org/pep-0668/)；不绕过系统包管理保护。
 - [**Dart**](https://dart.dev/) `pub` 缓存
   - 对应更新：执行 `dart pub global list`，按当前 `dart pub cache repair --help` 决定是否添加 `--all`；`No pubspec.yaml found` 等错误即使返回零也按失败处理。
+  - 修复可能重新下载并解压缓存包。开始前提示这一阶段会耗时，运行期间每 20 秒在终端及日志报告已用时间，并继续输出 Dart 提供的原生结果。已用时间表示命令仍在运行。按 `Ctrl+C` 可取消本轮。
 - [**Git LFS**](https://git-lfs.com/) 初始化
   - 对应更新：执行 `git lfs install`，刷新 `core.compression`、`http.postBuffer` 等大文件相关 [**Git**](https://git-scm.com/) 参数
 - 手动下载 / 更新页面

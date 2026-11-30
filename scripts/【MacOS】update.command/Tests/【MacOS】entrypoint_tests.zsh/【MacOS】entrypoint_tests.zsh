@@ -607,7 +607,13 @@ elif [[ "${ENTRY_TEST_MODE:-stub}" == signal ]]; then
 else
   function jobs_update_main() {
     print -r -- called >> "$ENTRY_TEST_CASE/calls"
-    success_echo '假业务完成'
+    if [[ "${ENTRY_TEST_MODE:-stub}" == urls ]]; then
+      info_echo '来源（https://example.invalid/pkg?q=1&name=%E4%B8%AD），保存。'
+      printf '%s\n' $'\033[35m外部 (https://example.invalid/wiki/(case)?tag=%28ok%29&mode=all), 后续 https://example.invalid/\033[33mnext?q=x+y。\033[0m' |
+        jobs_update_log_stream "$ENTRY_TEST_CASE/command-output"
+    else
+      success_echo '假业务完成'
+    fi
     return "${ENTRY_TEST_RESULT:-0}"
   }
 fi
@@ -704,6 +710,40 @@ test_terminal_colors() {
   [[ "$TEST_TRANSCRIPT" == *$'\033[1;31m'* && "$TEST_TRANSCRIPT" == *$'\033[0;34m'* ]] || return 1
   ! /usr/bin/grep -q $'\033' "$ENTRY_TEST_CASE/log"
 }
+# 日志和用于结果核验的命令记录都保留原地址和标点。
+test_url_records() {
+  local native_line='外部 (https://example.invalid/wiki/(case)?tag=%28ok%29&mode=all), 后续 https://example.invalid/next?q=x+y。'
+  /usr/bin/grep -Fxq 'ℹ 来源（https://example.invalid/pkg?q=1&name=%E4%B8%AD），保存。' "$ENTRY_TEST_CASE/log" &&
+    /usr/bin/grep -Fxq "$native_line" "$ENTRY_TEST_CASE/log" &&
+    [[ "$(< "$ENTRY_TEST_CASE/command-output")" == "$native_line" ]] &&
+    ! /usr/bin/grep -q $'\033' "$ENTRY_TEST_CASE/log" "$ENTRY_TEST_CASE/command-output"
+}
+# 真实 TTY 核对运行日志与外部命令的多 URL、括号和已有样式。
+test_terminal_urls() {
+  export ENTRY_TEST_MODE=urls
+  test_default_entry || return 1
+  [[ "$TEST_TRANSCRIPT" == *$'\033[1;34mℹ 来源（\033[32;4mhttps://example.invalid/pkg?q=1&name=%E4%B8%AD\033[0m\033[1;34m），保存。\033[0m'* ]] || return 1
+  [[ "$TEST_TRANSCRIPT" == *$'\033[35m外部 (\033[32;4mhttps://example.invalid/wiki/(case)?tag=%28ok%29&mode=all\033[0m\033[35m), 后续 \033[32;4mhttps://example.invalid/\033[33m\033[32;4mnext?q=x+y\033[0m\033[35m\033[33m。\033[0m'* ]] || return 1
+  test_url_records
+}
+# 禁用彩色的 TTY 及重定向输出都保留可阅读的 URL。
+test_plain_urls() {
+  export ENTRY_TEST_MODE=urls
+  case "$1" in
+    no-color) export NO_COLOR='' ;;
+    dumb) export TERM=dumb ;;
+    sourcetree) export SOURCETREE_URL_TEST=1 ;;
+    redirected)
+      /bin/zsh "$TEST_ROOT/driver.zsh" < /dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || return 1
+      TEST_TRANSCRIPT="$(< "$ENTRY_TEST_CASE/output")"
+      ;;
+  esac
+  if [[ "$1" != redirected ]]; then
+    test_default_entry || return 1
+  fi
+  [[ "$TEST_TRANSCRIPT" != *$'\033'* && "$TEST_TRANSCRIPT" == *'https://example.invalid/next?q=x+y。'* ]] &&
+    test_url_records
+}
 # NO_COLOR 关闭首屏与业务颜色，落盘也保持纯文本。
 test_no_color() {
   export NO_COLOR=''
@@ -720,6 +760,11 @@ test_apple_terminal_style() {
       /^# >>> Jobs terminal style protection v1 >>>/ { copying = 1 }
       copying { print }
       /^# <<< Jobs terminal style protection v1 <<</ { exit }
+    ' "$ENTRY_TEST_SCRIPT"
+    /usr/bin/awk '
+      /^jobs_url_format\(\) \{|^jobs_prompt_color_ready\(\) \{/ { copying = 1 }
+      copying { print }
+      copying && /^}/ { copying = 0 }
     ' "$ENTRY_TEST_SCRIPT"
     /usr/bin/awk '
       /^# ---------- 彩色日志 ----------/ { copying = 1 }
@@ -858,6 +903,11 @@ run_tests() {
   fi
   run_case '默认TTY无需确认输入' test_default_entry
   run_case '终端配色与纯文本日志' test_terminal_colors
+  run_case 'URL绿下划线、样式恢复及纯文本记录' test_terminal_urls
+  run_case '空 NO_COLOR 保留纯文本 URL' test_plain_urls no-color
+  run_case 'TERM=dumb 保留纯文本 URL' test_plain_urls dumb
+  run_case 'Sourcetree 保留纯文本 URL' test_plain_urls sourcetree
+  run_case '重定向保留纯文本 URL' test_plain_urls redirected
   run_case 'NO_COLOR完整降级' test_no_color
   run_case 'Terminal.app绿色粗体完成行、纯文本日志和无OSC查询' test_apple_terminal_style
   run_case '默认非TTY传播假业务失败' test_unattended_result

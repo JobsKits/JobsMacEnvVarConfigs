@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>profile</key><string>env</string>
-<key>builtAtUTC</key><string>2026-11-24T07:51:10Z</string>
-<key>sourceSHA256</key><string>800f75c229303ce096bac4d6b56e745b3ab0409aec471b5742c54cf3c5e9a32f</string>
-</dict></plist>
+<plist version="1.0">
+<dict>
+	<key>builtAtUTC</key>
+	<string>2026-11-24T07:51:10Z</string>
+	<key>packagedAtUTC</key>
+	<string>2026-11-30T03:47:32Z</string>
+	<key>profile</key>
+	<string>env</string>
+	<key>sourceSHA256</key>
+	<string>800f75c229303ce096bac4d6b56e745b3ab0409aec471b5742c54cf3c5e9a32f</string>
+</dict>
+</plist>

@@ -546,6 +546,7 @@ initialize_tests() {
   TEST_ROOT="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/jobs-update-results.XXXXXXXX")" || return 1
   /bin/mkdir -p "$TEST_ROOT/runtime" || return 1
   export TMPDIR="$TEST_ROOT/runtime" JOBS_MAC_ENV_SOURCE_MODE=1
+  typeset -g JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS=20
   source "$TEST_UPDATE_SCRIPT" || return 1
 }
 # 为每个用例重置计数、日志和返回值。
@@ -834,6 +835,34 @@ test_dart_all_supported() {
   }
   jobs_update_pub_cache || return 1
   /usr/bin/grep -Fxq -- 'pub cache repair --all' "$TEST_ROOT/calls"
+}
+# 静默修复期间也应收到用时提示，失败后回收进度进程。
+test_dart_silent_repair_progress() {
+  local JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS=1 monitor_pid=''
+  function dart() {
+    case "$*" in
+      'pub cache repair --help') print -r -- '  --all Repair all cached packages.' ;;
+      'pub global list') return 0 ;;
+      'pub cache repair --all')
+        print -r -- "$JOBS_UPDATE_PROGRESS_MONITOR_PID" > "$TEST_ROOT/progress.pid"
+        local deadline=$(( SECONDS + 5 ))
+        until assert_log 'Dart pub 缓存修复仍在运行，已用时'; do
+          (( SECONDS < deadline )) || return 99
+          /bin/sleep 0.05
+        done
+        print -r -- 'Dart 修复模拟失败'
+        return 23
+        ;;
+      *) return 99 ;;
+    esac
+  }
+  jobs_update_pub_cache > "$TEST_ROOT/pub.out" 2>&1
+  assert_equal 1 "$?" || return 1
+  assert_equal '' "$JOBS_UPDATE_PROGRESS_MONITOR_PID" || return 1
+  monitor_pid="$(< "$TEST_ROOT/progress.pid")"
+  [[ "$monitor_pid" == <-> ]] && ! kill -0 "$monitor_pid" 2>/dev/null || return 1
+  /usr/bin/grep -Fq 'Dart pub 缓存修复仍在运行，已用时' "$TEST_ROOT/pub.out" || return 1
+  assert_log 'Dart 修复模拟失败' && assert_log 'exit code: 23' && assert_no_log 'Dart pub cache repair --all：完成'
 }
 # 旧版 Dart 不强塞其不存在的参数。
 test_dart_legacy() {
@@ -1132,6 +1161,7 @@ run_tests() {
   run_case 'Oh My Zsh远端已核验' test_omz_current
   run_case 'Git异常响应' test_git_invalid_ref_output
   run_case 'Dart新版全缓存参数' test_dart_all_supported
+  run_case 'Dart静默修复进度与失败回收' test_dart_silent_repair_progress
   run_case 'Dart旧版兼容' test_dart_legacy
   run_case 'Dart No pubspec误报' test_dart_no_pubspec
   run_case '失败后继续与全局汇总' test_global_summary_failure
