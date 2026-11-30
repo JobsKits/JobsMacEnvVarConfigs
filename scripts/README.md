@@ -52,7 +52,7 @@
 | [`【MacOS】frun.command/`](./【MacOS】frun.command/README.md) | `frun` 进入备战状态，输入 / 拖入单个 Dart main 独立运行；支持设备、只读计划与 Flutter 参数透传。 |
 | [`【MacOS】install_jdk17.command/`](./【MacOS】install_jdk17.command/README.md) | 检测 JDK 17，按 Temurin、Zulu、OpenJDK 候选安装并复检。 |
 | [`【MacOS】install.command/`](./【MacOS】install.command/README.md) | 通过分类多选菜单安装所选开发依赖；不同于上一层的环境配置同步入口。 |
-| [`【MacOS】update.command/`](./【MacOS】update.command/README.md) | 无参数默认低打扰，自动维护开发工具、语言运行时和依赖，最多启动阶段系统密码，不等待逐项或收尾重试输入；保留 Homebrew 更新锁等待及 Flutter／CocoaPods 网络适配；Flutter 只升级已有独立全局环境，未安装则跳过，保留项目 FVM；[桌面右键入口](../../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md)由 Finder 面板独立安装，随包运行同源完整脚本，遵循同一默认交互约定。 |
+| [`【MacOS】update.command/`](./【MacOS】update.command/README.md) | 无参数默认低打扰，自动维护开发工具、语言运行时和依赖，最多启动阶段系统密码，不等待逐项或收尾重试输入；保留 Homebrew 更新锁等待及 Flutter／CocoaPods 网络适配；Flutter 只升级已有独立全局环境，保留项目 FVM；已有 Android SDK 按 Google 官方目录安装最高正式平台和 Build Tools；[桌面右键入口](../../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md)由 Finder 面板独立安装，随包运行同源完整脚本，遵循同一默认交互约定。 |
 | [`【MacOS】pods.command/`](./【MacOS】pods.command/README.md) | 选择本地 Pod / podspec，在独立检查环境运行 `pod lib lint`。 |
 | [`【MacOS】repair_gem_extensions.command/`](./【MacOS】repair_gem_extensions.command/README.md) | 默认检查缺失的 Ruby 原生扩展；显式修复时备份、重建、验证，失败恢复。 |
 | [`【MacOS】codemap.command/`](./【MacOS】codemap.command/README.md) | 为当前或一个 / 多个指定目录构建 CodeGraph 索引，支持拖入路径。 |

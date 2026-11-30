@@ -293,9 +293,12 @@ class JobsUpdateCocoaPodsProxyTest < Minitest::Test
     root = ENV.fetch('JOBS_PROXY_TEST_ROOT')
     stage = name
     request_url = ARGV.find { |argument| argument.start_with?('https://') }
+    index_request = request_url.to_s.end_with?('/all_pods_versions_a_7_5.txt')
+    output_path = ARGV[ARGV.index('--output') + 1] if ARGV.include?('--output')
     stage = 'route' if name == 'git' && ARGV.include?('https://github.com/andreamazz/AMPopTip.git')
     stage = 'route' if name == 'git' && ARGV.include?('--quiet')
     stage = 'route-http' if name == 'curl' && !ARGV.include?('--output')
+    stage = 'route-index' if name == 'curl' && index_request && File.basename(output_path).start_with?('jobs-update-pod-versions')
     stage = 'api-probe' if name == 'curl' && request_url == 'https://api.github.com/repos/CocoaPods/Specs/commits/master'
     stage = 'configuration' if name == 'git' && ARGV.include?('--get-urlmatch')
     record = { 'stage' => stage, 'arguments' => ARGV, 'environment' => ENV.select { |key, _| key =~ /\A(?:https?_proxy|HTTPS?_PROXY|all_proxy|ALL_PROXY|NO_PROXY|GIT_CONFIG_|COCOAPODS_CDN_MAX_CONCURRENCY)/ } }
@@ -318,6 +321,18 @@ class JobsUpdateCocoaPodsProxyTest < Minitest::Test
         puts "0123456789012345678901234567890123456789\tHEAD"
       end
     elsif name == 'curl'
+      if index_request
+        if stage == 'route-index'
+          allowed = ENV.fetch('JOBS_PROXY_TEST_ROUTE') == 'inherited' ||
+            (ENV.fetch('JOBS_PROXY_TEST_ROUTE') == 'proxy' && ENV['https_proxy'] == ENV.fetch('JOBS_PROXY_TEST_EXPECTED_PROXY'))
+          exit 7 unless allowed
+        end
+        if ENV['JOBS_PROXY_TEST_RAW_INDEX'] == '1' && !request_url.start_with?('https://raw.githubusercontent.com/')
+          exit 28
+        end
+        File.write(output_path, "AFNetworking/3.2.1/4.0.1\n")
+        exit 0
+      end
       if stage == 'api-probe'
         exit 28 if ENV['JOBS_PROXY_TEST_API_MODE'] == 'fail'
         body = ENV['JOBS_PROXY_TEST_API_MODE'] == 'sha64' ? '1234567890abcdef' * 4 : '0123456789012345678901234567890123456789'
@@ -408,6 +423,18 @@ class JobsUpdateCocoaPodsProxyTest < Minitest::Test
     assert_handoff(result, proxy, '2')
     assert result[:events].any? { |event| event['stage'] == 'route-http' && event['arguments'].last.start_with?('https://cdn.cocoapods.org/') }
     refute result[:events].any? { |event| event['arguments'].include?('https://github.com/andreamazz/AMPopTip.git') }
+    assert_private_and_restored(result)
+  end
+
+  def test_raw_index_fallback_works_in_route_validation_and_selection
+    result = run_fixture('JOBS_POD_PROXY_URL' => SELECTED_PROXY, 'JOBS_PROXY_TEST_ROUTE' => 'proxy',
+                         'JOBS_PROXY_TEST_RAW_INDEX' => '1', 'JOBS_PROXY_TEST_ROUTE_GIT' => 'fail')
+    assert_equal 0, result[:status]
+    request_url = 'https://raw.githubusercontent.com/CocoaPods/cdn.cocoapods.org/gh-pages/all_pods_versions_a_7_5.txt'
+    raw_request_stages = result[:events].select { |event| event['arguments'].last == request_url }.map { |event| event['stage'] }
+    assert_equal %w[route-index curl], raw_request_stages
+    refute result[:events].any? { |event| event['stage'] == 'route' }
+    assert_handoff(result, SELECTED_PROXY, '2')
     assert_private_and_restored(result)
   end
 

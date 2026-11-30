@@ -1,7 +1,7 @@
 # shell: zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】android_sdk_tests.zsh
-# - 核心用途：验证 Flutter Android 工具缺失自愈、许可复检和失败传播。
+# - 核心用途：验证 Android 正式包选版、定向安装、Flutter 自愈和失败传播。
 # - 影响范围：仅使用专属临时目录和假工具，不联网、不安装或升级真实环境。
 # - 运行提示：自动运行隔离回归；按 Ctrl+C 可取消。
 
@@ -542,7 +542,7 @@ initialize_tests() {
   TEST_ROOT="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/jobs-update-android.XXXXXXXX")" || return 1
   TEST_ROOT="${TEST_ROOT:A}"
   export JOBS_MAC_ENV_SOURCE_MODE=1
-  source "${TEST_SCRIPT_DIR:h:h}/【MacOS】update.command" || return 1
+  source "${JOBS_UPDATE_TEST_SCRIPT:-${TEST_SCRIPT_DIR:h:h}/【MacOS】update.command}" || return 1
 }
 # 每例独立模拟 Flutter 实际 SDK、引导 SDK、JDK 和 Homebrew。
 reset_fixture() {
@@ -555,6 +555,8 @@ reset_fixture() {
   export MOCK_BREW_INSTALLED=0 MOCK_BREW_FAIL=0 MOCK_MANAGER_FAIL=0 MOCK_INSTALL_NO_TARGET=0 MOCK_INSTALL_INVISIBLE_TARGET=0
   export MOCK_LICENSE_FAIL=0 MOCK_LICENSE_FALSE_SUCCESS=0 MOCK_LICENSE_PERSISTENT=0
   export MOCK_LICENSE_HANG=0
+  export MOCK_FINAL_INSTALL_EMPTY=0 MOCK_CATALOG_FAILURE=0 MOCK_ANDROID_CLI=0
+  export TEST_CATALOG="$TEST_CASE_DIR/catalog"
   export MOCK_DOCTOR_EXIT=0 MOCK_DOCTOR_FATAL=0 MOCK_NETWORK_ERROR=0 MOCK_DEVICE_WARNING=0
   export MOCK_POST_DOCTOR_EXIT=0 MOCK_POST_DOCTOR_FATAL=0 MOCK_DOCTOR_ABNORMAL=0 MOCK_UNKNOWN_DIAGNOSTIC=0
   JOBS_UPDATE_HEALTH_WARNING_COUNT=0
@@ -575,7 +577,33 @@ print -r -- "sdkmanager|$*" >> "$TEST_CASE_CALLS"
 case "$*" in
   --version)
     (( MOCK_MANAGER_FAIL == 0 )) || { print -r -- 'UnsupportedClassVersionError'; exit 8; }
-    print -r -- '23.0'
+    if (( MOCK_ANDROID_CLI == 1 )); then
+      print -rl -- 'WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated.' '1.0.16625370 (Android CLI)'
+    else
+      print -r -- '23.0'
+    fi
+    ;;
+  *'--list --channel=0')
+    [[ "$1" == "--sdk_root=$TEST_SDK" ]] || exit 96
+    [[ "$JAVA_HOME" == "$TEST_JDK" && "$ANDROID_HOME" == "$TEST_SDK" && "$ANDROID_SDK_ROOT" == "$TEST_SDK" ]] || exit 95
+    /bin/cat "$TEST_CATALOG"
+    exit "$MOCK_CATALOG_FAILURE"
+    ;;
+  *'--install platforms;android-'*|*'--install build-tools;'*)
+    [[ "$1" == "--sdk_root=$TEST_SDK" && "$2" == --channel=0 ]] || exit 96
+    [[ "$JAVA_HOME" == "$TEST_JDK" && "$ANDROID_HOME" == "$TEST_SDK" && "$ANDROID_SDK_ROOT" == "$TEST_SDK" ]] || exit 95
+    [[ "$MOCK_FINAL_INSTALL_EMPTY" != 1 || "$4" != platforms\;* ]] || exit 0
+    package="${4%%;*}/${4#*;}"
+    /bin/mkdir -p "$TEST_SDK/$package"
+    if [[ "$4" == platforms\;* ]]; then
+      print -r -- 'Pkg.Revision=3' > "$TEST_SDK/$package/source.properties"
+      print -r -- 'fixture framework' > "$TEST_SDK/$package/android.jar"
+    else
+      print -r -- "Pkg.Revision=${4#*;}" > "$TEST_SDK/$package/source.properties"
+      printf '#!/bin/zsh\nexit 0\n' > "$TEST_SDK/$package/aapt2"
+      /bin/cp "$TEST_SDK/$package/aapt2" "$TEST_SDK/$package/apksigner"
+      /bin/chmod +x "$TEST_SDK/$package/aapt2" "$TEST_SDK/$package/apksigner"
+    fi
     ;;
   *'--install cmdline-tools;latest')
     [[ "$1" == "--sdk_root=$TEST_SDK" ]] || exit 96
@@ -823,6 +851,84 @@ test_license_timeout() {
   jobs_update_run_flutter_doctor_and_android_licenses Flutter "$MOCK_FLUTTER" || result=$?
   (( result != 0 )) && [[ ! -e "$TEST_CASE_DIR/licensed" && "$(call_count 'flutter|doctor -v')" == 1 ]]
 }
+# 新式 CLI 目录包含同一 stable 频道的预览名称，不能选入。
+write_available_android_catalog() {
+  /bin/cat > "$TEST_CATALOG" <<'CATALOG'
+Installed packages:
+  platforms/android-37.2  2.0.0  Android SDK Platform
+Available packages:
+  platforms/android-38.9  2.0.0  Android SDK Platform
+  platforms/android-38.10  3.0.0  Android SDK Platform
+  platforms/android-39.0-beta2  2.0.0  Android SDK Platform preview
+  platforms/android-40.0-rc1  7.0.0  Android SDK Platform preview
+  build-tools/38.9.0  38.9.0  Android Build Tools
+  build-tools/38.10.0  38.10.0  Android Build Tools
+  build-tools/39.0.0-rc2  39.0.0-rc.2  Android Build Tools preview
+  system-images/android-40.0/default/arm64-v8a  1.0.0  Emulator
+CATALOG
+}
+# 验证未来 API 和两位 minor 以数字排序，斜线正式包规范化为安装路径。
+test_highest_stable_catalogue() {
+  write_available_android_catalog
+  [[ "$(jobs_update_android_stable_packages "$TEST_CATALOG")" == $'platforms;android-38.10\t3.0.0\nbuild-tools;38.10.0\t38.10.0' ]]
+}
+# 验证旧表格兼容已装的最高平台、同包有更新以及斜线前的纯数字 SDK ID。
+test_legacy_catalogue_and_revision() {
+  /usr/bin/tr '\n' '\r' > "$TEST_CATALOG" <<'CATALOG'
+Installed packages:
+  platforms;android-38 | 2 | Android SDK Platform
+  build-tools;38.0.1   | 38.0.1 | Android Build-Tools
+Available Packages:
+  platforms;android-37.10 | 4 | Android SDK Platform
+  build-tools;38.0.0 | 38.0.0 | Android Build-Tools
+Available Updates:
+  platforms;android-38 | 2 | 3
+CATALOG
+  [[ "$(jobs_update_android_stable_packages "$TEST_CATALOG")" == $'platforms;android-38\t3\nbuild-tools;38.0.1\t38.0.1' ]]
+}
+# 执行完整目标流程，按包安装、保留已有平台并二次运行验证幂等。
+test_final_sdk_install_and_reuse() {
+  export ANDROID_HOME="$TEST_SDK" JAVA_HOME="$TEST_JDK" MOCK_ANDROID_CLI=1
+  unset ANDROID_SDK_ROOT
+  install_manager "$TEST_SDK/cmdline-tools/latest/bin/sdkmanager"
+  write_available_android_catalog
+  /bin/mkdir -p "$TEST_SDK/platforms/android-36"
+  print -r -- 'previous' > "$TEST_SDK/platforms/android-36/android.jar"
+  jobs_update_android_platforms || return 1
+  jobs_update_android_platforms || return 1
+  [[ "$(call_count '--install platforms;android-38.10')" == 1 &&
+     "$(call_count '--install build-tools;38.10.0')" == 1 &&
+     "$(call_count '--list --channel=0')" == 2 &&
+     "$(< "$TEST_SDK/platforms/android-36/android.jar")" == previous &&
+     -z "${ANDROID_SDK_ROOT:-}" ]]
+}
+# 工具零退出但没有留下目标包时失败，独立的 Build Tools 仍完成。
+test_final_sdk_install_recheck() {
+  export ANDROID_HOME="$TEST_SDK" JAVA_HOME="$TEST_JDK" MOCK_FINAL_INSTALL_EMPTY=1
+  install_manager "$TEST_SDK/cmdline-tools/latest/bin/sdkmanager"
+  write_available_android_catalog
+  if jobs_update_android_platforms; then return 1; fi
+  [[ "$(call_count '--install platforms;android-38.10')" == 1 &&
+     "$(call_count '--install build-tools;38.10.0')" == 1 &&
+     -x "$TEST_SDK/build-tools/38.10.0/aapt2" ]]
+}
+# 远端目录异常或只有本地安装记录时，保留现有 SDK 并拒绝执行安装。
+test_final_sdk_incomplete_catalogue() {
+  export ANDROID_HOME="$TEST_SDK" JAVA_HOME="$TEST_JDK"
+  install_manager "$TEST_SDK/cmdline-tools/latest/bin/sdkmanager"
+  print -r -- $'Installed packages:\n  platforms/android-37.2 2.0.0\n  build-tools/37.0.0 37.0.0' > "$TEST_CATALOG"
+  if jobs_update_android_platforms; then return 1; fi
+  [[ "$(call_count '--install')" == 0 ]]
+}
+# SDK manager 非零时即使带缓存列表也停止，返回实际目录错误码。
+test_final_sdk_catalogue_error() {
+  export ANDROID_HOME="$TEST_SDK" JAVA_HOME="$TEST_JDK" MOCK_CATALOG_FAILURE=13
+  install_manager "$TEST_SDK/cmdline-tools/latest/bin/sdkmanager"
+  write_available_android_catalog
+  local result=0
+  jobs_update_android_platforms || result=$?
+  [[ "$result" == 13 && "$(call_count '--install')" == 0 ]]
+}
 # 用子 Shell 隔离函数替换及环境变量，不污染下一例。
 run_case() {
   local label="$1"
@@ -837,6 +943,12 @@ run_case() {
 }
 # 覆盖依赖链健康、缺失、修复失败、复检失败及环境作用域。
 run_tests() {
+  run_case '正式平台与 Build Tools 按数字选版' test_highest_stable_catalogue
+  run_case '旧目录格式与已装包修订更新' test_legacy_catalogue_and_revision
+  run_case '实际入口定向安装与重复运行复用' test_final_sdk_install_and_reuse
+  run_case '零退出但目标缺失时明确未完成' test_final_sdk_install_recheck
+  run_case '远端目录缺失时禁止误装' test_final_sdk_incomplete_catalogue
+  run_case '目录命令非零保留错误码且不安装' test_final_sdk_catalogue_error
   run_case '健康 SDK 直接接受许可' test_healthy
   run_case '版本化 SDK 工具复用' test_versioned_sdk
   run_case 'jobs-* 目录只作引导并补 latest' test_jobs_directory_bootstrap

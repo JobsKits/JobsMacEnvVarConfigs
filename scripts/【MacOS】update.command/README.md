@@ -47,7 +47,7 @@
 
 该脚本适合 `.command` 双击运行，也可以在终端直接输入 `update`。无参数默认低打扰：显示内置自述后自动按顺序维护，最多启动阶段系统密码，不等待开场回车、逐项确认或收尾重试输入。
 
-**桌面右键入口：** [JobsEnvironmentUpdater](../../../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md) 将本脚本及其私有依赖完整随 App 打包。在 [Finder 扩展管理面板](../../../../OS@Extension/MacOS@Extension/README.md) 的“文件与通用工具”中勾选“更新开发环境（update）”安装／更新后，系统桌面空白处提供“🔄 更新开发环境（update）”。点击新建 Terminal 会话无参数运行包内副本，与终端直接输入 `update` 一样默认低打扰，自动维护并直接汇总，最多启动阶段系统密码。菜单安装／卸载只管理右键入口，不执行升级或删除已有工具。此入口独立于终端 `update` 的 alias／PATH 和本源码目录；两份脚本遵循同一默认交互约定，保留已有业务差异。维护本脚本或 `_lib/` 依赖后，应同步菜单包并更新安装，源码更新不代表已安装菜单已经变化。范围、差异和验证见[资产盘点](../../../../OS@Extension/项目相关报告/update桌面菜单资产盘点.md)。
+**桌面右键入口：** [JobsEnvironmentUpdater](../../../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md) 将本脚本及其私有依赖完整随 App 打包。在 [Finder 扩展管理面板](../../../../OS@Extension/MacOS@Extension/README.md) 的“文件与通用工具”中勾选“更新开发环境（update）”安装／更新后，系统桌面空白处提供“🔄 更新开发环境（update）”。点击新建 Terminal 会话无参数运行包内副本，与终端直接输入 `update` 一样默认低打扰，自动维护并直接汇总，最多启动阶段系统密码。菜单安装／卸载只管理右键入口，不执行升级或删除已有工具。此入口独立于终端 `update` 的 alias／PATH 和本源码目录；两份脚本遵循同一默认交互约定，保留已有业务差异。维护本脚本或 `_lib/` 依赖后，应同步菜单包并更新安装，源码更新不代表已安装菜单已经变化。范围、差异和验证见[资产盘点](../../../../OS@Extension/项目相关报告/右键菜单顺序资产盘点.md#environment-update)。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、运行方式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -71,6 +71,8 @@ update
 update --help
 ```
 
+`bin/update` 使用环境目录 `Scripts/_lib` 下的 Flutter 和 Git 私有库。环境目录由 `JOBS_MAC_ENV_HOME` 决定，默认为 `~/.JobsMacEnv`。直接执行工程脚本时使用相邻的 `scripts/_lib`。
+
 直接运行即自动执行维护，不需要 `-t`。脚本在 [**Homebrew**](https://brew.sh/) `Do you want to proceed with the upgrade? [y/n]` 这类已知确认点定点输入 `y`。Homebrew 的 IPv4 / IPv6 测速仅决定 curl 尝试顺序，停滞保护使用 `1 B/s`，允许慢速下载继续；失败后有限重试。脚本每 `20` 秒输出下载缓存观察结果，增长只代表仍有传输，最终成败以该轮命令结果为准。
 
 管理员授权集中在启动阶段：有可用缓存时直接执行；在交互终端中缺少缓存时调用一次 `sudo -v`，完成授权后即可离开。脚本每 45 秒以 `sudo -n -v` 刷新本轮授权，结束或中断后停止保活。密码只由系统 sudo 接收，脚本不保存、不传递密码，也不修改 `sudoers`；不撤销用户此前已有的凭证。
@@ -87,7 +89,7 @@ update --help
 - 单项失败、缺失或无权限后继续其它独立项目；`Ctrl+C` 可中止本轮，已完成更新不自动回滚。
 - 收尾直接列出未完成项、汇总与日志路径，不询问重试，也不循环重跑整组。处理阻塞后，需要再试时重新运行 `update`；既有命令内部的下载／网络重试保留。
 
-命令退出码、明确错误输出和必要的更新后核验共同决定结果；第三方返回 `0` 但输出明确失败时也不会标记完成。每组区分完成、部分执行、跳过和失败；任务有失败或明确跳过时返回非零。纯健康告警独立统计，不冒充升级失败。
+命令退出码、明确错误输出和必要的更新后核验共同决定结果。每组区分完成、部分执行、跳过和失败。已确认未安装或停用的 cask，以及已确认未安装的 OpenCLI，会继续列在跳过统计中。失败及阻断更新的跳过返回非零，待重试列表显示可重试的未完成组。纯健康告警独立统计。
 
 工具不存在时，`【MacOS】update.command` 默认只提示，不静默补装整套工具。更新所需的已声明运行时依赖可自动准备并复检；需要补装其它工具请回到 `【MacOS】install.command`。
 
@@ -129,6 +131,11 @@ update --help
   - 等待时限：每段 SDK 安装 / 许可命令默认总时限 600 秒，`JOBS_ANDROID_SDK_TIMEOUT` 可设置为 `1`～`1800` 秒；超时终止本次进程树并报告未完成。
   - 项目隔离：工程内 SDK、`.fvm/flutter_sdk`、FVM 数字版本及 stable / beta 等频道缓存均不原地升级；`fvm/default` 指向这些缓存时同样保护。仅有 FVM 缓存不视为已配置独立全局环境；不修改 `.fvmrc`、项目 SDK 链接或 `fvm global`。项目声明与实际 SDK 不符属于项目绑定问题，由项目 FVM 流程处理；更新全局 SDK不会自动修复该绑定。参见 [FVM 官方说明](https://fvm.app/documentation/getting-started/faq)。
   - 隔离处理：`brew cask：flutter` 和 `flutter upgrade` 完成后，先验证 SDK 内 Dart 二进制文件的 `FLUTTER.IO LLC (S8QB4VV633)` 官方签名；仅在签名有效且签名方匹配时，定向解除 Flutter SDK 的 `com.apple.quarantine` 标记，避免 macOS 将可验证的 `dart` 误报为“已损坏”
+- Android SDK 平台与 Build Tools
+  - 已有 SDK 时自动独立执行，和 Flutter 是否安装无关。SDK 根目录按 `ANDROID_HOME`、`ANDROID_SDK_ROOT`、macOS 用户的默认 SDK 目录查找。未配置且默认目录不存在时跳过。显式目录无效时报告未完成。
+  - 用 [**Android sdkmanager**](https://developer.android.com/tools/sdkmanager) 查询 Google 稳定频道，按数字比较正式平台的主版本和次版本及 Build Tools 的三段版本。即使列表包含 Beta、RC 或 Canary 包，也只选正式包。2026-11-28 核对目标为 Android SDK 37.2 与 Build Tools 37.0.0，实际运行时重新查询。
+  - 通过 `--sdk_root` 定向安装两个最高正式包，复用已经健康的目标修订。平台复检 `android.jar` 和修订，Build Tools 复检修订、`aapt2` 和 `apksigner`。已安装的其它平台、Build Tools、NDK、模拟器镜像与工程版本绑定继续保留。
+  - 等待时限沿用 `JOBS_ANDROID_SDK_TIMEOUT`，也覆盖目录查询。目录远端结果不完整时结束该项。任一包安装或复检失败会记录未完成，另一包和后续维护项目继续执行。
 - [**Node.js**](https://nodejs.org/) / [**Corepack**](https://nodejs.org/api/corepack.html) / [**npm**](https://www.npmjs.com/) / [**pnpm**](https://pnpm.io/)
   - 对应更新：兼容 [**nvm**](https://github.com/nvm-sh/nvm) LTS 维护，启用 `corepack`，升级 `npm`
 - `npm` 全局包：[**quicktype**](https://quicktype.io/)
@@ -346,16 +353,17 @@ readonly -a BREW_FORMULAE=(
 6. `brew formula` 批量升级
 7. [**Rosetta 2**](https://support.apple.com/en-us/102527) 状态检查
 8. [**FVM**](https://fvm.app/) / [**Flutter**](https://flutter.dev/)
-9. [**Node.js**](https://nodejs.org/) / `corepack` / `npm`
-10. `npm` 全局包：[**quicktype**](https://quicktype.io/)
-11. `npm` 全局包：[**OpenCLI**](https://www.npmjs.com/package/@jackwener/opencli)
-12. `npm` 全局包：[**CodeGraph**](https://github.com/colbymchenry/codegraph)
-13. [**Ruby**](https://www.ruby-lang.org/) / [**RubyGems**](https://rubygems.org/)
-14. [**CocoaPods**](https://cocoapods.org/)
-15. [**Python**](https://www.python.org/) / `pip`
-16. [**Dart**](https://dart.dev/) `pub` 缓存
-17. [**Git LFS**](https://git-lfs.com/) 初始化刷新
-18. 手动下载 / 更新页面：默认跳过，不弹出浏览器
+9. Android SDK 正式平台与 Build Tools
+10. [**Node.js**](https://nodejs.org/) / `corepack` / `npm`
+11. `npm` 全局包：[**quicktype**](https://quicktype.io/)
+12. `npm` 全局包：[**OpenCLI**](https://www.npmjs.com/package/@jackwener/opencli)
+13. `npm` 全局包：[**CodeGraph**](https://github.com/colbymchenry/codegraph)
+14. [**Ruby**](https://www.ruby-lang.org/) / [**RubyGems**](https://rubygems.org/)
+15. [**CocoaPods**](https://cocoapods.org/)
+16. [**Python**](https://www.python.org/) / `pip`
+17. [**Dart**](https://dart.dev/) `pub` 缓存
+18. [**Git LFS**](https://git-lfs.com/) 初始化刷新
+19. 手动下载 / 更新页面：默认跳过，不弹出浏览器
 
 ### <span id="jobs-toc-heading-10" data-jobs-toc="v2">5.1、CodeGraph 升级说明 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -385,7 +393,7 @@ codegraph index --force
 
 1、保留显式 `JOBS_POD_PROXY_URL`、代理环境变量及目标 URL 的 Git 代理设置，包括显式空值。自动模式先读取 macOS 已开启的 HTTPS / HTTP / SOCKS 手工代理并发验证，把选中的代理真正传给本次 CDN、Git 与 pod 子进程；已有代理不可用时再验证原链路。不能仅因 PATH 中的 Git 包装器自行选路成功，就认定后续 CDN 已继承代理。update 专用策略验证真实 CocoaPods CDN podspec JSON 或 Specs Git 协议，任一可达即可将环境交给下一步双源实测，不因无关仓库失败而拒绝可用 CDN。单个 HTTP / Git 探测默认限时 `6` 秒，系统配置读取另限时 `1` 秒；不运行 PAC、不扫描端口、不猜代理、不安装软件。选路失败或 Ruby 不可用时，告警并保留原环境，继续独立判断 Specs 是否可达。此顺序只用于 update 的公共源维护，共用工程网络模块原文保持独立。
 
-2、从 CocoaPods 官方分片索引选出一个已发布的稳定 AFNetworking 版本，再同时从 `https://cdn.cocoapods.org/` 和 GitHub Raw 获取同一份 podspec，验证完整 JSON、名称和版本。主索引不可用时尝试官方镜像。两个索引均缺少可用样本时保留现有缓存并跳过刷新。GitHub 候选额外执行 `git ls-remote` 检查 Specs 仓库协议，并访问真正刷新还会调用的 `https://api.github.com/repos/CocoaPods/Specs/commits/master`，使用 CocoaPods 的 SHA 响应协议严格校验提交号；仅 Raw 和 Git 可达不代表 GitHub API 可用。每个候选默认整体限时 `8` 秒，包含 HTTP、API 和 Git 子进程。该额外请求来自 [CocoaPods Core 的 GitHub 预检实现](https://raw.githubusercontent.com/CocoaPods/Core/1.17.0/lib/cocoapods-core/github.rb)。
+2、从 CocoaPods 官方分片索引选出一个已发布的稳定 AFNetworking 版本，再同时从 `https://cdn.cocoapods.org/` 和 GitHub Raw 获取同一份 podspec，验证完整 JSON、名称和版本。主索引不可用时依次尝试官方镜像和官方 CDN 仓库 `gh-pages` 的原始索引。索引请求分别控制连接和整体下载时限，全部无法取得可用样本时记录各主机的结果，保留现有缓存并跳过刷新。GitHub 候选额外执行 `git ls-remote` 检查 Specs 仓库协议，并访问真正刷新还会调用的 `https://api.github.com/repos/CocoaPods/Specs/commits/master`，使用 CocoaPods 的 SHA 响应协议严格校验提交号；仅 Raw 和 Git 可达不代表 GitHub API 可用。每个候选默认整体限时 `8` 秒，包含 HTTP、API 和 Git 子进程。该额外请求来自 [CocoaPods Core 的 GitHub 预检实现](https://raw.githubusercontent.com/CocoaPods/Core/1.17.0/lib/cocoapods-core/github.rb)。
 
 3、只选通过探测的源；两者可用时，GitHub GET 必须比 CDN 快超过 `15%` 且已有对应的本地 Git Specs，才优先选 Git，避免相近测量导致选源反复变化或引发首次大仓库克隆。Git 尚未登记、但 CDN 测通时，自动模式改用 CDN。小文件探测成功不保证完整大仓库或具体 Pod 下载成功。
 
@@ -479,7 +487,7 @@ Homebrew 换线会重新执行当前幂等的 `brew update` / `brew upgrade` 命
 $TMPDIR/update.log
 ```
 
-日志以纯文本落盘；交互终端按能力显示颜色，非 TTY、`TERM=dumb` 和 `NO_COLOR` 不输出 ANSI。帮助和参数错误保留上一份日志；无参数合法启动进入本轮更新后初始化日志。最终汇总区分完成、部分执行、跳过和失败，另列 Homebrew 健康告警数量，不以最后一条命令成功覆盖此前错误。
+日志以纯文本落盘。支持 ANSI 的交互终端使用绿色粗体显示升级完成行，非 TTY、`TERM=dumb` 和 `NO_COLOR` 不输出 ANSI。帮助和参数错误保留上一份日志；无参数合法启动进入本轮更新后初始化日志。最终汇总区分完成、部分执行、跳过和失败，另列 Homebrew 健康告警数量，不以最后一条命令成功覆盖此前错误。
 
 ## <span id="jobs-toc-heading-15" data-jobs-toc="v2">八、结构约定 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -522,7 +530,7 @@ update "$@"
 | `【MacOS】update_audit_tests.zsh/【MacOS】update_audit_tests.zsh` | 含空格路径、配置写入失败、健康发现、Python 无人值守授权与只读边界、包管理约束、信号退出与私有临时文件回收 |
 | `【MacOS】entrypoint_tests.zsh/【MacOS】entrypoint_tests.zsh` | 帮助与旧参数拒绝、默认 TTY／非 TTY 无需额外输入、一次管理员授权、后台授权不足、保活回收、日志初始化与纯文本输出 |
 | [Homebrew 诊断测试](./Tests/【MacOS】brew_diagnostics_tests.zsh/README.md) | doctor 健康警告与执行失败分类、go-task 官方公式及包类型、tap 失败传播 |
-| [Android SDK 测试](./Tests/【MacOS】android_sdk_tests.zsh/README.md) | SDK / JDK 发现、缺少命令行工具的自动准备、许可与修复后复检、失败有界传播 |
+| [Android SDK 测试](./Tests/【MacOS】android_sdk_tests.zsh/README.md) | 正式版数值排序与预览排除、定向安装和复检、SDK／JDK 发现、Flutter 工具与许可自愈、超时及失败传播 |
 | [Ruby 运行时测试](./Tests/【MacOS】ruby_runtime_tests.zsh/README.md) | PATH 中旧 gem 隔离、相同解释器绑定、缺少 gem 启动器及失败传播 |
 | `【MacOS】cocoapods_network_tests.zsh/【MacOS】cocoapods_network_tests.zsh` / `cocoapods_proxy_tests.rb/cocoapods_proxy_tests.rb` | CocoaPods 归属、索引门禁、选源、代理继承、超时与失败保留缓存 |
 
@@ -572,9 +580,9 @@ flowchart TD
     L --> M[后续更新共用成功线路]
 ```
 
-**终端配色保护：** 独立运行时，在支持完整保存与恢复配色的交互终端中临时使用黑底白字及统一强调色；正常结束、失败或可捕获中断后恢复进入前的配色，不修改终端全局偏好或 Shell 启动配置。不支持完整保护、无交互终端、`NO_COLOR`、既有纯文本模式和 Sourcetree 场景不切换配色，并沿用纯文本输出约定。强制终止（如 `kill -9`）无法由脚本自身保证恢复，请使用运行时显示的独立恢复入口。
+**终端配色保护**。Apple Terminal 的两个 `update` 入口沿用窗口原配色，执行期间不查询终端配色。升级完成行以绿色粗体显示。支持完整配色读写的其它交互终端仍可临时使用黑底白字及统一强调色，退出或可捕获中断时恢复。非交互、`NO_COLOR`、既有纯文本模式和 Sourcetree 场景沿用纯文本输出。配色保护启动后若被强制终止（如 `kill -9`），可使用运行时显示的独立恢复入口。
 
-必需 Homebrew 的获取沿用本入口已有授权和安装路径选择：系统安装器按已声明官方 URL 轮询；用户目录只获取固定官方 release tag，在本轮私有暂存仓复用已收 Git 对象。临时网络错误持续退避（上限 30 秒），按 Ctrl+C 取消；本地、权限、认证、证书、版本及日志写入确定错误停止。获取成功后安装或业务只执行一次，不重放整个入口；终端显示真实进度，日志保持纯文本。
+必需 Homebrew 的获取沿用本入口已有授权和安装路径选择：系统安装器按已声明官方 URL 轮询；用户目录安装先定位并检查可用 Git，只有在交互终端确需 Apple Command Line Tools 时才打开一次原生安装窗口并持续复检。显式或已有开发目录异常时保留原配置并报告。随后只获取固定官方 release tag，在本轮私有暂存仓复用已收 Git 对象。临时网络错误持续退避（上限 30 秒），按 Ctrl+C 取消；本地、权限、认证、证书、版本及日志写入确定错误停止。获取成功后安装或业务只执行一次，不重放整个入口；终端显示真实进度，日志保持纯文本。
 
 <a id="🔚" href="#前言" style="font-size:17px; color:green; font-weight:bold;">我是有底线的➤点我回到首页</a>
 

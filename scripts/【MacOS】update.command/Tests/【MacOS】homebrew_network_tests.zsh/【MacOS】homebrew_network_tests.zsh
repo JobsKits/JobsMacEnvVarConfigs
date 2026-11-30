@@ -552,8 +552,30 @@ if [[ "${MOCK_BREW_MODE:-}" == manual-app ]]; then
   print -r -- "$*" >> "$MOCK_ROOT/calls"
   case "$1" in
     update) exit 0 ;;
-    list) exit 1 ;;
+    list) [[ "$*" == 'list --cask -1' ]]; exit $? ;;
     info) /bin/cat "$MOCK_ROOT/cask.json"; exit 0 ;;
+    *) exit 99 ;;
+  esac
+fi
+if [[ "${MOCK_BREW_MODE:-}" == cask-* ]]; then
+  print -r -- "$*" >> "$MOCK_ROOT/calls"
+  case "$*" in
+    update) exit 0 ;;
+    'list --cask --versions jtool2') exit 1 ;;
+    'list --cask --versions qlcolorcode') [[ "$MOCK_BREW_MODE" != cask-inventory-conflict ]]; exit $? ;;
+    'list --cask --versions temurin@17') exit 0 ;;
+    'list --cask -1') printf '%s\n' qlcolorcode 'temurin@17'; exit 0 ;;
+    'upgrade --cask qlcolorcode')
+      print -u2 -r -- 'Warning: Not upgrading qlcolorcode, it is disabled because it no longer meets the criteria for acceptable casks!'
+      if [[ "$MOCK_BREW_MODE" == cask-upgrade-failure ]]; then
+        print -u2 -r -- 'Error: Permission denied'
+      fi
+      exit 0
+      ;;
+    'upgrade --cask temurin@17')
+      print -u2 -r -- 'Warning: Not upgrading temurin@17, the latest version is already installed'
+      exit 0
+      ;;
     *) exit 99 ;;
   esac
 fi
@@ -635,6 +657,7 @@ reset_fixture() {
   JOBS_UPDATE_BREW_UPDATE_RESULTS=()
   JOBS_UPDATE_FAILURE_COUNT=0
   JOBS_UPDATE_SKIP_COUNT=0
+  JOBS_UPDATE_BLOCKING_SKIP_COUNT=0
   JOBS_UPDATE_COMMAND_COUNT=0
   JOBS_UPDATE_FAILED_STEPS=0
   JOBS_UPDATE_FAILED_DESCRIPTIONS=()
@@ -800,7 +823,17 @@ test_manual_app_current() {
   /usr/bin/grep -Fq '版本 1.5.1 已与 Homebrew 当前稳定版本核对一致' "$LOG_FILE" || return 1
   ! /usr/bin/grep -Eq '^(install|upgrade|reinstall|adopt)' "$TEST_ROOT/calls"
 }
-# 本地版本落后和独立构建号都不能据短版本号误报已完成。
+# 结构化元数据提供独立构建号时，与本机的构建号逐项核对。
+test_manual_app_current_with_separate_build() {
+  prepare_manual_app_fixture
+  /usr/bin/plutil -replace CFBundleVersion -string 183 "$TEST_ROOT/IINA.app/Contents/Info.plist" || return 1
+  print -r -- '{"casks":[{"token":"iina","version":"1.5.1","bundle_version":"183","bundle_short_version":"1.5.1","artifacts":[{"app":["IINA.app"]}]}]}' > "$TEST_ROOT/cask.json"
+  jobs_update_brew_cask_one iina || return 1
+  assert_equal 0 "$JOBS_UPDATE_SKIP_COUNT" || return 1
+  /usr/bin/grep -Fq '版本 1.5.1 已与 Homebrew 当前稳定版本核对一致' "$LOG_FILE" || return 1
+  ! /usr/bin/grep -Eq '^(install|upgrade|reinstall|adopt)' "$TEST_ROOT/calls"
+}
+# 本地版本落后和未获得独立构建号的都不能据短版本号误报已完成。
 test_manual_app_version_mismatch() {
   local key value
   for key value in CFBundleShortVersionString 1.5.0 CFBundleVersion 183; do
@@ -830,6 +863,41 @@ test_manual_app_invalid_metadata() {
     ! /usr/bin/grep -Fq '已与 Homebrew 当前稳定版本核对一致' "$LOG_FILE" || return 1
   done
 }
+# 未安装和上游停用的 cask 均不能报告升级或触发升级后动作。
+test_cask_not_applicable() (
+  export MOCK_BREW_MODE=cask-disabled
+  local -a BREW_CASKS=(jtool2 qlcolorcode temurin@17)
+  function brew_cask_after_update() { print -r -- "$1" >> "$TEST_ROOT/cask-after"; }
+  : > "$TEST_ROOT/cask-after"
+  jobs_update_brew_casks || return 1
+  assert_equal 2 "$JOBS_UPDATE_SKIP_COUNT" || return 1
+  assert_equal 0 "$JOBS_UPDATE_BLOCKING_SKIP_COUNT" || return 1
+  assert_equal 'temurin@17' "$(<"$TEST_ROOT/cask-after")" || return 1
+  /usr/bin/grep -Fq '已跳过：Homebrew 已停用 brew cask：qlcolorcode' "$LOG_FILE" || return 1
+  ! /usr/bin/grep -Eq '升级 brew cask：qlcolorcode.*：完成' "$LOG_FILE"
+)
+# 通用命令回退路径仍检查 Homebrew 的实际停用结果。
+test_cask_disabled_plain_fallback() (
+  export MOCK_BREW_MODE=cask-disabled
+  function jobs_update_ensure_network_strategy() { return 1; }
+  jobs_update_brew_cask_one qlcolorcode || return 1
+  assert_equal 1 "$JOBS_UPDATE_SKIP_COUNT" || return 1
+  assert_equal 0 "$JOBS_UPDATE_BLOCKING_SKIP_COUNT" || return 1
+  ! /usr/bin/grep -Fq '升级 brew cask：qlcolorcode：完成' "$LOG_FILE"
+)
+# 不接受和单项安装查询冲突的本机列表，明确错误也优先于停用提示。
+test_cask_retains_real_failures() (
+  local -a BREW_CASKS=(jtool2 qlcolorcode temurin@17)
+  local mode
+  for mode in cask-inventory-conflict cask-upgrade-failure; do
+    reset_fixture
+    export MOCK_BREW_MODE="$mode"
+    jobs_update_brew_casks && return 1
+    assert_equal 1 "$JOBS_UPDATE_FAILURE_COUNT" || return 1
+    assert_equal 1 "$JOBS_UPDATE_SKIP_COUNT" || return 1
+    /usr/bin/grep -Eq '升级 brew cask：temurin@17.*：完成' "$LOG_FILE" || return 1
+  done
+)
 # 同轮失败索引不被再次获取，也不进入下游升级。
 test_failed_index_stops_downstream() {
   export MOCK_BREW_MODE=offline
@@ -882,10 +950,10 @@ test_restore_curlrc() {
 # 独立记录各场景，失败时展示被测日志。
 run_tests() {
   export JOBS_MAC_ENV_SOURCE_MODE=1
-  source "${TEST_SCRIPT_DIR:h}/【MacOS】update.command" || return 1
+  source "${JOBS_UPDATE_TEST_SCRIPT:-${TEST_SCRIPT_DIR:h}/【MacOS】update.command}" || return 1
   install_safe_wrappers
   local name
-  for name in test_stall_guard test_recovered_retry test_offline_bounded test_permission_no_retry test_certificate_no_retry test_log_write_failure test_masked_download_failure test_python_reuses_index test_update_git_wrapper test_preserve_explicit_git test_lock_release_recovers test_lock_timeout_preserves_owner test_repeated_lock_is_bounded test_manual_app_current test_manual_app_version_mismatch test_manual_app_invalid_metadata test_failed_index_stops_downstream test_api_fallback_recovers test_no_cleanup_after_failure test_restore_curlrc; do
+  for name in test_stall_guard test_recovered_retry test_offline_bounded test_permission_no_retry test_certificate_no_retry test_log_write_failure test_masked_download_failure test_python_reuses_index test_update_git_wrapper test_preserve_explicit_git test_lock_release_recovers test_lock_timeout_preserves_owner test_repeated_lock_is_bounded test_manual_app_current test_manual_app_current_with_separate_build test_manual_app_version_mismatch test_manual_app_invalid_metadata test_cask_not_applicable test_cask_disabled_plain_fallback test_cask_retains_real_failures test_failed_index_stops_downstream test_api_fallback_recovers test_no_cleanup_after_failure test_restore_curlrc; do
     reset_fixture
     if "$name" > "$TEST_ROOT/output" 2>&1; then
       (( TEST_PASSED += 1 ))

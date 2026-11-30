@@ -592,6 +592,12 @@ if [[ "$url" == https://api.github.com/repos/CocoaPods/Specs/commits/master ]]; 
   exit 0
 fi
 if [[ "$url" == */all_pods_versions_a_7_5.txt ]]; then
+  if [[ "${MOCK_INDEX_MODE:-valid}" == raw ]]; then
+    case "$url" in
+      https://cdn.cocoapods.org/*) print -r -- 'fixture credential' >&2; exit 28 ;;
+      https://cocoapods.github.io/*) exit 22 ;;
+    esac
+  fi
   if [[ "$url" == https://cdn.cocoapods.org/* && "${MOCK_INDEX_MODE:-valid}" == mirror ]]; then
     exit 28
   elif [[ "${MOCK_INDEX_MODE:-valid}" == invalid ]]; then
@@ -777,6 +783,7 @@ reset_fixture() {
   export MOCK_CDN_MODE=valid MOCK_GIT_MODE=valid MOCK_CDN_TIME=1.0 MOCK_GIT_TIME=1.0
   export MOCK_CDN_DELAY=0 MOCK_GIT_DELAY=0 MOCK_PROBE_BARRIER=0 MOCK_GIT_PROTOCOL=valid
   export MOCK_API_MODE=valid MOCK_API_STATUS=200
+  export MOCK_INDEX_MODE=valid
   export MOCK_POD_HANG=0 MOCK_POD_RESULT=0 MOCK_REPO_LIST_RESULT=0
   export MOCK_POD_ERROR_REPO='' MOCK_POD_ERROR_TEXT='' MOCK_POD_ERROR_RESULT=1
   export MOCK_FALLBACK_GIT_MODE=''
@@ -852,6 +859,27 @@ test_dynamic_sample_from_mirror() {
   assert_selection 0 cdn || return 1
   /usr/bin/grep -Fq 'https://cocoapods.github.io/cdn.cocoapods.org/all_pods_versions_a_7_5.txt' "$TEST_ROOT/calls" || return 1
   assert_equal 2 "$(/usr/bin/grep -Fc '/AFNetworking/9.2.0/AFNetworking.podspec.json' "$TEST_ROOT/calls")"
+}
+# 两个 Pages 入口不可用时，从官方部署分支取样，并保留不含底层错误的诊断。
+test_dynamic_sample_from_upstream_branch() {
+  export MOCK_INDEX_MODE=raw
+  assert_selection 0 cdn || return 1
+  /usr/bin/grep -Fq 'https://raw.githubusercontent.com/CocoaPods/cdn.cocoapods.org/gh-pages/all_pods_versions_a_7_5.txt' "$TEST_ROOT/calls" || return 1
+  /usr/bin/grep -Fq 'cdn.cocoapods.org，curl 退出码 28' "$TEST_ROOT/selector.stderr" || return 1
+  /usr/bin/grep -Fq 'cocoapods.github.io，curl 退出码 22' "$TEST_ROOT/test.log" || return 1
+  if /usr/bin/grep -Fq 'fixture credential' "$TEST_ROOT/selector.stderr" "$TEST_ROOT/test.log"; then
+    return 1
+  fi
+  assert_equal 2 "$(/usr/bin/grep -Fc '/AFNetworking/9.2.0/AFNetworking.podspec.json' "$TEST_ROOT/calls")"
+}
+# 连接时限单独限制握手，分片下载分配可用的探测时限。
+test_index_transfer_budget() {
+  assert_selection 0 cdn || return 1
+  /usr/bin/grep 'all_pods_versions_a_7_5.txt$' "$TEST_ROOT/calls" | /usr/bin/grep -Fq -- '--connect-timeout 2 --max-time 4' || return 1
+  : > "$TEST_ROOT/calls"
+  export JOBS_SPECS_CONNECT_TIMEOUT=7 JOBS_SPECS_PROBE_TIMEOUT=3
+  assert_selection 0 cdn || return 1
+  /usr/bin/grep 'all_pods_versions_a_7_5.txt$' "$TEST_ROOT/calls" | /usr/bin/grep -Fq -- '--connect-timeout 3 --max-time 3'
 }
 # 索引成功但内容不是版本行时保留缓存。
 test_invalid_dynamic_sample() {
@@ -1459,6 +1487,8 @@ run_case() {
 run_network_cases() {
   run_case '健康双源默认 CDN' test_cdn_default
   run_case '主索引不可用时从官方镜像动态取样' test_dynamic_sample_from_mirror
+  run_case '两个 Pages 入口不可用时从官方部署分支动态取样' test_dynamic_sample_from_upstream_branch
+  run_case '索引连接与传输时限独立并受探测上限约束' test_index_transfer_budget
   run_case '索引内容无效时保留缓存' test_invalid_dynamic_sample
   run_case 'Git 明显更快' test_git_faster
   run_case 'Git 15% 阈值边界' test_git_threshold

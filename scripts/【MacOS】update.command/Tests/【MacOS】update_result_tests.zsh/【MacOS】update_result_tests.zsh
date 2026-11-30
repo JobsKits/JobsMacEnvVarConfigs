@@ -556,6 +556,7 @@ reset_fixture() {
   JOBS_UPDATE_FAILURE_COUNT=0
   JOBS_UPDATE_HEALTH_WARNING_COUNT=0
   JOBS_UPDATE_SKIP_COUNT=0
+  JOBS_UPDATE_BLOCKING_SKIP_COUNT=0
   JOBS_UPDATE_COMMAND_COUNT=0
   JOBS_UPDATE_FAILED_STEPS=0
   JOBS_UPDATE_PARTIAL_STEPS=0
@@ -566,6 +567,7 @@ reset_fixture() {
   JOBS_UPDATE_RETRY_TITLES=()
   JOBS_UPDATE_RETRY_CALLBACKS=()
   JOBS_UPDATE_RETRY_SKIP_COUNT=0
+  JOBS_UPDATE_RETRY_BLOCKING_SKIP_COUNT=0
   JOBS_UPDATE_RETRY_HEALTH_WARNING_COUNT=0
   typeset -gA JOBS_UPDATE_BREW_UPDATE_RESULTS=()
   JOBS_UPDATE_TRUST_MODE=1
@@ -876,6 +878,40 @@ test_global_summary_skip() {
   update
   assert_equal 1 "$?" && assert_no_log 'update 执行完成'
 }
+# Cask 中已有适用项正常完成，未安装的 OpenCLI 也不阻断更新。
+test_global_summary_non_applicable() {
+  function jobs_update_prompt_run() { [[ "$1" == *'brew cask'* || "$1" == *'OpenCLI'* ]]; }
+  function jobs_update_has() { [[ "$1" == npm ]]; }
+  function npm() { [[ "$*" == 'list -g @jackwener/opencli --depth=0 --parseable' ]]; }
+  function ensure_node_for_opencli() { print -r -- node-check >> "$TEST_ROOT/calls"; }
+  function jobs_update_brew_casks() {
+    jobs_update_run_cmd '适用的 cask' print current || return 1
+    jobs_update_record_skip '未安装的 cask' not-applicable
+  }
+  update || return 1
+  assert_equal 2 "$JOBS_UPDATE_SKIP_COUNT" || return 1
+  assert_equal 0 "$JOBS_UPDATE_BLOCKING_SKIP_COUNT" || return 1
+  assert_equal 1 "$JOBS_UPDATE_PARTIAL_STEPS" && assert_equal 1 "$JOBS_UPDATE_SKIPPED_STEPS" || return 1
+  assert_log '未检测到 npm 全局包 OpenCLI' && assert_no_log '当前 PATH 仍找不到 opencli' || return 1
+  assert_no_log '待重试更新组' && [[ ! -s "$TEST_ROOT/calls" ]]
+}
+# 未适用项不能掩盖同组实际退出或 npm 读取错误。
+test_non_applicable_with_failure() {
+  function jobs_update_has() { [[ "$1" == npm ]]; }
+  function npm() {
+    print -u2 -r -- 'npm error EACCES'
+    return 1
+  }
+  function selected_partial_failure() {
+    jobs_update_record_skip '未安装的 cask' not-applicable
+    return 7
+  }
+  jobs_update_run_selected_step '部分执行后发生真实错误' selected_partial_failure
+  jobs_update_run_selected_step 'npm 列表失败' jobs_update_npm_opencli
+  jobs_update_retry_unfinished 2
+  assert_equal 1 "$?" && assert_equal 2 "$JOBS_UPDATE_FAILURE_COUNT" || return 1
+  assert_equal 2 "${#JOBS_UPDATE_RETRY_TITLES[@]}" && assert_equal 1 "$JOBS_UPDATE_SKIP_COUNT"
+}
 # 成功结果及没有选择任何任务的结果均保持零退出码。
 test_global_summary_success() {
   function jobs_update_prompt_run() { [[ "$1" == *'Oh My Zsh'* ]]; }
@@ -947,6 +983,30 @@ test_retry_recovers_latest_results() {
   assert_equal 0 "$JOBS_UPDATE_FAILURE_COUNT" && assert_equal 1 "$JOBS_UPDATE_SKIP_COUNT" || return 1
   assert_equal 3 "$JOBS_UPDATE_HEALTH_WARNING_COUNT" || return 1
   assert_equal 0 "${#JOBS_UPDATE_FAILED_DESCRIPTIONS}" && assert_equal 0 "${#JOBS_UPDATE_RETRY_TITLES}"
+}
+# 仅需重试真正失败的组，并保留非阻断的部分执行统计。
+test_retry_retains_non_applicable_partial() {
+  local attempts=0 confirmations=0
+  function jobs_update_confirm_retry() { (( confirmations += 1 )); (( confirmations == 1 )); }
+  function optional_partial() {
+    jobs_update_run_cmd '适用的包' print current || return 1
+    jobs_update_record_skip '未安装的包' not-applicable
+  }
+  function failed_then_ok() {
+    (( attempts += 1 ))
+    if (( attempts == 1 )); then
+      jobs_update_record_skip '临时缺少所需工具'
+      jobs_update_run_cmd '网络故障' /bin/zsh -c 'exit 7'
+    else
+      jobs_update_run_cmd '恢复完成' print current
+    fi
+  }
+  jobs_update_run_selected_step '部分执行但已完成适用项' optional_partial
+  jobs_update_run_selected_step '可恢复失败' failed_then_ok
+  jobs_update_retry_unfinished 2 || return 1
+  assert_equal 2 "$attempts" && assert_equal 1 "$confirmations" || return 1
+  assert_equal 1 "$JOBS_UPDATE_PARTIAL_STEPS" && assert_equal 1 "$JOBS_UPDATE_SUCCEEDED_STEPS" || return 1
+  assert_equal 1 "$JOBS_UPDATE_SKIP_COUNT" && assert_equal 0 "$JOBS_UPDATE_BLOCKING_SKIP_COUNT"
 }
 # 每轮都重新询问；再次失败只保留本轮统计，取消时立即停止。
 test_retry_repeated_failure_then_cancel() {
@@ -1075,10 +1135,13 @@ run_tests() {
   run_case 'Dart旧版兼容' test_dart_legacy
   run_case 'Dart No pubspec误报' test_dart_no_pubspec
   run_case '失败后继续与全局汇总' test_global_summary_failure
-  run_case '跳过导致不完整结果' test_global_summary_skip
+  run_case '阻断跳过导致不完整结果' test_global_summary_skip
+  run_case '未适用的 Cask 与 OpenCLI 不阻断完成' test_global_summary_non_applicable
+  run_case '可选跳过保留真实错误' test_non_applicable_with_failure
   run_case '全局成功结果' test_global_summary_success
   run_case '未完成步骤队列与顺序' test_selected_retry_queue
   run_case '重试恢复并替换旧统计' test_retry_recovers_latest_results
+  run_case '重试保留已完成适用项的部分统计' test_retry_retains_non_applicable_partial
   run_case '重复失败后取消' test_retry_repeated_failure_then_cancel
   run_case '部分执行转纯跳过' test_retry_partial_becomes_skipped
   run_case '非终端不重试且保留输入' test_retry_noninteractive_input_untouched

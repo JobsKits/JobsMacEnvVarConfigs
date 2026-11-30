@@ -579,7 +579,7 @@ if [[ "${ENTRY_TEST_MODE:-stub}" == auth ]]; then
 elif [[ "${ENTRY_TEST_MODE:-stub}" == flow ]]; then
   for callback in jobs_update_clt jobs_update_xcode_ios_platform jobs_update_oh_my_zsh \
       jobs_update_homebrew jobs_update_brew_casks jobs_update_brew_formulae jobs_update_rosetta \
-      jobs_update_fvm_flutter jobs_update_node_base jobs_update_npm_quicktype jobs_update_npm_opencli \
+      jobs_update_fvm_flutter jobs_update_android_platforms jobs_update_node_base jobs_update_npm_quicktype jobs_update_npm_opencli \
       jobs_update_npm_codegraph jobs_update_ruby_base jobs_update_gem_cocoapods jobs_update_python_base \
       jobs_update_pub_cache jobs_update_git_lfs_init; do
     functions[$callback]='
@@ -675,6 +675,22 @@ test_real_help() {
   TMPDIR="$ENTRY_TEST_CASE/runtime" /bin/zsh "$ENTRY_TEST_SCRIPT" --help < /dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || return 1
   [[ "$(< "$ENTRY_TEST_CASE/runtime/update.log")" == old ]]
 }
+# 短命令是 bin 中的复制件，须加载独立于当前目录的已安装私有库。
+test_installed_short_command() {
+  local install_dir="$ENTRY_TEST_CASE/环境 安装"
+  local entry="$ENTRY_TEST_CASE/bin/update"
+  local lib_dir="$install_dir/Scripts/_lib/【MacOS】FlutterSDK网络入口.zsh"
+  /bin/mkdir -p -- "${entry:h}" "$lib_dir" || return 1
+  /bin/cp -- "$ENTRY_TEST_SCRIPT" "$entry" || return 1
+  print -r -- 'print -r -- loaded > "$UPDATE_TEST_MARKER"' > "$lib_dir/【MacOS】FlutterSDK网络入口.zsh"
+  (
+    cd "$TEST_ROOT" || return 1
+    JOBS_MAC_ENV_HOME="$install_dir" UPDATE_TEST_MARKER="$ENTRY_TEST_CASE/loaded" \
+      /bin/zsh -f "$entry" --help < /dev/null > "$ENTRY_TEST_CASE/output" 2> "$ENTRY_TEST_CASE/error"
+  ) || return 1
+  [[ -f "$ENTRY_TEST_CASE/loaded" && ! -s "$ENTRY_TEST_CASE/error" ]] &&
+    /usr/bin/grep -Fq '用法' "$ENTRY_TEST_CASE/output"
+}
 # 默认入口直接执行，整个 TTY 会话无需发送回车或文字。
 test_default_entry() {
   start_pty || return 1
@@ -690,9 +706,49 @@ test_terminal_colors() {
 }
 # NO_COLOR 关闭首屏与业务颜色，落盘也保持纯文本。
 test_no_color() {
-  export NO_COLOR=1
+  export NO_COLOR=''
   test_default_entry || return 1
   [[ "$TEST_TRANSCRIPT" != *$'\033'* ]] && ! /usr/bin/grep -q $'\033' "$ENTRY_TEST_CASE/log"
+}
+# 直接执行生产配色入口与假业务，确保 Terminal.app 收尾不会产生待应答的 OSC。
+test_apple_terminal_style() {
+  export TERM_PROGRAM=Apple_Terminal TMPDIR="$ENTRY_TEST_CASE/runtime"
+  unset PLAIN_OUTPUT JOBS_TERMINAL_STYLE_OWNER JOBS_TERMINAL_STYLE_TTY JOBS_TERMINAL_STYLE_REEXEC TMUX STY
+  {
+    print -r -- '#!/bin/zsh'
+    /usr/bin/awk '
+      /^# >>> Jobs terminal style protection v1 >>>/ { copying = 1 }
+      copying { print }
+      /^# <<< Jobs terminal style protection v1 <<</ { exit }
+    ' "$ENTRY_TEST_SCRIPT"
+    /usr/bin/awk '
+      /^# ---------- 彩色日志 ----------/ { copying = 1 }
+      /^# ---------- 通用基础函数 ----------/ { exit }
+      copying { print }
+    ' "$ENTRY_TEST_SCRIPT"
+    /bin/cat <<'FIXTURE'
+[[ "$#" == 1 && "$1" == '中文 fixture' && -z "${PLAIN_OUTPUT+x}" && -z "${NO_COLOR+x}" ]] || exit 96
+LOG_FILE="$ENTRY_TEST_CASE/log"
+JOBS_UPDATE_LOG_READY=1
+success_echo '升级 brew cask: fixture（ipv6）：完成'
+exit 37
+FIXTURE
+  } > "$ENTRY_TEST_CASE/style-fixture.zsh"
+  /bin/cat > "$ENTRY_TEST_CASE/style-driver.zsh" <<'DRIVER'
+original_mode=$(/bin/stty -g)
+/bin/zsh "$ENTRY_TEST_CASE/style-fixture.zsh" '中文 fixture'
+fixture_status=$?
+[[ "$original_mode" == "$(/bin/stty -g)" ]] || exit 95
+print -r -- "$fixture_status" > "$ENTRY_TEST_CASE/result"
+DRIVER
+  TEST_PTY="entry-style-$TEST_COUNT"
+  zpty -b "$TEST_PTY" /bin/zsh "$ENTRY_TEST_CASE/style-driver.zsh" || return 1
+  finish_pty || return 1
+  [[ "$(< "$ENTRY_TEST_CASE/result")" == 37 ]] || return 1
+  [[ "$TEST_TRANSCRIPT" == *$'\033[1;32m✔ 升级 brew cask: fixture（ipv6）：完成\033[0m'* ]] || return 1
+  [[ "$TEST_TRANSCRIPT" != *$'\033]'* && "$TEST_TRANSCRIPT" != *restore.sh* ]] || return 1
+  /usr/bin/grep -Fxq '✔ 升级 brew cask: fixture（ipv6）：完成' "$ENTRY_TEST_CASE/log" &&
+    ! /usr/bin/grep -q $'\033' "$ENTRY_TEST_CASE/log"
 }
 # 无参数默认流程不依赖 TTY，保留最终失败返回值。
 test_unattended_result() {
@@ -740,16 +796,18 @@ test_initial_auth_once() {
   [[ "$(< "$ENTRY_TEST_CASE/sudo-calls")" == $'sudo|-n -v\nsudo|-v\nsudo|-n fixture-command' ]] || return 1
   ! kill -0 "$(< "$ENTRY_TEST_CASE/keepalive")" 2>/dev/null
 }
-# 实际主流程在 TTY 无确认输入时跑完17个假组，失败不重试也不中断后续组。
+# 实际主流程在 TTY 无确认输入时跑完预期假组，失败不重试也不中断后续组。
 test_full_default_flow() {
   export ENTRY_TEST_MODE=flow ENTRY_TEST_AUTH=cached
+  local expected_group_count=18
   start_pty || return 1
   finish_pty || return 1
   [[ "$(< "$ENTRY_TEST_CASE/result")" == 1 ]] || return 1
-  [[ "$(/usr/bin/wc -l < "$ENTRY_TEST_CASE/calls" | /usr/bin/tr -d ' ')" == 17 ]] || return 1
+  [[ "$(/usr/bin/wc -l < "$ENTRY_TEST_CASE/calls" | /usr/bin/tr -d ' ')" == "$expected_group_count" ]] || return 1
   [[ "$(/usr/bin/head -n 1 "$ENTRY_TEST_CASE/calls")" == jobs_update_clt &&
      "$(/usr/bin/tail -n 1 "$ENTRY_TEST_CASE/calls")" == jobs_update_git_lfs_init ]] || return 1
-  [[ "$(/usr/bin/grep -c '^sudo|-n fixture-command$' "$ENTRY_TEST_CASE/sudo-calls")" == 16 ]] || return 1
+  [[ "$(/usr/bin/grep -cx 'jobs_update_android_platforms' "$ENTRY_TEST_CASE/calls")" == 1 ]] || return 1
+  [[ "$(/usr/bin/grep -c '^sudo|-n fixture-command$' "$ENTRY_TEST_CASE/sudo-calls")" == "$((expected_group_count - 1))" ]] || return 1
   ! /usr/bin/grep -Fq 'sudo|-v' "$ENTRY_TEST_CASE/sudo-calls" || return 1
   /usr/bin/grep -Fq '失败 1 项' "$ENTRY_TEST_CASE/log" &&
     /usr/bin/grep -Fq '本轮不等待重试确认' "$ENTRY_TEST_CASE/log"
@@ -795,14 +853,18 @@ run_tests() {
   run_case '移除--unattended且保留旧日志' test_readonly_entry 1 --unattended
   run_case '非法参数只读' test_readonly_entry 1 --invalid
   run_case '真实帮助保留默认日志' test_real_help
+  if [[ "${JOBS_UPDATE_TEST_VARIANT:-terminal}" == terminal ]]; then
+    run_case '已安装短命令从环境目录加载私有库' test_installed_short_command
+  fi
   run_case '默认TTY无需确认输入' test_default_entry
   run_case '终端配色与纯文本日志' test_terminal_colors
   run_case 'NO_COLOR完整降级' test_no_color
+  run_case 'Terminal.app绿色粗体完成行、纯文本日志和无OSC查询' test_apple_terminal_style
   run_case '默认非TTY传播假业务失败' test_unattended_result
   run_case '缓存授权直接执行且结束停止保活' test_cached_auth_cleanup
   run_case '后台无授权不等待密码并报告未完成' test_background_auth_denied
   run_case '启动时一次授权后无交互执行' test_initial_auth_once
-  run_case '默认TTY跑完17组且失败续行不询问重试' test_full_default_flow
+  run_case '默认TTY跑完预期组数且失败续行不询问重试' test_full_default_flow
   run_case 'TERM及时回收子进程和临时配置' test_signal_cleanup
   print -r -- "完成：$TEST_COUNT 项，失败 $TEST_FAILED 项。"
   (( TEST_FAILED == 0 ))

@@ -1319,6 +1319,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 * 执行维护并记录结果，已知确认点自动回答，普通子命令以输入结束运行，不自动打开手动下载页面。
   * CocoaPods 源按实际连通性选用并刷新对应缓存；发现 Ruby 原生扩展缺失时调用修复入口并保留备份。
   * Flutter 仅升级已配置的独立全局 SDK，沿用当前频道获取最新版本；没有则跳过且不安装，项目 FVM SDK 与绑定保持不变。
+  * 已有 Android SDK 通过 Google 稳定频道查找并安装最高正式平台和 Build Tools。安装后复检，保留已有版本和项目绑定。
 * 继续后续独立项目，最后直接汇总成功、跳过、失败与日志，不等待收尾重试输入；未完成时返回非零，处理阻塞后重新执行 `update`。
 
 ### <span id="jobs-toc-heading-40" data-jobs-toc="v2">[【MacOS】install_jdk17.command](./scripts/【MacOS】install_jdk17.command/【MacOS】install_jdk17.command)</span><!-- jobs-toc:heading-end -->
