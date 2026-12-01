@@ -110,12 +110,12 @@
 
 | 功能类别 | 具体能力与入口 |
 | --- | --- |
-| 环境部署与工具维护 | [环境同步](./【MacOS】install.command/README.md)部署配置和短命令；[install](./scripts/【MacOS】install.command/README.md)多选安装依赖；[update](./scripts/【MacOS】update.command/README.md)无参数默认自动维护；[桌面右键独立入口](../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md)遵循同一低打扰约定，最多启动阶段系统密码 |
+| 环境部署与工具维护 | [环境同步](./【MacOS】install.command/README.md)部署配置和短命令；[install](./scripts/【MacOS】install.command/README.md)多选安装依赖；[update](./scripts/【MacOS】update.command/README.md)无参数维护，与[桌面右键独立入口](../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md)共用 Dart Pub 缓存选择 |
 | 分项安装与反安装 | [图形管理面板](./安装面板/README.md)勾选配置和命令；[原生后端](./安装面板/【MacOS】环境管理后端.command/README.md)按收据部署与恢复；[终端多选卸载](./安装面板/【MacOS】卸载终端环境.command/README.md)保留终端操作方式 |
 | 配置与会话 | `a` / `b` / `config` 打开配置，`save` 重载，`rb` 重启 Shell，`shell` 选择登录 Shell，`list` 搜索并执行功能 |
 | Flutter / iOS 工程 | [frun](./scripts/【MacOS】frun.command/README.md) 进入备战状态，输入或拖入 Dart main 独立运行；项目目录选择、FVM 路由与诊断、JDK 17、构建前检查、APK / iOS 构建、模拟器运行时、本地 Pod 自检、Gem 原生扩展检查与修复 |
 | 文件与本机处理 | `zz` 解析替身与软链接，`x` 授权并执行文件，`m5c` 比较摘要，[jsplit](./scripts/【MacOS】split.command/README.md) 拆分文件，[jmerge](./scripts/【MacOS】merge.command/README.md) 校验分卷并还原，`dq` 处理所选目标隔离标记，`clean` 清理历史与约定的本机缓存 |
-| 媒体 | `download` 下载，`to` 及格式短命令转换，`gif` 录制终端 / 屏幕并生成媒体，[jrecord](./scripts/【MacOS】jrecord.command/README.md) 用 fzf 单选一个应用窗口录制 |
+| 媒体 | `download` 下载，`to` 及格式短命令转换，`gif` 录制终端 / 屏幕并生成媒体，[jrecord](./scripts/【MacOS】jrecord.command/README.md) 单选应用窗口录制，[jshot](./scripts/【MacOS】jshot.command/README.md) 输入网址保存整页 PNG |
 | 文本与语音 | `flat` / `decode` URL 解码，`cor` 颜色互转及色块，`ts` 时间戳与时区，`trs` 系统翻译，`tts` 本地语音引擎选择、合成与播放，[orc](./scripts/【MacOS】orc.command/README.md) 离线 OCR，命令不区分大小写 |
 | 目录共享与浏览器 | `df` 使用 dufs + Caddy 临时共享目录。[内网穿透](./scripts/【MacOS】tunnel.command/README.md)将目录或本地 Web 服务暂时开放到公网。`clr` 通过本地 Chrome 扩展清空下载记录并保留下载文件 |
 | 开发索引与文档 | `codemap` 构建代码地图；独立 Markdown 过滤器维护本地目录标签与远端折叠目录 |
@@ -205,6 +205,9 @@
 │   ├── 【MacOS】jrecord.command/
 │   │   ├── 【MacOS】jrecord.command  # jrecord：依赖体检、可返回的窗口选择及录制
 │   │   ├── Core/                    # 随包提供的原生 Swift 录屏内核源码
+│   │   └── README.md
+│   ├── 【MacOS】jshot.command/
+│   │   ├── 【MacOS】jshot.command  # jshot：网页整页截图
 │   │   └── README.md
 │   ├── 【MacOS】flat.command/
 │   │   ├── 【MacOS】flat.command  # URL 编码去乱码 / 解码工具
@@ -426,6 +429,7 @@ export JOBS_ALIAS_DRAG_AUTO_RESOLVE=true
 | orc / ORC | Indra OCR 图片／PDF 识别入口；工具及模型就绪后可离线，支持全部大小写组合 |
 | gif | 终端 / 全屏录制入口，基于 asciinema + agg / screencapture + ffmpeg 生成高质量 GIF / MP4 |
 | jrecord | 默认列出全部应用（含浏览器）的可录窗口，复核所选窗口身份，保存独立 MP4 |
+| jshot | 输入网址，保存网页整页 PNG。输出地址可输入或拖入，回车默认使用系统桌面 |
 | simios | 检测完整 Xcode 环境并下载 / 补齐 iOS Simulator Runtime |
 | list | fzf 功能菜单总入口，展示可执行能力并分发到具体脚本 |
 | tunnel | 临时公开本地目录或 Web 服务，支持数字子域、后台保留、查看和结束共享 |
@@ -1171,7 +1175,7 @@ zsh/custom/【MacOS】local.zsh/【MacOS】local.zsh
 | `ipa` | 构建 Flutter iOS IPA |
 | `config` | 打开配置文件目录，优先使用 Xcode |
 | `code` | 打开 VS Code，解决终端提示 `zsh: command not found: code` 的问题 |
-| `update` | 按项确认更新 Homebrew、FVM / Flutter、Node、Python、Ruby、CocoaPods 等模块，支持无人值守模式 |
+| `update` | 自动维护 Homebrew、FVM / Flutter、Node、Python、Ruby、CocoaPods 等模块，Dart Pub 缓存默认保留，前台可选修复 |
 | `install` | 新系统环境配置入口 |
 | `cor` | 颜色格式转换器，支持 HEX / RGB / RGBA / 0xAARRGGBB，带色块预览 |
 | `shell` | fzf 选择当前电脑扫描到的 shell，并切换默认登录 shell |
@@ -1181,6 +1185,7 @@ zsh/custom/【MacOS】local.zsh/【MacOS】local.zsh
 | `orc` / `ORC` | 图片／PDF 的本地 OCR；无参数可输入或拖入路径，支持全部大小写组合，依赖和模型首次按需准备 |
 | `gif` | 终端 / 全屏录制并转为高质量 GIF / MP4，按回车默认录制当前终端，进入设置菜单可选择全屏录制 |
 | `jrecord` | 依赖体检及条件式自愈，用 fzf 搜索并选择一个应用窗口录制，保存独立 MP4；默认无声音，不覆盖已有输出 |
+| `jshot` | 交互输入网址，空输入或格式无效时继续询问。可输入或拖入保存目录或新的 PNG 路径 |
 | `simios` | Xcode 升级后检测并下载 / 补齐 iOS Simulator Runtime |
 | `list` | 打开 fzf 功能菜单，集中展示可执行能力 |
 | `tunnel` | 启动、查看或停止 [ngrok 内网穿透](./scripts/【MacOS】tunnel.command/README.md) |
@@ -1238,6 +1243,7 @@ pods 本地 Pod 自检入口 -> Scripts/【MacOS】pods.command/【MacOS】pods.
 trs 终端翻译入口      -> Scripts/【MacOS】trs.command/【MacOS】trs.command / ~/.local/bin/trs
 gif 终端 / 全屏录制入口 -> Scripts/【MacOS】gif.command/【MacOS】gif.command / ~/.local/bin/gif
 jrecord 窗口录屏入口 -> Scripts/【MacOS】jrecord.command/【MacOS】jrecord.command / ~/.local/bin/jrecord（完整包转发）
+jshot 网页整页截图入口 -> Scripts/【MacOS】jshot.command/【MacOS】jshot.command / ~/.local/bin/jshot
 simios iOS 模拟器补齐入口 -> Scripts/【MacOS】simios.command/【MacOS】simios.command / ~/.local/bin/simios
 m5c MD5 文件比较入口 -> Scripts/【MacOS】m5c.command/【MacOS】m5c.command / ~/.local/bin/m5c
 jsplit 文件拆分入口 -> Scripts/【MacOS】split.command/【MacOS】split.command / ~/.local/bin/jsplit
@@ -1320,7 +1326,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
   * CocoaPods 源按实际连通性选用并刷新对应缓存；发现 Ruby 原生扩展缺失时调用修复入口并保留备份。
   * Flutter 仅升级已配置的独立全局 SDK，沿用当前频道获取最新版本；没有则跳过且不安装，项目 FVM SDK 与绑定保持不变。
   * 已有 Android SDK 通过 Google 稳定频道查找并安装最高正式平台和 Build Tools。安装后复检，保留已有版本和项目绑定。
-  * Dart pub 修复可能重新下载缓存包。修复期间每 20 秒在终端和日志报告已用时间，Dart 的实际输出随时显示。
+  * FVM／Flutter 更新前，直接回车保留 Dart Pub 缓存并继续，输入任意字符后回车先修复缓存再更新。后台沿用缓存。修复可能重新下载包，每 20 秒报告已用时间。
 * 继续后续独立项目，最后直接汇总成功、跳过、失败与日志，不等待收尾重试输入；未完成时返回非零，处理阻塞后重新执行 `update`。
 
 ### <span id="jobs-toc-heading-40" data-jobs-toc="v2">[【MacOS】install_jdk17.command](./scripts/【MacOS】install_jdk17.command/【MacOS】install_jdk17.command)</span><!-- jobs-toc:heading-end -->
@@ -1519,11 +1525,12 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 
 ### <span id="jobs-toc-heading-62" data-jobs-toc="v2">[【MacOS】clean.command](./scripts/【MacOS】clean.command/【MacOS】clean.command)</span><!-- jobs-toc:heading-end -->
 
-> **目的：** 清理终端历史、会话缓存和用户缓存，处理失效开发 App 与实体已缺失的 iOS 模拟器登记。
+> **目的：** 按需清理开发资料、模拟器缓存和日志，再独立确认清理终端历史、会话缓存与用户缓存。
 
 * 阅读自述并确认本次清理范围。
 * 清除终端历史和会话数据，处理失效开发 App 的启动登记及对应失效产物。
 * 检查当前用户 iOS 模拟器的目录和定义，残留数据备份校验后按 UUID 注销失效登记；保留正常设备、真机与共享 Runtime。
+* 按需选择已关机 Android 模拟器的默认 AVD 缓存镜像，或已关机鸿蒙模拟器的 DevEco 日志，核对具体路径后确认执行。
 * 清理用户 `Library/Caches`，并处理 Homebrew 清理。
   * 缓存路径按脚本边界检查；没有 Homebrew 时跳过 `brew cleanup`。
 * 恢复历史记录设置，清空终端可见内容和滚动区，输出清理结果。
@@ -1793,6 +1800,8 @@ clr --install-extension
 双击 `安装面板/【MacOS】🌍环境配置管理.app`，勾选需要的配置或命令，查看计划后执行安装或卸载。[面板说明](./安装面板/README.md)包含界面、主题、语言、日志、构建与随包资源边界。根目录的 `【MacOS】install.command/【MacOS】install.command` 与 `【MacOS】install（快捷入口）.command` 提供终端完整同步，`scripts/` 存放终端命令。完整同步和分项管理需错开执行。
 
 分项目录包含基础环境、交互与 Git 行为、模块加载器、命令函数加载器、Shell 入口和公共脚本支持；终端命令各自独立可选。媒体转换组件同时注册各格式别名；录屏保留完整 Core 源码；Gem 修复器和全局 Markdown 过滤器也可独立部署。2026-11-16 源码后端与重建 App 均提供 50 个组件（6 个配置／支持组件、44 个命令组件），包括 `cmd-orc`；App 内后端与功能资源已按当前源码逐文件核对。分项安装只部署 OCR 入口与源码，识别依赖及模型仍由业务入口按需准备；面板文件回归和 OCR 业务实跑的范围分别记录在资产表。
+
+网页整页截图可通过终端完整同步或原生源码后端的 `cmd-jshot` 单独部署。现有随包 App 的目录状态见[资产盘点](./项目相关报告/环境安装管理资产盘点.md#jshot-verification)。
 
 安装配置和命令仅部署文件，不运行其业务，不自动安装 Homebrew、SDK、模型，不执行清理、录屏、工程构建、Git 过滤器安装或网络代理变更。所选命令自动补齐需要的公共配置和加载器；未选命令不会随该次操作全部安装。
 

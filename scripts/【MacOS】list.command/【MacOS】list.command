@@ -1539,6 +1539,7 @@ build_menu_items() {
 本地朗读	tts	本地 TTS：先选 MOSS-TTS-Nano / VoxCPM2 / Supertonic	script	【MacOS】tts.command
 录制 / GIF	gif	终端 / 全屏录制并导出 GIF / MP4	script	【MacOS】gif.command
 窗口录屏	jrecord	体检并按真实窗口身份录制浏览器 / 应用窗口，保存独立 MP4	script	【MacOS】jrecord.command
+网页整页截图	jshot	输入网址，保存整页 PNG，默认输出到系统桌面	script	【MacOS】jshot.command
 iOS 模拟器	simios	检测 Xcode 环境并下载 / 补齐 iOS Simulator Runtime	script	【MacOS】simios.command
 本地 Pod 自检	pods	检查本地 CocoaPods Pod 编译与 podspec lint 结果	script	【MacOS】pods.command
 终端清理	clean	清空终端历史、zsh_sessions 和用户 Library/Caches，将 Spotlight 失效构建 App 移入废纸篓，并执行 brew cleanup	script	【MacOS】clean.command

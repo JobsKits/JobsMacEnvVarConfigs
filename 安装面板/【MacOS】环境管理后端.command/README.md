@@ -39,6 +39,7 @@
 | `cmd-markdown-toc` | 部署全局 Markdown 目录过滤器管理器，终端短命令为 `jmarkdown-toc`；不自动配置 Git |
 | `cmd-to` | 同时注册 `to` 和各媒体格式入口，格式名作为参数传给同一脚本 |
 | `cmd-orc` | 部署 [**Indra OCR**](https://pypi.org/project/indra-ocr/) 完整包及终端入口；全部大小写函数统一调用，依赖与模型由业务入口按需准备 |
+| `cmd-jshot` | 源码后端部署[网页整页截图](../../scripts/【MacOS】jshot.command/README.md)脚本包及 `jshot` 入口；实际截图时再准备依赖 |
 | `cmd-tunnel` | 部署[内网穿透脚本及 `tunnel` 入口](../../scripts/【MacOS】tunnel.command/README.md)。共享在终端显式开启。若已有活动共享，先在 `tunnel` 中按编号结束，再卸载入口 |
 
 使用 `--catalog` 查看各入口的实时组件目录，其中包含 [Indra OCR](../../scripts/【MacOS】orc.command/README.md) 的 `cmd-orc`。选中命令时自动补齐基础环境、公共支持、模块和命令函数加载器、Shell 入口；不自动安装 [**Homebrew**](https://brew.sh/)、JDK、SDK、模型或业务依赖。

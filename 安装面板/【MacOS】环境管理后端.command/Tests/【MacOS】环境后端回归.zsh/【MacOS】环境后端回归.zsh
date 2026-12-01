@@ -57,7 +57,7 @@ run_readonly_checks() {
   local fixture="$TEST_ROOT/用户 HOME" catalog=""
   expect_code 0 '目录查询成功' run_backend "$fixture" --catalog
   catalog="$(run_backend "$fixture" --catalog)" || return 1
-  assert_test '目录严格为四列、52个稳定组件' /bin/zsh -f -c 'print -r -- "$1" | awk -F"\t" "NF != 4 { bad=1 } END { if (bad || NR != 52) exit 1 }"' _ "$catalog"
+  assert_test '目录严格为四列、53个稳定组件' /bin/zsh -f -c 'print -r -- "$1" | awk -F"\t" "NF != 4 { bad=1 } END { if (bad || NR != 53) exit 1 }"' _ "$catalog"
   expect_code 0 '全部安装计划可只读生成' run_backend "$fixture" --install all --dry-run
   expect_code 2 'all 混入未知ID不能吞掉错误' run_backend "$fixture" --install all typo --yes
   expect_code 2 '没有 --yes 不执行真实安装' run_backend "$fixture" --install cmd-cor
@@ -136,9 +136,10 @@ run_relocated_and_concurrent_checks() {
 run_complete_catalog_checks() {
   local fixture="$TEST_ROOT/完整目录HOME"
   /bin/mkdir -p "$fixture"
-  expect_code 0 '完整52组件全部可安装（不执行已部署业务）' run_backend "$fixture" --install all --yes
+  expect_code 0 '完整53组件全部可安装（不执行已部署业务）' run_backend "$fixture" --install all --yes
   assert_test '媒体别名和窗口录屏完整源码已部署' /bin/zsh -f -c '[[ -x "$1/.local/bin/opus" && -d "$1/.JobsMacEnv/Scripts/【MacOS】jrecord.command/Core" ]]' _ "$fixture"
-  expect_code 0 '完整52组件全部可按收据卸载' run_backend "$fixture" --uninstall all --yes
+  assert_test '网页整页截图命令与功能包已部署' /bin/zsh -f -c '[[ -x "$1/.local/bin/jshot" && -x "$1/.JobsMacEnv/Scripts/【MacOS】jshot.command/【MacOS】jshot.command" ]]' _ "$fixture"
+  expect_code 0 '完整53组件全部可按收据卸载' run_backend "$fixture" --uninstall all --yes
   assert_test '全部撤回后没有遗留受管文件' /bin/zsh -f -c '[[ -z $(find "$1/.JobsMacEnv" "$1/.local/bin" -type f -print -quit) && ! -e "$1/.zshrc" ]]' _ "$fixture"
 }
 finish_checks() {

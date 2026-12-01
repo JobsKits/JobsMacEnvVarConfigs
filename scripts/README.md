@@ -65,6 +65,7 @@
 | [`【MacOS】to.command/`](./【MacOS】to.command/README.md) | FFmpeg 视频 / 音频格式转换；格式短命令复用此入口，目标重名时保留原文件。 |
 | [`【MacOS】gif.command/`](./【MacOS】gif.command/README.md) | 录制终端或全屏，输出 GIF / MP4；支持对已有录制重新生成产物。 |
 | [`【MacOS】jrecord.command/`](./【MacOS】jrecord.command/README.md) | `jrecord`：依赖准备后用 fzf 从全部应用（含浏览器）中单选窗口，保存为独立 MP4。 |
+| [`【MacOS】jshot.command/`](./【MacOS】jshot.command/README.md) | `jshot`：交互输入网址，把网页截成整页 PNG，默认保存到系统桌面。 |
 | [`【MacOS】m5c.command/`](./【MacOS】m5c.command/README.md) | 读取两个文件的 MD5 摘要并比较，不修改输入。 |
 | [`【MacOS】split.command/`](./【MacOS】split.command/README.md) | `jsplit`：手动输入或拖入文件 / 目录，按分卷上限均摊拆分并校验，源文件默认保留。 |
 | [`【MacOS】merge.command/`](./【MacOS】merge.command/README.md) | `jmerge`：手动输入或拖入目录，校验至少两卷的完整分组后按卷号还原，分卷默认保留。 |

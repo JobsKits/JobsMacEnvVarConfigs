@@ -45,9 +45,9 @@
 【MacOS】update.command 维护 【MacOS】install.command 已安装 / 初始化的开发工具和依赖，不拉取或克隆工作区源码仓库。
 ```
 
-该脚本适合 `.command` 双击运行，也可以在终端直接输入 `update`。无参数默认低打扰：显示内置自述后自动按顺序维护，最多启动阶段系统密码，不等待开场回车、逐项确认或收尾重试输入。
+该脚本适合 `.command` 双击运行，也可以在终端直接输入 `update`。无参数时，显示自述后按顺序维护。交互终端可能在启动时要求一次系统密码，并在 FVM／Flutter 更新前询问是否修复 Dart Pub 缓存。
 
-**桌面右键入口：** [JobsEnvironmentUpdater](../../../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md) 将本脚本及其私有依赖完整随 App 打包。在 [Finder 扩展管理面板](../../../../OS@Extension/MacOS@Extension/README.md) 的“文件与通用工具”中勾选“更新开发环境（update）”安装／更新后，系统桌面空白处提供“🔄 更新开发环境（update）”。点击新建 Terminal 会话无参数运行包内副本，与终端直接输入 `update` 一样默认低打扰，自动维护并直接汇总，最多启动阶段系统密码。菜单安装／卸载只管理右键入口，不执行升级或删除已有工具。此入口独立于终端 `update` 的 alias／PATH 和本源码目录；两份脚本遵循同一默认交互约定，保留已有业务差异。维护本脚本或 `_lib/` 依赖后，应同步菜单包并更新安装，源码更新不代表已安装菜单已经变化。范围、差异和验证见[资产盘点](../../../../OS@Extension/项目相关报告/右键菜单顺序资产盘点.md#environment-update)。
+Finder 扩展管理面板中勾选“更新开发环境（update）”安装／更新后，系统桌面空白处提供“🔄 更新开发环境（update）”。点击后在独立 Terminal 会话运行 App 包内脚本，采用与终端 `update` 相同的缓存选择和结果汇总。菜单管理独立于终端 alias／PATH。两处按共同交互结对维护，并同步适用的包内资源。见[桌面右键入口](../../../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md)、[Finder 扩展管理面板](../../../../OS@Extension/MacOS@Extension/README.md)及[资产盘点](../../../../OS@Extension/项目相关报告/右键菜单顺序资产盘点.md#environment-update)。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、运行方式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -75,7 +75,7 @@ update --help
 
 直接运行即自动执行维护，不需要 `-t`。脚本在 [**Homebrew**](https://brew.sh/) `Do you want to proceed with the upgrade? [y/n]` 这类已知确认点定点输入 `y`。Homebrew 的 IPv4 / IPv6 测速仅决定 curl 尝试顺序，停滞保护使用 `1 B/s`，允许慢速下载继续；失败后有限重试。脚本每 `20` 秒输出下载缓存观察结果，增长只代表仍有传输，最终成败以该轮命令结果为准。
 
-管理员授权集中在启动阶段：有可用缓存时直接执行；在交互终端中缺少缓存时调用一次 `sudo -v`，完成授权后即可离开。脚本每 45 秒以 `sudo -n -v` 刷新本轮授权，结束或中断后停止保活。密码只由系统 sudo 接收，脚本不保存、不传递密码，也不修改 `sudoers`；不撤销用户此前已有的凭证。
+管理员授权集中在启动阶段。有可用凭证时直接执行，在交互终端中缺少凭证时调用一次 `sudo -v`。脚本每 45 秒以 `sudo -n -v` 刷新本轮授权，结束或中断后停止保活。密码只由系统 sudo 接收，脚本不保存、不传递密码，也不修改 `sudoers`；不撤销用户此前已有的凭证。
 
 后续提权命令统一使用 `sudo -n`。后台无终端时不询问密码，仍允许已有缓存或精确 `NOPASSWD` 命令授权；授权不足明确计入未完成并继续其它项目。外部认证策略若要求重新验证，也会如实报告，不能靠脚本绕过。不自动打开手动下载网页；需要额外认证或未知输入的工具报告未完成，不等待手工填写。
 
@@ -86,6 +86,7 @@ update --help
 - 自述只展示，不等待回车，按既定顺序自动执行各项维护及必要依赖准备。
 - 支持 ANSI 的终端用绿色下划线显示日志里的 URL，地址前后的原样式继续生效。重定向输出、关闭颜色的终端和日志文件保留纯文本。
 - 启动阶段可能需要一次系统管理员密码；本轮保活，后续提权命令只使用 `sudo -n`。无交互终端不询问密码，授权不足计入未完成。
+- Dart 可用时，在前台终端的 FVM／Flutter 更新前询问一次缓存选择。直接回车保留缓存并继续更新。输入任意字符（含空格）后回车，先用 `dart pub cache repair` 重新获取缓存包，再继续更新。输入结束或后台运行时沿用缓存。
 - 普通子命令以输入结束运行，已知确认点定点自动回答；不把未知输入等待交给用户，不自动打开手动下载页。
 - 单项失败、缺失或无权限后继续其它独立项目；`Ctrl+C` 可中止本轮，已完成更新不自动回滚。
 - 收尾直接列出未完成项、汇总与日志路径，不询问重试，也不循环重跑整组。处理阻塞后，需要再试时重新运行 `update`；既有命令内部的下载／网络重试保留。
@@ -124,6 +125,9 @@ update --help
   - `github-store`：升级前确认 `OpenHub-Store/tap`，升级后对 `$APPLICATIONS_DIR/GitHub-Store.app` 执行 `xattr -dr com.apple.quarantine`
 - [**Rosetta 2**](https://support.apple.com/en-us/102527)
   - 对应更新：检查安装状态；Rosetta 2 通常跟随 [**macOS**](https://www.apple.com/macos/) 系统更新维护
+- [**Dart**](https://dart.dev/) `pub` 缓存
+  - 默认保留缓存。前台终端选择修复后，执行 `dart pub global list`，按当前 `dart pub cache repair --help` 决定是否添加 `--all`。`No pubspec.yaml found` 等错误即使返回零也按失败处理，其余独立更新继续。
+  - 修复可能重新下载并解压缓存包，每 20 秒在终端及日志报告已用时间，并输出 Dart 提供的原生结果。按 `Ctrl+C` 可取消本轮。
 - [**FVM**](https://fvm.app/) / [**Flutter**](https://flutter.dev/)
   - 对应更新：只维护已安装的 FVM 工具和已配置的独立全局 Flutter SDK；两者缺失时正常跳过，不安装。FVM 工具优先复用 `brew formula` 升级逻辑，已安装的 Dart pub 版才重新激活。全局 SDK 执行 `flutter upgrade` 获取当前频道最新版本，通常为 stable；沿用现有频道和来源，不自动切换。升级失败后停止该 SDK 的隔离标记处理与 doctor。参见 [Flutter 官方升级说明](https://docs.flutter.dev/install/upgrade)。doctor 的纯 `Network resources` 连通性告警单独计为健康警告；升级、组件下载和其它命令错误仍计入未完成。
   - 全局发现：依次检查 PATH 中的候选、`FLUTTER_ROOT`、`FLUTTER_HOME` 以及 Homebrew 实际前缀下的 `share/flutter`，解析符号链接并核对 SDK 内部文件。PATH 前面的项目 FVM 或未知包装命令不会阻断后续全局 SDK 查找；不执行未知包装命令，也不扫描硬盘或补装 Flutter。找到首个有效独立 SDK 后仅维护该环境。
@@ -155,9 +159,6 @@ update --help
   - 规格刷新：先复用工程相同的网络模块验证原链路及已有代理，再让同一子流程中的 CDN / GitHub Specs 实测与定向刷新继承选中环境；只按源的实际本地名称刷新，双源失败保留缓存并记录未完成。具体边界见 [CocoaPods 网络选路](#cocoapods-network)。
 - [**Python**](https://www.python.org/) / [**pip**](https://pip.pypa.io/) / [**uv**](https://docs.astral.sh/uv/)
   - 对应更新：先执行内嵌运行时预检，再按已安装工具执行 `pyenv update`、`pyenv rehash`、`pipx upgrade-all`；pip 使用预检选定的解释器。检测到 `EXTERNALLY-MANAGED` 时只检查 pip 版本，其升级随 Homebrew Python 公式维护，避免触发 [PEP 668](https://peps.python.org/pep-0668/)；不绕过系统包管理保护。
-- [**Dart**](https://dart.dev/) `pub` 缓存
-  - 对应更新：执行 `dart pub global list`，按当前 `dart pub cache repair --help` 决定是否添加 `--all`；`No pubspec.yaml found` 等错误即使返回零也按失败处理。
-  - 修复可能重新下载并解压缓存包。开始前提示这一阶段会耗时，运行期间每 20 秒在终端及日志报告已用时间，并继续输出 Dart 提供的原生结果。已用时间表示命令仍在运行。按 `Ctrl+C` 可取消本轮。
 - [**Git LFS**](https://git-lfs.com/) 初始化
   - 对应更新：执行 `git lfs install`，刷新 `core.compression`、`http.postBuffer` 等大文件相关 [**Git**](https://git-scm.com/) 参数
 - 手动下载 / 更新页面
@@ -354,16 +355,16 @@ readonly -a BREW_FORMULAE=(
 5. `brew cask` 批量升级
 6. `brew formula` 批量升级
 7. [**Rosetta 2**](https://support.apple.com/en-us/102527) 状态检查
-8. [**FVM**](https://fvm.app/) / [**Flutter**](https://flutter.dev/)
-9. Android SDK 正式平台与 Build Tools
-10. [**Node.js**](https://nodejs.org/) / `corepack` / `npm`
-11. `npm` 全局包：[**quicktype**](https://quicktype.io/)
-12. `npm` 全局包：[**OpenCLI**](https://www.npmjs.com/package/@jackwener/opencli)
-13. `npm` 全局包：[**CodeGraph**](https://github.com/colbymchenry/codegraph)
-14. [**Ruby**](https://www.ruby-lang.org/) / [**RubyGems**](https://rubygems.org/)
-15. [**CocoaPods**](https://cocoapods.org/)
-16. [**Python**](https://www.python.org/) / `pip`
-17. [**Dart**](https://dart.dev/) `pub` 缓存
+8. [**Dart**](https://dart.dev/) `pub` 缓存可选修复
+9. [**FVM**](https://fvm.app/) / [**Flutter**](https://flutter.dev/)
+10. Android SDK 正式平台与 Build Tools
+11. [**Node.js**](https://nodejs.org/) / `corepack` / `npm`
+12. `npm` 全局包：[**quicktype**](https://quicktype.io/)
+13. `npm` 全局包：[**OpenCLI**](https://www.npmjs.com/package/@jackwener/opencli)
+14. `npm` 全局包：[**CodeGraph**](https://github.com/colbymchenry/codegraph)
+15. [**Ruby**](https://www.ruby-lang.org/) / [**RubyGems**](https://rubygems.org/)
+16. [**CocoaPods**](https://cocoapods.org/)
+17. [**Python**](https://www.python.org/) / `pip`
 18. [**Git LFS**](https://git-lfs.com/) 初始化刷新
 19. 手动下载 / 更新页面：默认跳过，不弹出浏览器
 
@@ -474,10 +475,10 @@ xattr -dr com.apple.quarantine $FLUTTER_ROOT
 gem update / npm install -g npm@latest
 npm install -g @colbymchenry/codegraph@latest
 codegraph install --yes
-dart pub cache repair
+dart pub cache repair  # 前台终端选择修复时执行
 ```
 
-直接执行 `update` 即自动维护这些项目，不等待逐项确认。在终端启动阶段集中授权并保活，后续提权命令只使用 `sudo -n`；权限不足明确记录未完成后继续。
+直接执行 `update` 即开始维护。Dart Pub 缓存修复由前台终端选择。在终端启动阶段集中授权并保活，后续提权命令只使用 `sudo -n`；权限不足明确记录未完成后继续。
 
 Homebrew 换线会重新执行当前幂等的 `brew update` / `brew upgrade` 命令。Homebrew 负责管理下载缓存和已完成项；脚本不手工删除缓存，也不回滚已完成的包。
 
@@ -548,7 +549,13 @@ flowchart TD
     B -->|无参数| E[显示内置自述 不等待]
     E --> F[启动阶段复用或一次取得管理员授权<br/>本轮保活 后续 sudo -n]
     F --> G[按顺序自动维护及准备必要依赖]
-    G --> H{当前项结果}
+    G --> P{当前项为 Dart Pub 缓存且 Dart 可用}
+    P -->|是| Q{前台输入任意字符后回车}
+    Q -->|是| R[修复 Pub 缓存]
+    Q -->|回车、输入结束或后台| S[复用 Pub 缓存]
+    R --> H
+    S --> H
+    P -->|否| H{当前项结果}
     H -->|失败 缺失 认证或权限不足| I[记录未完成 继续其它项]
     H -->|完成| J[记录完成或部分执行]
     I --> K{还有后续项}

@@ -113,6 +113,7 @@ env_build_catalog() {
   env_add_command orc 【MacOS】orc.command '离线文字识别' '部署 Indra OCR 入口；八种大小写函数统一调用，依赖与模型按业务入口准备'
   env_add_command gif 【MacOS】gif.command 'GIF 工具' '部署 GIF 转换工具'
   env_add_command jrecord 【MacOS】jrecord.command '独立窗口录屏' '保留完整 Core 原生源码；安装阶段不申请权限或开始录屏'
+  env_add_command jshot 【MacOS】jshot.command '网页整页截图' '输入网址并保存整页 PNG，默认输出到系统桌面'
   env_add_command tts 【MacOS】tts.command '本地语音合成' '部署本地 TTS 入口；模型按业务入口处理'
   env_add_command simios 【MacOS】simios.command 'iOS 模拟器' '部署 iOS 模拟器工具'
   env_add_command pods 【MacOS】pods.command 'CocoaPods 自检' '部署 Pod 编译与 podspec lint 工具'

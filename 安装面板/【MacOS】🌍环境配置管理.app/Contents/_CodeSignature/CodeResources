@@ -22,7 +22,7 @@
 		</data>
 		<key>Resources/Payload.sha256</key>
 		<data>
-		Nv/07zjm+UpJZbrDwJuGYAwnenk=
+		O3ivW6Ge7x+ZuEhSpyhKCGmpMz4=
 		</data>
 		<key>Resources/package/Sys/.bash_profile</key>
 		<data>
@@ -578,11 +578,11 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】update.command/README.md</key>
 		<data>
-		unAVEHET4Ni14bDiZ4gmkfmDiew=
+		T0wdvVFgTrxavHtcJW8BYGstOxU=
 		</data>
 		<key>Resources/package/scripts/【MacOS】update.command/【MacOS】update.command</key>
 		<data>
-		7wAVtmdFrfZyF27fa+O7ehN2uck=
+		hzbHkVn0ivdPmD/9ZWM2uJ/M5ME=
 		</data>
 		<key>Resources/package/scripts/【MacOS】x.command/README.md</key>
 		<data>
@@ -743,7 +743,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			7oAhw0NUr4I0uFVOjsho+V/ki+luyuykK+lsIhlBJD8=
+			vXN5F7SJplA65YxHpBsGU88MYGY2FBXRM3ikIR7zgpw=
 			</data>
 		</dict>
 		<key>Resources/package/Sys/.bash_profile</key>
@@ -1716,14 +1716,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			aJclyfeqv9NZB1FkAwtiU1FIdxcEB5xMUHKkGpdEr6M=
+			r0NkeZupeHtcvTJnkeJTPAgFbpMSkqXC6xIe/dXAgME=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】update.command/【MacOS】update.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			GP7outFu3LczHW8k1g3cpU05AKARf3HOWuxn5Uqybsk=
+			2QHaR1k3Qhg+uVWHv/FyFZ8AbWNMKRoLbrLW7pJfRaI=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】x.command/README.md</key>

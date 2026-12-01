@@ -568,11 +568,11 @@ print -r -- "BUSINESS_RAN:${answer:-}"
 CHILD
   chmod +x "$TEST_ROOT/child.zsh"
 }
-# 每个菜单目标只提取其初始确认函数，展示/解析函数用无副作用桩替代。
+# 只提取有通用初始确认的功能；录屏和网页截图使用独立交互。
 write_intro_fixtures() {
   local name source_file intro_function
   local -a names
-  names=("${(@f)$(/usr/bin/awk -F '\t' '$4 == "script" && $5 != "【MacOS】jrecord.command" { print $5 }' "$LIST_FILE" | sort -u)}")
+  names=("${(@f)$(/usr/bin/awk -F '\t' '$4 == "script" && $5 !~ /^【MacOS】(jrecord|jshot)\.command$/ { print $5 }' "$LIST_FILE" | sort -u)}")
   mkdir -p "$TEST_ROOT/all-intros"
   GATE_COUNT=0
   for name in "${names[@]}"; do
@@ -804,7 +804,7 @@ main() {
   check_test_environment # 检查系统Expect和已安装fzf。
   write_display_stubs # 限定只读展示与参数解析。
   write_child_fixture # 提取真实确认模块并隔离业务。
-  write_intro_fixtures # 对账菜单中的全部非录屏确认入口。
+  write_intro_fixtures # 对账菜单中的通用确认入口。
   write_parent_fixture # 保留实际父层执行和重画逻辑。
   write_expect_drivers # 准备真实按键与终端光标响应。
   run_navigation_tests # 核对返回、确认、取消和父层重画。

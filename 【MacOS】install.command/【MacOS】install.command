@@ -1754,6 +1754,7 @@ verify_scripts_modules() {
     '【MacOS】split.command'
     '【MacOS】merge.command'
     '【MacOS】jrecord.command'
+    '【MacOS】jshot.command'
     【MacOS】flat.command
     【MacOS】trs.command
     【MacOS】orc.command
@@ -2083,6 +2084,7 @@ show_intro_and_wait() {
   jsplit / jmerge 每次手动输入或拖入目标，无效路径或没有可处理文件持续重问。
   拆分、合并执行菜单默认取消；源文件和分卷默认保留，精确输入 YES 才删除。
   jrecord 仅注册入口；依赖体检、自愈和原生编译在实际使用时进行，环境同步不启动录屏。
+  jshot 将网址截成整页 PNG；实际使用时按需准备截图依赖。
 
 ------------------------------------------------------------
 三、交互规则
@@ -2342,6 +2344,7 @@ install_general_bin_entries() {
   install_orc_bin_entries "$target_scripts_dir" "$target_bin_dir" || exit 1
   install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】gif.command gif
   install_recording_bin_entry "$target_scripts_dir" "$target_bin_dir" || exit 1
+  install_bin_entry "$target_scripts_dir" "$target_bin_dir" '【MacOS】jshot.command' jshot
   install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】simios.command simios
   install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】pods.command pods
   install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】clean.command clean

@@ -29,6 +29,8 @@
 
 `jrecord` 映射到[窗口录屏完整包](../【MacOS】jrecord.command/README.md)。从源码目录或部署目录加载本模块时，优先定位本模块相邻的完整包，再查用户运行目录；调用参数和退出码原样透传。原生 `Core/` 必须随包保留，`~/.local/bin/jrecord` 使用转发器。
 
+`jshot` 映射到[网页整页截图](../【MacOS】jshot.command/README.md)。命令优先定位相邻脚本包，运行后交互输入网址及保存地址。网址留空或格式无效时会重复询问，保存地址回车默认使用系统桌面。
+
 `orc`、`orC`、`oRc`、`oRC`、`Orc`、`OrC`、`ORc`、`ORC` 均映射到[离线 OCR 包](../【MacOS】orc.command/README.md)，参数与退出码原样透传。source 只定义函数，不安装 [**Indra OCR**](https://pypi.org/project/indra-ocr/) 或下载模型；第一次实际识别才按业务入口确认并准备。
 
 `tunnel` 映射到[内网穿透包](../【MacOS】tunnel.command/README.md)。加载模块时只注册入口，从交互界面确认开始共享后才会启动映射。
@@ -54,6 +56,7 @@ m5c
 jsplit
 jmerge
 jrecord
+jshot
 flat
 trs
 orc / orC / oRc / oRC / Orc / OrC / ORc / ORC

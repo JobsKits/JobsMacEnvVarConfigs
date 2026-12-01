@@ -6,7 +6,7 @@
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 # JobsMacEnv executable command wrappers.
 # 这里只注册终端短命令；真实实现统一放在 Scripts/<命令>.command/<命令>.command。
-# 在 source 时固定模块所在目录，之后切换工作目录仍能定位相邻录屏包。
+# 在 source 时固定模块所在目录，之后切换工作目录仍能定位相邻功能包。
 _jobs_initialize_entrypoints_location() {
   emulate -L zsh
   local module_file="${(%):-%x}"
@@ -30,7 +30,7 @@ _jobs_resolve_scripts_command() {
     "$scripts_dir/$script_file"
   )
 
-  if [[ "$command_name" == jrecord && -n "${JOBS_MAC_ENV_ENTRYPOINTS_SCRIPTS_DIR:-}" ]]; then
+  if [[ ( "$command_name" == jrecord || "$command_name" == jshot ) && -n "${JOBS_MAC_ENV_ENTRYPOINTS_SCRIPTS_DIR:-}" ]]; then
     local module_scripts_dir="$JOBS_MAC_ENV_ENTRYPOINTS_SCRIPTS_DIR"
     candidates=("$module_scripts_dir/$script_file/$script_file" "${candidates[@]}")
   fi
@@ -124,6 +124,8 @@ jsplit() { _jobs_run_scripts_command jsplit "$@"; }
 jmerge() { _jobs_run_scripts_command jmerge "$@"; }
 # jrecord：检查录屏依赖并精确录制所选浏览器或应用窗口。
 jrecord() { _jobs_run_scripts_command jrecord "$@"; }
+# jshot：输入网址，将网页保存为整页 PNG。
+jshot() { _jobs_run_scripts_command jshot "$@"; }
 # flat：flat
 flat() { _jobs_run_scripts_command flat "$@"; }
 # trs：trs

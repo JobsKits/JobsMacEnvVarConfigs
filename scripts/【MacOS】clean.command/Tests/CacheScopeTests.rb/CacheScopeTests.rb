@@ -135,6 +135,31 @@ class CacheScopeTests < Minitest::Test
     end
   end
 
+  def test_emulator_stage_failure_survives_regular_cleanup_and_cancel_stops_it
+    [1, 130].each do |emulator_code|
+      fixtures(nil, scripts: [TERMINAL]) do |home, temp, _cache, definitions|
+        out, err, status = run_runtime(home, temp, definitions, <<~ZSH)
+          jobs_clean_confirm_start() { print confirmed; }
+          jobs_clean_xcode_stage() { print xcode; }
+          jobs_clean_emulator_stage() { print emulator; return #{emulator_code}; }
+          show_script_intro_and_wait() { print regular_confirmed; }
+          jobs_clean_prepare_runtime() { print runtime_prepared; }
+          clean() { print regular_executed; }
+          warn_echo() { print -r -- "$1"; }
+          jobs_clean_main
+        ZSH
+        assert_equal emulator_code, status.exitstatus, out + err
+        assert_equal %w[confirmed xcode emulator], out.lines.first(3).map(&:chomp)
+        if emulator_code == 130
+          refute_includes out, 'regular_confirmed'
+        else
+          assert_equal %w[regular_confirmed runtime_prepared regular_executed], out.lines[3, 3].map(&:chomp)
+          assert_includes out, '模拟器阶段退出码 1'
+        end
+      end
+    end
+  end
+
   def test_empty_selection_never_checks_or_deletes_candidates
     fixtures do |home, temp, cache, definitions|
       File.write(File.join(cache, 'keep'), 'keep')
@@ -238,7 +263,7 @@ class CacheScopeTests < Minitest::Test
     end
   end
 
-  def test_protected_candidates_leave_retry_queue_and_new_members_are_not_adopted
+  def test_changed_confirmed_cache_leaves_retry_queue_but_remains_incomplete
     transform = ->(source) { source.sub('jobs_clean_cache_remove_snapshot "$item" "$work/snapshot"', 'jobs_test_remove_cache "$item"') }
     fixtures(transform) do |home, temp, cache, definitions|
       tree = File.join(cache, 'retry-tree')
@@ -248,20 +273,21 @@ class CacheScopeTests < Minitest::Test
         run_sequence() {
           local -i JOBS_CLEAN_CACHE_PLAN_READY=0
           local JOBS_CLEAN_CACHE_ROOT_ID=""
-          local -A JOBS_CLEAN_CACHE_PENDING=() JOBS_CLEAN_CACHE_ORIGINAL=()
+          local -A JOBS_CLEAN_CACHE_PENDING=() JOBS_CLEAN_CACHE_ORIGINAL=() JOBS_CLEAN_CACHE_RESELECT_REQUIRED=()
           jobs_test_remove_cache() { print attempt >> "$TMPDIR/attempts"; return 1; }
           jobs_clean_user_caches && return 91
           print new > "$HOME/Library/Caches/retry-tree/new"
-          jobs_clean_user_caches || return $?
-          [[ ${#JOBS_CLEAN_CACHE_PENDING} == 0 ]] || return 92
-          jobs_clean_user_caches
+          jobs_clean_user_caches && return 92
+          [[ ${#JOBS_CLEAN_CACHE_PENDING} == 0 ]] || return 93
+          jobs_clean_user_caches && return 94
+          return 0
         }
         run_sequence
       ZSH
       assert status.success?, out + err
       assert_equal 1, File.readlines(File.join(temp, 'attempts')).size
       assert File.exist?(File.join(tree, 'new'))
-      assert_includes out + err, '未授权'
+      assert_includes out + err, '确认后的新增'
     end
   end
 
@@ -293,10 +319,47 @@ class CacheScopeTests < Minitest::Test
         jobs_clean_cache_confirm_selected() { print -n new > "$HOME/Library/Caches/active-file"; return 0; }
         jobs_clean_user_caches
       ZSH
-      assert status.success?, out + err
+      assert_equal 1, status.exitstatus, out + err
       assert_equal inode, File.stat(item).ino
       assert_equal 'new', File.read(item)
       assert_includes out + err, '候选已变化'
+    end
+  end
+
+  def test_protected_caches_do_not_prompt_again_after_other_failures_recover
+    fixtures(nil, scripts: [TERMINAL]) do |home, temp, cache, definitions|
+      changed = File.join(cache, 'changed')
+      recoverable = File.join(cache, 'recoverable')
+      FileUtils.mkdir_p(changed)
+      File.write(File.join(changed, 'original'), 'keep')
+      File.write(recoverable, 'clean later')
+      out, err, status = run_code(home, temp, definitions, <<~'ZSH')
+        jobs_disk_clean_history() { return 0; }
+        jobs_clean_move_indexed_build_apps_to_trash() { return 0; }
+        jobs_clean_orphaned_simulators() { return 0; }
+        jobs_clean_unregister_non_macos_development_apps() { return 0; }
+        jobs_clean_refresh_application_lists() { return 0; }
+        jobs_clean_homebrew_cleanup() { [[ -f "$TMPDIR/retry" ]]; }
+        functions -c jobs_clean_cache_remove_snapshot original_remove_snapshot
+        jobs_clean_cache_remove_snapshot() {
+          print -r -- "${1:t}" >> "$TMPDIR/attempts"
+          [[ -f "$TMPDIR/retry" ]] || return 1
+          original_remove_snapshot "$@"
+        }
+        jobs_clean_confirm_retry() {
+          [[ ! -e "$TMPDIR/retry" ]] || { print unexpected >> "$TMPDIR/attempts"; return 1; }
+          : > "$TMPDIR/retry"
+          print fresh > "$HOME/Library/Caches/changed/new"
+        }
+        clean
+      ZSH
+      assert_equal 1, status.exitstatus, out + err
+      assert_equal %w[changed recoverable recoverable], File.readlines(File.join(temp, 'attempts'), chomp: true).sort
+      assert_equal 'keep', File.read(File.join(changed, 'original'))
+      assert_equal "fresh\n", File.read(File.join(changed, 'new'))
+      refute File.exist?(recoverable)
+      assert_includes out + err, '重新运行 clean、选择并确认当前范围'
+      refute_includes out + err, '清理已完成'
     end
   end
 

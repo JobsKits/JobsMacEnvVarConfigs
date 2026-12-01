@@ -577,6 +577,7 @@ if [[ "${ENTRY_TEST_MODE:-stub}" == auth ]]; then
     jobs_update_run_sudo_cmd '假管理员任务' fixture-command
   }
 elif [[ "${ENTRY_TEST_MODE:-stub}" == flow ]]; then
+  function dart() { return 96; }
   for callback in jobs_update_clt jobs_update_xcode_ios_platform jobs_update_oh_my_zsh \
       jobs_update_homebrew jobs_update_brew_casks jobs_update_brew_formulae jobs_update_rosetta \
       jobs_update_fvm_flutter jobs_update_android_platforms jobs_update_node_base jobs_update_npm_quicktype jobs_update_npm_opencli \
@@ -649,21 +650,28 @@ drain_pty() {
     TEST_TRANSCRIPT+="$chunk"$'\n'
   done
 }
-# 启动真正有 TTY 的假业务入口，不向业务发送任何确认输入。
+# 启动真正有 TTY 的假业务入口，等待结果或测试所需的输入提示。
 start_pty() {
   TEST_PTY="entry-$TEST_COUNT"
   zpty -b "$TEST_PTY" /bin/zsh "$TEST_ROOT/driver.zsh" "$@" || return 1
   local attempt
   for attempt in {1..500}; do
     drain_pty
-    [[ -f "$ENTRY_TEST_CASE/result" || "$TEST_TRANSCRIPT" == *MOCK_INITIAL_AUTH* ]] && return 0
+    [[ -f "$ENTRY_TEST_CASE/result" || "$TEST_TRANSCRIPT" == *MOCK_INITIAL_AUTH* ||
+       "$TEST_TRANSCRIPT" == *'➤ Dart pub 缓存：'* ]] && return 0
     /bin/sleep 0.02
   done
   return 1
 }
 # 完成一个 PTY 会话并保留全部输出用于配色断言。
 finish_pty() {
-  wait_for_file "$ENTRY_TEST_CASE/result" || return 1
+  local attempt
+  for attempt in {1..500}; do
+    drain_pty
+    [[ -f "$ENTRY_TEST_CASE/result" ]] && break
+    /bin/sleep 0.02
+  done
+  [[ -f "$ENTRY_TEST_CASE/result" ]] || return 1
   drain_pty
   zpty -d "$TEST_PTY" 2>/dev/null || true
   TEST_PTY=''
@@ -841,12 +849,30 @@ test_initial_auth_once() {
   [[ "$(< "$ENTRY_TEST_CASE/sudo-calls")" == $'sudo|-n -v\nsudo|-v\nsudo|-n fixture-command' ]] || return 1
   ! kill -0 "$(< "$ENTRY_TEST_CASE/keepalive")" 2>/dev/null
 }
-# 实际主流程在 TTY 无确认输入时跑完预期假组，失败不重试也不中断后续组。
+# 实际主流程只为可选缓存修复等待输入，失败仍继续执行后续组。
 test_full_default_flow() {
   export ENTRY_TEST_MODE=flow ENTRY_TEST_AUTH=cached
-  local expected_group_count=18
+  local answer_mode="$1" expected_group_count=17
   start_pty || return 1
+  [[ "$TEST_TRANSCRIPT" == *'➤ Dart pub 缓存：'* && ! -f "$ENTRY_TEST_CASE/result" ]] || return 1
+  case "$answer_mode" in
+    enter) zpty -w -n "$TEST_PTY" $'\n' || return 1 ;;
+    text) zpty -w "$TEST_PTY" 'repair' || return 1 ;;
+    whitespace) zpty -w "$TEST_PTY" ' ' || return 1 ;;
+    eof) zpty -w -n "$TEST_PTY" $'\004' || return 1 ;;
+  esac
   finish_pty || return 1
+  if [[ "$answer_mode" == text || "$answer_mode" == whitespace ]]; then
+    expected_group_count=18
+    /usr/bin/awk '
+      $0 == "jobs_update_pub_cache" { repairs++; repair_line = NR }
+      $0 == "jobs_update_fvm_flutter" { update_line = NR }
+      END { exit !(repairs == 1 && repair_line < update_line) }
+    ' "$ENTRY_TEST_CASE/calls" || return 1
+  else
+    ! /usr/bin/grep -Fxq 'jobs_update_pub_cache' "$ENTRY_TEST_CASE/calls" || return 1
+    /usr/bin/grep -Fq '保留 Dart pub 缓存，继续更新。' "$ENTRY_TEST_CASE/log" || return 1
+  fi
   [[ "$(< "$ENTRY_TEST_CASE/result")" == 1 ]] || return 1
   [[ "$(/usr/bin/wc -l < "$ENTRY_TEST_CASE/calls" | /usr/bin/tr -d ' ')" == "$expected_group_count" ]] || return 1
   [[ "$(/usr/bin/head -n 1 "$ENTRY_TEST_CASE/calls")" == jobs_update_clt &&
@@ -856,6 +882,16 @@ test_full_default_flow() {
   ! /usr/bin/grep -Fq 'sudo|-v' "$ENTRY_TEST_CASE/sudo-calls" || return 1
   /usr/bin/grep -Fq '失败 1 项' "$ENTRY_TEST_CASE/log" &&
     /usr/bin/grep -Fq '本轮不等待重试确认' "$ENTRY_TEST_CASE/log"
+}
+# 重定向输入中的字符不参与授权，仍执行后续更新。
+test_unattended_keeps_pub_cache() {
+  export ENTRY_TEST_MODE=flow ENTRY_TEST_AUTH=cached
+  local result=0
+  /bin/zsh "$TEST_ROOT/driver.zsh" <<< 'repair' > "$ENTRY_TEST_CASE/output" 2>&1 || result=$?
+  [[ "$result" == 1 ]] || return 1
+  ! /usr/bin/grep -Fxq 'jobs_update_pub_cache' "$ENTRY_TEST_CASE/calls" || return 1
+  ! /usr/bin/grep -Fq '➤ Dart pub 缓存：' "$ENTRY_TEST_CASE/output" || return 1
+  /usr/bin/grep -Fxq 'jobs_update_fvm_flutter' "$ENTRY_TEST_CASE/calls"
 }
 # 单独向入口 PID 发送 TERM 时立即回收其子进程和本轮 curlrc。
 test_signal_cleanup() {
@@ -914,7 +950,11 @@ run_tests() {
   run_case '缓存授权直接执行且结束停止保活' test_cached_auth_cleanup
   run_case '后台无授权不等待密码并报告未完成' test_background_auth_denied
   run_case '启动时一次授权后无交互执行' test_initial_auth_once
-  run_case '默认TTY跑完预期组数且失败续行不询问重试' test_full_default_flow
+  run_case 'TTY回车复用Pub缓存且失败续行不询问重试' test_full_default_flow enter
+  run_case 'TTY输入字符先修复Pub缓存再更新' test_full_default_flow text
+  run_case 'TTY空格属于非空输入' test_full_default_flow whitespace
+  run_case 'TTY输入结束时复用Pub缓存' test_full_default_flow eof
+  run_case '重定向输入不授权修复Pub缓存且继续更新' test_unattended_keeps_pub_cache
   run_case 'TERM及时回收子进程和临时配置' test_signal_cleanup
   print -r -- "完成：$TEST_COUNT 项，失败 $TEST_FAILED 项。"
   (( TEST_FAILED == 0 ))

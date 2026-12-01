@@ -44,6 +44,8 @@
 
 配置同步还会完整复制[窗口录屏包](../scripts/【MacOS】jrecord.command/README.md)，注册 `jrecord` 函数、`list` 菜单和 `~/.local/bin/jrecord` 转发器。转发器运行时按 `JOBS_MAC_ENV_HOME_OVERRIDE`、`JOBS_MAC_ENV_HOME` 或默认用户环境目录定位包内入口，保留相邻 `Core/` 原生 [**Swift**](https://www.swift.org/) 源码，不将业务入口裸复制到 `bin/`。录屏工具首次使用时才体检、按需修复依赖及编译；环境同步本身不安装录屏依赖、不编译、不申请录屏权限，也不开始录制。
 
+配置同步部署[网页整页截图](../scripts/【MacOS】jshot.command/README.md)的脚本包、`jshot` 函数、PATH 短命令与 `list` 菜单项。实际运行 `jshot` 时才检查或准备截图依赖。
+
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、适用场景 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 - 需要执行“install”所描述的本机开发或维护任务。

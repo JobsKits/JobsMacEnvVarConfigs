@@ -56,6 +56,7 @@
 "/scripts/\343\200\220MacOS\343\200\221jrecord.command/Tests/\343\200\220MacOS\343\200\221\345\200\222\350\256\241\346\227\266\346\265\213\350\257\225.command/Fixtures/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221jrecord.command/Tests/\343\200\220MacOS\343\200\221\345\200\222\350\256\241\346\227\266\346\265\213\350\257\225.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221jrecord.command/Tests/\343\200\220MacOS\343\200\221\347\252\227\345\217\243\345\275\225\345\261\217\346\265\213\350\257\225.command/README.md" filter=jobs-markdown-toc
+"/scripts/\343\200\220MacOS\343\200\221jshot.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221list.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221list.command/Tests/\343\200\220MacOS\343\200\221ListConfirmTests.zsh/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221m5c.command/README.md" filter=jobs-markdown-toc
