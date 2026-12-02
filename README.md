@@ -1299,10 +1299,11 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 > **目的：** 把本仓终端配置、环境声明和短命令部署到当前用户。
 
 * 阅读说明并确认，定位配置源目录，校验 `sync_env.txt` 和 `Sys/.zshrc`。
-* 解析环境声明，检查 Homebrew 和 JDK 17，再准备 `~/.JobsMacEnv` 与 `~/.local/bin`。
+* 解析环境声明，检查 Homebrew，再定向安装或升级 [**fzf**](https://formulae.brew.sh/formula/fzf) 并实际验证筛选。直接回车跳过 Homebrew 全局更新时，fzf 仍会单独维护。
+* 检查可运行的 JDK 17。缺失时可跳过，选择安装后须复检通过。依赖准备完成后再同步 `~/.JobsMacEnv` 与 `~/.local/bin`。
 * 同步环境核心、功能脚本及 zsh 配置，生成环境变量和短命令入口，清理约定的旧运行目录。
 * 按提示决定是否替换用户启动配置，并输出重载方式。
-  * 替换已有 `.zshrc` 前先备份；终端需重新加载配置后使用短命令。
+  * 输入大写 `YES` 先备份再替换，直接回车立即替换，输入其它内容跳过。已有终端可手动重新加载配置。
 
 ### <span id="jobs-toc-heading-38" data-jobs-toc="v2">[【MacOS】install.command](./scripts/【MacOS】install.command/【MacOS】install.command)</span><!-- jobs-toc:heading-end -->
 
@@ -1344,7 +1345,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 > **目的：** 把 JobsMacEnv 短命令集中为可搜索、可执行的功能菜单。
 
 * 阅读自述并确认，定位本仓脚本或用户运行目录。
-* 检查 Homebrew 和 fzf，准备功能菜单。
+* 优先使用能实际筛选的 fzf；缺失或损坏时检查 Homebrew，并按提示决定是否修复菜单依赖。
   * `--plain` / `-p` 直接显示文字清单；依赖不可用或跳过安装时也回退为清单。
 * 在菜单中搜索并选择功能，转交对应脚本、格式转换或函数执行。
 * 功能结束后回车返回菜单；按 Esc 或选择退出结束，并显示日志路径。

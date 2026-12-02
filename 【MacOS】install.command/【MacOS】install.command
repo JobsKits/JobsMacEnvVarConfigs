@@ -1211,10 +1211,12 @@ jobs_brew_save_shellenv() {
 }
 # 激活当前进程并验证 Ruby 命令层；只有新安装才持久化 shellenv。
 jobs_brew_activate() {
-  local brew_env
+  local brew_env prefix
   brew_env="$("$JOBS_HOMEBREW_BIN" shellenv)" || return 1
   eval "$brew_env" || return 1
-  typeset -g JOBS_HOMEBREW_PREFIX="$("$JOBS_HOMEBREW_BIN" --prefix)"
+  prefix="$("$JOBS_HOMEBREW_BIN" --prefix)" || return 1
+  [[ "$prefix" == /* && -d "$prefix" ]] || return 1
+  typeset -g JOBS_HOMEBREW_PREFIX="$prefix"
   export PATH="$JOBS_HOMEBREW_PREFIX/bin:$JOBS_HOMEBREW_PREFIX/sbin:$PATH"
   rehash
   HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" config >/dev/null || { jobs_brew_note "Homebrew 命令层复检失败，停止后续业务。"; return 1; }
@@ -1362,118 +1364,90 @@ copy_file_if_changed() {
 
   write_file_if_changed "$target" "$(cat "$src")"
 }
-# 解析并返回后续流程需要的目标信息。
-get_cpu_arch() {
-  uname -m
-}
-# 解析并返回后续流程需要的目标信息。
-find_brew_bin() {
-  jobs_brew_find
-}
-# 封装 profile_file_for_shell 对应的独立处理逻辑。
-profile_file_for_shell() {
-  local shell_path="${SHELL##*/}"
-
-  case "$shell_path" in
-    zsh)  print -r -- "$HOME/.zprofile" ;;
-    bash) print -r -- "$HOME/.bash_profile" ;;
-    *)    print -r -- "$HOME/.profile" ;;
-  esac
-}
-# 封装 inject_shellenv_block 对应的独立处理逻辑。
-inject_shellenv_block() {
-  local profile_file="$1"
-  local shellenv="$2"
-  local id="homebrew_env"
-  local header="# >>> ${id} 环境变量 >>>"
-  local footer="# <<< ${id} 环境变量 <<<"
-
-  if [[ -z "$profile_file" || -z "$shellenv" ]]; then
-    error_echo "缺少参数：inject_shellenv_block <profile_file> <shellenv>"
-    return 1
-  fi
-
-  ensure_dir "$(dirname "$profile_file")"
-  touch "$profile_file"
-
-  if grep -Fq "$header" "$profile_file"; then
-    info_echo "Homebrew 环境变量块已存在：$profile_file"
-  elif grep -Fq "$shellenv" "$profile_file"; then
-    info_echo "Homebrew shellenv 已存在：$profile_file"
-  else
-    {
-      echo ""
-      echo "$header"
-      echo "$shellenv"
-      echo "$footer"
-    } >> "$profile_file"
-    success_echo "已写入 Homebrew 环境变量：$profile_file"
-  fi
-
-  eval "$shellenv"
-  success_echo "Homebrew shellenv 已在当前终端生效"
-}
-# 执行对应的环境配置或同步处理。
+# 复用共用的安装、激活和 shellenv 持久化流程。
 install_homebrew() {
-  local jobs_existing_brew=""
-  if jobs_existing_brew="$(jobs_brew_find)"; then
-    JOBS_HOMEBREW_BIN="$jobs_existing_brew"
-    jobs_brew_activate || return 1
-  fi
-  local arch="$(get_cpu_arch)"
-  local profile_file="$(profile_file_for_shell)"
-  local brew_bin=""
-  local shellenv_cmd=""
   local confirm=""
 
-  if brew_bin="$(find_brew_bin 2>/dev/null)"; then
-    shellenv_cmd="eval \"\$(${brew_bin} shellenv)\""
-    inject_shellenv_block "$profile_file" "$shellenv_cmd"
-
-    info_echo "Homebrew 已安装：$brew_bin"
-    jobs_prompt_output log "👉 直接按 [Enter]：跳过 Homebrew 更新"
-    jobs_prompt_output log "👉 输入任意字符后回车：执行 brew update && brew upgrade && brew cleanup && brew doctor && brew -v"
-    IFS= read -r confirm
-
-    if [[ -z "$confirm" ]]; then
-      note_echo "已跳过 Homebrew 更新"
-      return 0
-    fi
-
-    info_echo "正在更新 Homebrew..."
-    brew update  || { error_echo "brew update 失败"; return 1; }
-    brew upgrade || { error_echo "brew upgrade 失败"; return 1; }
-    brew cleanup || { error_echo "brew cleanup 失败"; return 1; }
-    brew doctor  || warn_echo "brew doctor 有警告/错误，请按提示处理"
-    brew -v      || warn_echo "打印 brew 版本失败，可忽略"
-    success_echo "Homebrew 更新流程完成"
+  if ! JOBS_HOMEBREW_BIN="$(jobs_brew_find)"; then
+    warn_echo "未检测到可用的 Homebrew，开始准备安装。"
+    jobs_brew_install_or_exit
+    success_echo "Homebrew 安装并通过复检：$JOBS_HOMEBREW_BIN"
     return 0
   fi
 
-  warn_echo "未检测到 Homebrew，开始安装...（架构：$arch）"
-
-  if [[ "$arch" == "arm64" ]]; then
-    jobs_brew_install_or_exit || {
-      error_echo "Homebrew 安装失败（arm64）"
-      exit 1
-    }
-    brew_bin="${JOBS_HOMEBREW_BIN:-$(jobs_brew_find 2>/dev/null || true)}"
-  else
-    jobs_brew_install_or_exit || {
-      error_echo "Homebrew 安装失败（x86_64）"
-      exit 1
-    }
-    brew_bin="${JOBS_HOMEBREW_BIN:-$(jobs_brew_find 2>/dev/null || true)}"
+  jobs_brew_activate || return $?
+  jobs_brew_save_shellenv || return $?
+  success_echo "Homebrew 检查通过：$JOBS_HOMEBREW_BIN"
+  jobs_prompt_output log "👉 直接按 [Enter]：跳过 Homebrew 全局更新"
+  jobs_prompt_output log "👉 输入任意字符后回车：执行 brew update / upgrade / cleanup / doctor"
+  IFS= read -r confirm || return 130
+  if [[ -z "$confirm" ]]; then
+    note_echo "已跳过 Homebrew 全局更新，仍会定向维护 fzf。"
+    return 0
   fi
 
-  [[ -x "$brew_bin" ]] || {
-    error_echo "Homebrew 安装后仍未找到 brew：$brew_bin"
-    exit 1
+  "$JOBS_HOMEBREW_BIN" update || { error_echo "brew update 失败"; return 1; }
+  "$JOBS_HOMEBREW_BIN" upgrade || { error_echo "brew upgrade 失败"; return 1; }
+  "$JOBS_HOMEBREW_BIN" cleanup || { error_echo "brew cleanup 失败"; return 1; }
+  "$JOBS_HOMEBREW_BIN" doctor || warn_echo "brew doctor 有诊断，请查看输出。"
+  jobs_brew_activate || return $?
+  success_echo "Homebrew 更新并通过复检。"
+}
+# 通过菜单所需的基本筛选能力核验可执行文件。
+fzf_bin_healthy() {
+  local fzf_bin="$1" selection
+  [[ -x "$fzf_bin" ]] && "$fzf_bin" --version >/dev/null 2>&1 || return 1
+  selection="$(print -r -- 'jobs-menu-check' | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= "$fzf_bin" --filter='jobs-menu-check' 2>/dev/null)" || return 1
+  [[ "$selection" == jobs-menu-check ]]
+}
+# 单独维护 fzf。允许刷新官方公式 API，跳过 Homebrew 全局更新和其它已装公式的升级。
+run_fzf_brew() {
+  HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_FORCE_API_AUTO_UPDATE=1 HOMEBREW_API_AUTO_UPDATE_SECS=0 \
+    HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 "$JOBS_HOMEBREW_BIN" "$@" 2>&1 |
+    jobs_prompt_tee "$LOG_FILE"
+}
+prepare_fzf() {
+  local installed_formulae fzf_prefix formula_bin installed_line result action=install
+  local fzf_bin="$JOBS_HOMEBREW_PREFIX/bin/fzf"
+
+  installed_formulae="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" list --formula --versions)" || {
+    error_echo "读取 Homebrew 公式安装记录失败，无法判断 fzf 状态。"
+    return 1
+  }
+  for installed_line in "${(@f)installed_formulae}"; do
+    if [[ "$installed_line" == 'fzf '* ]]; then
+      action=upgrade
+      break
+    fi
+  done
+  info_echo "维护 fzf：brew $action --formula fzf"
+  run_fzf_brew "$action" --formula fzf || {
+    result=$?
+    error_echo "fzf $action 失败（退出码 $result），环境同步已停止。"
+    return "$result"
   }
 
-  shellenv_cmd="eval \"\$(${brew_bin} shellenv)\""
-  inject_shellenv_block "$profile_file" "$shellenv_cmd"
-  success_echo "Homebrew 安装完成"
+  fzf_prefix="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" --prefix fzf)" || return $?
+  [[ "$fzf_prefix" == /* ]] || {
+    error_echo "无法解析 Homebrew 的 fzf 安装路径：$fzf_prefix"
+    return 1
+  }
+  formula_bin="$fzf_prefix/bin/fzf"
+  if [[ "$action" == upgrade ]] && ! fzf_bin_healthy "$formula_bin"; then
+    warn_echo "fzf 已登记但公式内的程序无法运行，尝试定向重装。"
+    run_fzf_brew reinstall --formula fzf || return $?
+  fi
+  if fzf_bin_healthy "$formula_bin" && [[ "${fzf_bin:A}" != "${formula_bin:A}" ]]; then
+    warn_echo "fzf 已可运行，修复 Homebrew 的命令链接。"
+    run_fzf_brew link fzf || return $?
+  fi
+
+  rehash
+  if [[ "${fzf_bin:A}" != "${formula_bin:A}" ]] || ! fzf_bin_healthy "$fzf_bin"; then
+    error_echo "fzf 复检失败：$fzf_bin，环境同步已停止。"
+    return 1
+  fi
+  success_echo "fzf 检查通过：$("$fzf_bin" --version)（$fzf_bin）"
 }
 # ---------- 配置解析 ----------
 parse_sync_file() {
@@ -1596,17 +1570,19 @@ EOFZSHRC
 # ---------- Java ----------
 has_java_version() {
   local version="$1"
-  [[ -x /usr/libexec/java_home ]] || return 1
-  /usr/libexec/java_home -v "$version" >/dev/null 2>&1
+  (
+    source "$source_dir/zsh/【MacOS】env_methods.zsh/【MacOS】env_methods.zsh" || return $?
+    jobs_resolve_java_home "$version" >/dev/null
+  )
 }
 # 执行对应的环境配置或同步处理。
 install_jdk_formula_or_cask() {
   local candidate="$1"
 
   if [[ "$candidate" == openjdk@* ]]; then
-    brew install "$candidate"
+    HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" install "$candidate"
   else
-    brew install --cask "$candidate"
+    HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" install --cask "$candidate"
   fi
 }
 # 执行对应的环境配置或同步处理。
@@ -1623,19 +1599,14 @@ install_jdk17_if_needed() {
   warn_echo "系统未检测到 JDK ${version}"
   jobs_prompt_output log "👉 直接按 [Enter]：跳过 JDK ${version} 安装"
   jobs_prompt_output log "👉 输入任意字符后回车：自动安装 JDK ${version}"
-  IFS= read -r answer
+  IFS= read -r answer || return 130
 
   if [[ -z "$answer" ]]; then
     note_echo "已跳过 JDK ${version} 自动安装"
     return 0
   fi
 
-  if ! command -v brew >/dev/null 2>&1; then
-    error_echo "未检测到 Homebrew，无法自动安装 JDK ${version}"
-    return 1
-  fi
-
-  local candidate=""
+  local candidate="" install_result
   for candidate in ${(s:,:)candidates_csv}; do
     candidate="$(trim "$candidate")"
     [[ -n "$candidate" ]] || continue
@@ -1644,17 +1615,18 @@ install_jdk17_if_needed() {
     if install_jdk_formula_or_cask "$candidate"; then
       if has_java_version "$version"; then
         success_echo "JDK ${version} 安装完成"
-      else
-        warn_echo "$candidate 安装完成，但系统暂未识别到 JDK ${version}，继续后续流程"
+        return 0
       fi
-      return 0
+      warn_echo "$candidate 安装命令已结束，但未发现可运行的 JDK ${version}，继续尝试下一个。"
+    else
+      install_result=$?
+      case "$install_result" in 129|130|131|137|143) return "$install_result" ;; esac
+      warn_echo "$candidate 安装失败，继续尝试下一个。"
     fi
-
-    warn_echo "$candidate 安装失败，继续尝试下一个"
   done
 
-  error_echo "JDK ${version} 自动安装失败，请手动安装后再执行 source ~/.zshrc"
-  return 0
+  error_echo "JDK ${version} 安装后仍不可用，环境同步已停止。"
+  return 1
 }
 # ---------- Scripts ----------
 resolve_script_file() {
@@ -2022,7 +1994,7 @@ show_intro_and_wait() {
   print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
   print -r -- '脚本名称：【MacOS】install.command' | jobs_intro_style title
   print -r -- '核心用途：同步终端环境声明、脚本命令和 Shell 配置；与开发依赖安装菜单分开。' | jobs_intro_style body
-  print -r -- '影响范围：当前用户的 .JobsMacEnv、.local/bin 与声明的配置；系统 .zshrc 替换仍单独选择。' | jobs_intro_style body
+  print -r -- '影响范围：维护 Homebrew 和菜单依赖 fzf，同步当前用户配置及命令；JDK 安装和 .zshrc 替换仍单独选择。' | jobs_intro_style body
   print -r -- "日志位置：$LOG_FILE（确认后才创建）。" | jobs_intro_style body
   print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
   print -r -- '============================================================================' | jobs_intro_style title
@@ -2090,7 +2062,7 @@ show_intro_and_wait() {
 三、交互规则
 ------------------------------------------------------------
 
-普通安装 / 更新 / 升级步骤：
+可选安装 / 更新步骤：
 
   直接按 Enter              跳过
   输入任意字符后回车        执行
@@ -2113,7 +2085,7 @@ show_intro_and_wait() {
   当前终端立即生效
 
 已安装：
-  直接按 Enter              跳过 Homebrew 更新
+  直接按 Enter              跳过 Homebrew 全局更新
   输入任意字符后回车        执行 brew update / upgrade / cleanup / doctor
 
 ------------------------------------------------------------
@@ -2151,13 +2123,9 @@ Scripts 目录采用脚本独立文件夹结构：
 
 即可打开功能菜单。
 
-list 会检查：
-
-  brew 是否可用
-  fzf 是否可用
-  fzf 是否需要安装
-
-fzf 来源 Homebrew。
+同步时会定向维护 Homebrew 的 fzf：缺失时安装，已有时升级。
+跳过 Homebrew 全局更新，仍会执行此项，并允许刷新公式元数据。
+实际运行筛选复检，未通过时停止同步并显示原因。
 
 ------------------------------------------------------------
 八、zshrc
@@ -2188,6 +2156,8 @@ fzf 来源 Homebrew。
   解析 sync_env.txt
         ↓
   检查 Homebrew
+        ↓
+  安装或升级 fzf 并验证实际筛选
         ↓
   检查 JDK 17
         ↓
@@ -2266,7 +2236,7 @@ prepare_install_paths() {
   target_env="$target_zsh_dir/env.zsh"
   target_aliases="$target_zsh_dir/aliases.zsh"
   source_zshrc="$source_dir/Sys/.zshrc"
-  source_scripts_dir="$source_dir/Scripts"
+  source_scripts_dir="$source_dir/scripts"
 }
 # 兼容旧仓库布局，在 Sys 目录缺少模板时回退读取根目录 .zshrc。
 resolve_source_zshrc() {
@@ -2278,11 +2248,17 @@ resolve_source_zshrc() {
 validate_install_sources() {
   [[ -f "$sync_file" ]] || { error_echo "缺少 sync_env.txt"; exit 1; }
   [[ -f "$source_zshrc" ]] || { error_echo "缺少文件：$source_zshrc"; exit 1; }
+  [[ -d "$source_scripts_dir" ]] || { error_echo "缺少目录：$source_scripts_dir"; exit 1; }
+  [[ -r "$source_dir/zsh/【MacOS】env_methods.zsh/【MacOS】env_methods.zsh" ]] || {
+    error_echo "缺少环境函数库，无法检查 JDK。"
+    exit 1
+  }
 }
-# 解析配置并准备 Homebrew 与 JDK 基础环境。
+# 菜单依赖必须先就绪；JDK 继续由用户决定是否安装。
 prepare_install_dependencies() {
   parse_sync_file "$sync_file"
   install_homebrew
+  prepare_fzf
   install_jdk17_if_needed "$JAVA_VERSION" "$JAVA_CANDIDATES"
 }
 # 创建目标目录并清理已经废弃的小写 scripts 目录。

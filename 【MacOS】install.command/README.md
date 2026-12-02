@@ -65,7 +65,7 @@
 - 确认当前系统为 MacOS，并已安装脚本实际调用的工具。
 - 确认脚本路径、工程目录、输入文件和当前 Git 工作区正确。
 - 打开主脚本检查其中的业务命令，不理解的操作不要直接执行。
-- 涉及安装、更新或升级时，以脚本终端提示为准；直接回车应表示跳过。
+- 按提示决定是否全局更新 Homebrew、是否安装缺失的 JDK。fzf 随首屏确认定向维护。
 
 ## <span id="jobs-toc-heading-5" data-jobs-toc="v2">四、运行方式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -82,10 +82,10 @@ cd "脚本所在目录/【MacOS】install.command"
 
 ## <span id="jobs-toc-heading-8" data-jobs-toc="v2">五、操作流程 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-1. 展示脚本自述或同目录 `README.md`。
-2. 检查运行环境、输入参数和目标路径。
-3. 按脚本提示确认需要执行的业务步骤。
-4. 输出执行结果、失败原因和日志位置。
+- 阅读内置自述，按回车继续，检查源文件和 Homebrew。
+- 缺少 [**fzf**](https://formulae.brew.sh/formula/fzf) 时通过 Homebrew 安装，已有公式时定向升级。跳过 Homebrew 全局更新仍会维护 fzf，也允许刷新官方公式元数据。实际筛选复检失败时停止。
+- 检查所配置的 JDK 主版本。缺少时可按回车跳过，选择安装后须确认对应版本的 Java 可运行。
+- 同步配置及短命令，按提示选择是否替换 `~/.zshrc`，最后输出同步结果与日志位置。
 
 ## <span id="jobs-toc-heading-9" data-jobs-toc="v2">六、风险说明 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 

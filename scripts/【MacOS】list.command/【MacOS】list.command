@@ -1251,10 +1251,12 @@ jobs_brew_save_shellenv() {
 }
 # 激活当前进程并验证 Ruby 命令层；只有新安装才持久化 shellenv。
 jobs_brew_activate() {
-  local brew_env
+  local brew_env prefix
   brew_env="$("$JOBS_HOMEBREW_BIN" shellenv)" || return 1
   eval "$brew_env" || return 1
-  typeset -g JOBS_HOMEBREW_PREFIX="$("$JOBS_HOMEBREW_BIN" --prefix)"
+  prefix="$("$JOBS_HOMEBREW_BIN" --prefix)" || return 1
+  [[ "$prefix" == /* && -d "$prefix" ]] || return 1
+  typeset -g JOBS_HOMEBREW_PREFIX="$prefix"
   export PATH="$JOBS_HOMEBREW_PREFIX/bin:$JOBS_HOMEBREW_PREFIX/sbin:$PATH"
   rehash
   HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" config >/dev/null || { jobs_brew_note "Homebrew 命令层复检失败，停止后续业务。"; return 1; }
@@ -1309,7 +1311,7 @@ jobs_intro_style() {
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-${(%):-%x}}")" && pwd)"
 SCRIPT_PATH="${SCRIPT_DIR}/$(basename -- "$0")"
 SCRIPT_BASENAME=$(basename "$0" | sed 's/\.[^.]*$//')
-LOG_FILE="/tmp/${SCRIPT_BASENAME}.log"
+LOG_FILE="${TMPDIR:-/tmp}/${SCRIPT_BASENAME}.log"
 ENV_HOME="${JOBS_MAC_ENV_HOME:-$HOME/.JobsMacEnv}"
 
 
@@ -1335,44 +1337,6 @@ error_echo()     { log "\033[1;31m✖ $1\033[0m"; }
 gray_echo()      { log "\033[0;90m$1\033[0m"; }
 # 按当前输出级别记录终端信息，并同步写入脚本日志。
 bold_echo()      { log "\033[1m$1\033[0m"; }
-# 检查当前运行条件是否满足后续流程要求。
-ensure_dir() { [[ -d "$1" ]] || mkdir -p "$1"; }
-# 解析并返回后续流程需要的目标信息。
-get_cpu_arch() { uname -m; }
-# 解析并返回后续流程需要的目标信息。
-find_brew_bin() {
-  jobs_brew_find
-}
-# 封装 profile_file_for_shell 对应的独立处理逻辑。
-profile_file_for_shell() {
-  case "${SHELL##*/}" in
-    zsh)  print -r -- "$HOME/.zprofile" ;;
-    bash) print -r -- "$HOME/.bash_profile" ;;
-    *)    print -r -- "$HOME/.profile" ;;
-  esac
-}
-# 封装 inject_shellenv_block 对应的独立处理逻辑。
-inject_shellenv_block() {
-  local profile_file="$1"
-  local shellenv="$2"
-  local id="homebrew_env"
-  local header="# >>> ${id} 环境变量 >>>"
-  local footer="# <<< ${id} 环境变量 <<<"
-
-  ensure_dir "$(dirname "$profile_file")"
-  touch "$profile_file"
-
-  if ! grep -Fq "$header" "$profile_file" && ! grep -Fq "$shellenv" "$profile_file"; then
-    {
-      echo ""
-      echo "$header"
-      echo "$shellenv"
-      echo "$footer"
-    } >> "$profile_file"
-  fi
-
-  eval "$shellenv"
-}
 # 收集并校验用户输入，决定后续执行路径。
 prompt_enter_skip_any_run() {
   local title="$1"
@@ -1423,82 +1387,54 @@ resolve_module_file() {
 
   return 1
 }
-# 检查当前运行条件是否满足后续流程要求。
+# 仅当菜单没有可用 fzf 时才准备 Homebrew。
 ensure_homebrew() {
-  local jobs_existing_brew=""
-  if jobs_existing_brew="$(jobs_brew_find)"; then
-    JOBS_HOMEBREW_BIN="$jobs_existing_brew"
-    jobs_brew_activate || return 1
+  if ! JOBS_HOMEBREW_BIN="$(jobs_brew_find)"; then
+    warn_echo "未检测到 Homebrew，缺失的 fzf 可通过 Homebrew 安装。"
+    prompt_enter_skip_any_run "是否安装 Homebrew？" "安装 Homebrew 并注入 shellenv" || return 1
+    ( jobs_brew_install_or_exit ) || return $?
+    JOBS_HOMEBREW_BIN="$(jobs_brew_find)" || return $?
   fi
-  local arch="$(get_cpu_arch)"
-  local profile_file="$(profile_file_for_shell)"
-  local brew_bin=""
-  local shellenv_cmd=""
-
-  if brew_bin="$(find_brew_bin 2>/dev/null)"; then
-    shellenv_cmd="eval \"\$(${brew_bin} shellenv)\""
-    inject_shellenv_block "$profile_file" "$shellenv_cmd"
-    return 0
-  fi
-
-  warn_echo "未检测到 Homebrew，fzf 需要通过 Homebrew 安装。"
-  if ! prompt_enter_skip_any_run "是否安装 Homebrew？" "安装 Homebrew 并注入 shellenv"; then
-    error_echo "已跳过 Homebrew 安装，无法继续启动 fzf 菜单。"
-    return 1
-  fi
-
-  if [[ "$arch" == "arm64" ]]; then
-    jobs_brew_install_or_exit || return 1
-    brew_bin="${JOBS_HOMEBREW_BIN:-$(jobs_brew_find 2>/dev/null || true)}"
-  else
-    jobs_brew_install_or_exit || return 1
-    brew_bin="${JOBS_HOMEBREW_BIN:-$(jobs_brew_find 2>/dev/null || true)}"
-  fi
-
-  shellenv_cmd="eval \"\$(${brew_bin} shellenv)\""
-  inject_shellenv_block "$profile_file" "$shellenv_cmd"
+  jobs_brew_activate
 }
-# 解析并返回后续流程需要的目标信息。
+# 跳过损坏的 PATH 候选，继续体检 Homebrew 的链接和稳定公式路径。
 find_fzf_bin() {
-  if command -v fzf >/dev/null 2>&1; then
-    command -v fzf
-    return 0
+  local candidate selection path_candidates
+  local -a candidates
+  path_candidates="$(whence -pa fzf 2>/dev/null)" || path_candidates=''
+  candidates=("${(@f)path_candidates}")
+  if [[ -n "${JOBS_HOMEBREW_PREFIX:-}" ]]; then
+    candidates+=("$JOBS_HOMEBREW_PREFIX/bin/fzf" "$JOBS_HOMEBREW_PREFIX/opt/fzf/bin/fzf")
   fi
-
-  local brew_prefix=""
-  brew_prefix="$(brew --prefix 2>/dev/null)" || return 1
-
-  if [[ -x "$brew_prefix/bin/fzf" ]]; then
-    print -r -- "$brew_prefix/bin/fzf"
+  for candidate in "${candidates[@]}"; do
+    [[ "$candidate" == /* && -x "$candidate" ]] || continue
+    "$candidate" --version >/dev/null 2>&1 || continue
+    selection="$(print -r -- 'jobs-menu-check' | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= "$candidate" --filter='jobs-menu-check' 2>/dev/null)" || continue
+    [[ "$selection" == jobs-menu-check ]] || continue
+    print -r -- "$candidate"
     return 0
-  fi
-
+  done
   return 1
 }
-# 检查当前运行条件是否满足后续流程要求。
-is_fzf_installed_by_brew() {
-  brew list --formula fzf >/dev/null 2>&1
-}
-# 检查当前运行条件是否满足后续流程要求。
 ensure_fzf() {
-  local fzf_bin=""
-
-  if ! is_fzf_installed_by_brew; then
-    warn_echo "未检测到 Homebrew 安装的 fzf。"
-    if ! prompt_enter_skip_any_run "是否安装 fzf？" "执行 brew install fzf"; then
-      error_echo "已跳过 fzf 安装，改用文本清单。"
-      return 1
-    fi
-
-    brew install fzf || return 1
+  local action=install
+  if FZF_BIN="$(find_fzf_bin)"; then
+    return 0
   fi
-
-  if ! fzf_bin="$(find_fzf_bin)"; then
-    warn_echo "已检测到 brew formula fzf，但当前 PATH 找不到 fzf，改用文本清单。"
+  ensure_homebrew || return $?
+  if FZF_BIN="$(find_fzf_bin)"; then
+    return 0
+  fi
+  if HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" list --formula fzf >/dev/null 2>&1; then
+    action=reinstall
+  fi
+  prompt_enter_skip_any_run "fzf 缺失或无法运行，是否准备 fzf？" "执行 brew $action --formula fzf" || return 1
+  HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" "$action" --formula fzf || return $?
+  rehash
+  if ! FZF_BIN="$(find_fzf_bin)"; then
+    warn_echo "fzf 安装后复检失败，改用文本清单。"
     return 1
   fi
-
-  FZF_BIN="$fzf_bin"
 }
 # ---------- JobsMacEnv 函数模块加载 ----------
 load_function_modules() {
@@ -1865,8 +1801,8 @@ show_menu() {
 show_script_intro_and_wait() {
   print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
   print -r -- '脚本名称：【MacOS】list.command' | jobs_intro_style title
-  print -r -- '核心用途：执行“list”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
+  print -r -- '核心用途：搜索并打开 JobsMacEnv 功能菜单。--plain 直接列出文字清单。' | jobs_intro_style body
+  print -r -- '影响范围：优先复用可运行的 fzf；需要安装或修复时单独确认，跳过后显示文字清单。' | jobs_intro_style body
   print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
   print -r -- '============================================================================' | jobs_intro_style title
   if [[ ! -t 0 ]]; then
@@ -1887,14 +1823,6 @@ run_main_business_flow() {
     # 执行当前流程中的独立业务步骤：return。
     return 0
   fi
-
-  # 检查当前步骤所需的环境、路径或输入条件。
-  ensure_homebrew || {
-    # 执行当前流程中的独立业务步骤：show_text_menu。
-    show_text_menu
-    # 执行当前流程中的独立业务步骤：return。
-    return 0
-  }
 
   # 检查当前步骤所需的环境、路径或输入条件。
   ensure_fzf || {

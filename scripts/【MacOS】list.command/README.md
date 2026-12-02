@@ -117,7 +117,7 @@ Flutter Doctor：check
 
 ## <span id="jobs-toc-heading-5" data-jobs-toc="v2">四、交互规则 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-菜单优先使用 Homebrew 安装的 fzf。缺少 Homebrew 或 fzf 时，会按普通工具流程询问是否安装；无法进入 fzf 时退回文本清单。`list` 这个入口名称很通用，存在与系统或第三方命令冲突的风险。
+菜单优先复用 PATH 中能实际筛选的 fzf，也会检查 Homebrew 的命令链接及稳定公式路径。需要安装或修复时按终端提示确认。跳过或复检失败时显示文本清单。`list` 这个入口名称很通用，存在与系统或第三方命令冲突的风险。
 
 选择[窗口录屏](../【MacOS】jrecord.command/README.md)后，执行相邻的完整录屏包。真实入口先展示用途并体检所需依赖，再打开 fzf，从全部应用（含浏览器）中搜索并选择一个窗口。选窗层按 `←` 返回功能菜单。取消不开始录制，默认无声音，输出为不覆盖的独立 MP4。录制前再次验证窗口身份。系统录屏权限仍须由本人在系统设置中授予。
 
@@ -142,12 +142,14 @@ Flutter Doctor：check
 ```mermaid
 flowchart TD
     A([启动 【MacOS】list.command])
-    B[检测 Homebrew]
+    B[体检现有 fzf]
     A --> B
-    C[检测 fzf]
-    B --> C
+    C[按需确认由 Homebrew 安装或修复]
+    B -->|缺失或损坏| C
     D[构建 JobsMacEnv 功能菜单]
-    C --> D
+    B -->|可用| D
+    C -->|复检通过| D
+    C -->|跳过或失败| I[显示文本清单]
     E[使用 fzf 选择功能]
     D --> E
     F[执行选中的脚本或函数]
@@ -164,8 +166,9 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[Homebrew] --> B[fzf]
-    B --> C[JobsMacEnv 功能菜单]
+    A[现有 fzf] -->|可用| C[JobsMacEnv 功能菜单]
+    A -->|缺失或损坏| B[按需准备 Homebrew 和 fzf]
+    B -->|复检通过| C
     C --> D[执行选中功能]
 ```
 

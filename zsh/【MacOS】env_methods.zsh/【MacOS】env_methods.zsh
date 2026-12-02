@@ -76,30 +76,41 @@ jobs_command_exists() {
   command -v "$1" >/dev/null 2>&1
 }
 
+jobs_java_home_healthy() {
+  local java_home="$1" version="$2" version_output
+  local MATCH MBEGIN MEND
+  local -a match mbegin mend
+  local version_pattern='(^|[[:space:]])version[[:space:]]+"([0-9]+)([.+-][^"]*)?"'
+  [[ -n "$java_home" && -x "$java_home/bin/java" && -x "$java_home/bin/javac" ]] || return 1
+  version_output="$("$java_home/bin/java" -version 2>&1)" || return 1
+  [[ "$version_output" =~ $version_pattern && "${match[2]}" == "$version" ]]
+}
+
 jobs_resolve_java_home() {
   local version="$1"
   local java_home=""
 
   if [[ -x /usr/libexec/java_home ]]; then
-    java_home=$(/usr/libexec/java_home -v "$version" 2>/dev/null || true)
-  fi
-
-  if [[ -n "$java_home" && -d "$java_home" ]]; then
-    printf "%s" "$java_home"
-    return 0
+    java_home=$(/usr/libexec/java_home -F -v "$version" 2>/dev/null || true)
   fi
 
   local candidates=(
+    "$java_home"
+    "${JAVA_HOME:-}"
     "/Library/Java/JavaVirtualMachines/temurin-${version}.jdk/Contents/Home"
     "/Library/Java/JavaVirtualMachines/zulu-${version}.jdk/Contents/Home"
     "/Library/Java/JavaVirtualMachines/openjdk-${version}.jdk/Contents/Home"
     "/opt/homebrew/opt/openjdk@${version}/libexec/openjdk.jdk/Contents/Home"
     "/usr/local/opt/openjdk@${version}/libexec/openjdk.jdk/Contents/Home"
   )
+  local brew_prefix="${JOBS_HOMEBREW_PREFIX:-${HOMEBREW_PREFIX:-}}"
+  if [[ "$brew_prefix" == /* ]]; then
+    candidates+=("$brew_prefix/opt/openjdk@${version}/libexec/openjdk.jdk/Contents/Home")
+  fi
 
   local item
   for item in "${candidates[@]}"; do
-    if [[ -d "$item" ]]; then
+    if jobs_java_home_healthy "$item" "$version"; then
       printf "%s" "$item"
       return 0
     fi
