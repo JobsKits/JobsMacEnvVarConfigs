@@ -6,7 +6,7 @@
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 # JobsMacEnv executable command wrappers.
 # 这里只注册终端短命令；真实实现统一放在 Scripts/<命令>.command/<命令>.command。
-# 在 source 时固定模块所在目录，之后切换工作目录仍能定位相邻录屏包。
+# 在 source 时固定模块所在目录，之后切换工作目录仍能定位相邻功能包。
 _jobs_initialize_entrypoints_location() {
   emulate -L zsh
   local module_file="${(%):-%x}"
@@ -30,7 +30,7 @@ _jobs_resolve_scripts_command() {
     "$scripts_dir/$script_file"
   )
 
-  if [[ "$command_name" == jrecord && -n "${JOBS_MAC_ENV_ENTRYPOINTS_SCRIPTS_DIR:-}" ]]; then
+  if [[ ( "$command_name" == jrecord || "$command_name" == jshot ) && -n "${JOBS_MAC_ENV_ENTRYPOINTS_SCRIPTS_DIR:-}" ]]; then
     local module_scripts_dir="$JOBS_MAC_ENV_ENTRYPOINTS_SCRIPTS_DIR"
     candidates=("$module_scripts_dir/$script_file/$script_file" "${candidates[@]}")
   fi
@@ -124,6 +124,8 @@ jsplit() { _jobs_run_scripts_command jsplit "$@"; }
 jmerge() { _jobs_run_scripts_command jmerge "$@"; }
 # jrecord：检查录屏依赖并精确录制所选浏览器或应用窗口。
 jrecord() { _jobs_run_scripts_command jrecord "$@"; }
+# jshot：输入网址，将网页保存为整页 PNG。
+jshot() { _jobs_run_scripts_command jshot "$@"; }
 # flat：flat
 flat() { _jobs_run_scripts_command flat "$@"; }
 # trs：trs
@@ -158,8 +160,10 @@ clean() { _jobs_run_scripts_command clean "$@"; }
 clr() { _jobs_run_scripts_command clr "$@"; }
 # dq：解决新装 App 无法打开、被系统建议移到废纸篓的问题（清理 macOS quarantine 隔离标记）。
 dq() { _jobs_run_scripts_command dq "$@"; }
-# df：dufs + Caddy 临时开放本地目录给局域网浏览器访问。注意：系统磁盘 df 请用 /bin/df。
-df() { _jobs_run_scripts_command df "$@"; }
+# jdf：dufs + Caddy 临时开放本地目录给局域网浏览器访问。
+jdf() { _jobs_run_scripts_command jdf "$@"; }
+# tunnel：临时把本地目录或 HTTP 服务映射到公网。
+tunnel() { _jobs_run_scripts_command tunnel "$@"; }
 # cor：转换 HEX / RGB / RGBA / 0xAARRGGBB，并输出终端色块预览。
 cor() { _jobs_run_scripts_command cor "$@"; }
 # decode：交互式 URL Decode，并自动复制结果到剪贴板。
@@ -170,8 +174,8 @@ ts() { _jobs_run_scripts_command ts "$@"; }
 download() { _jobs_run_scripts_command download "$@"; }
 # to：FFmpeg 通用媒体格式转换入口。
 to() { _jobs_run_scripts_command to "$@"; }
-# code：打开 VS Code；用于补齐未注册 code 命令时的终端入口。
-code() { _jobs_run_scripts_command code "$@"; }
+# jcode：用 Jobs 的编辑器入口打开 VS Code。
+jcode() { _jobs_run_scripts_command jcode "$@"; }
 # codemap：构建当前目录或传入多个目录的 CodeGraph 代码地图。
 codemap() { _jobs_run_scripts_command codemap "$@"; }
 # mp4 / mov / webm 等：统一复用 【MacOS】to.command，不复制真实业务脚本。

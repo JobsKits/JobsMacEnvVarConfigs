@@ -6,7 +6,7 @@
 	<dict>
 		<key>Resources/BuildReceipt.plist</key>
 		<data>
-		gNpOZtFInQ9wrcmqpYjuzVidYQ8=
+		cyb3anBSSVds46ufzAEF2ypo8DM=
 		</data>
 		<key>Resources/JobsEnvironmentManager.icns</key>
 		<data>
@@ -22,7 +22,7 @@
 		</data>
 		<key>Resources/Payload.sha256</key>
 		<data>
-		O3ivW6Ge7x+ZuEhSpyhKCGmpMz4=
+		Mk/8agub8E9R/1uIyuP8qYUJGGc=
 		</data>
 		<key>Resources/package/Sys/.bash_profile</key>
 		<data>
@@ -58,7 +58,7 @@
 		</data>
 		<key>Resources/package/scripts/README.md</key>
 		<data>
-		oqH6rbsg/SW3Rh0pn+hxfjnnY1I=
+		72dATQ85P+qG8m3cW5/jej4+OXs=
 		</data>
 		<key>Resources/package/scripts/_lib/README.md</key>
 		<data>
@@ -66,7 +66,7 @@
 		</data>
 		<key>Resources/package/scripts/_lib/jobs_git_network_strategy/README.md</key>
 		<data>
-		3DrVBGt6vo4kWnbo1c5Djsv5h3o=
+		OHhPms+C84PmemhjcXr5RJqb2C4=
 		</data>
 		<key>Resources/package/scripts/_lib/jobs_git_network_strategy/bin/git</key>
 		<data>
@@ -94,7 +94,7 @@
 		</data>
 		<key>Resources/package/scripts/_lib/【MacOS】FlutterSDK命令适配.sh/【MacOS】FlutterSDK命令适配.sh</key>
 		<data>
-		V8Hm2wrlu9EjYjZoKHKjLOPjOvA=
+		Aw7zqrgaAcvp/I5CKzCAxuuSLOU=
 		</data>
 		<key>Resources/package/scripts/_lib/【MacOS】FlutterSDK网络入口.zsh/README.md</key>
 		<data>
@@ -126,7 +126,7 @@
 		</data>
 		<key>Resources/package/scripts/_lib/【MacOS】jobs_flutter_lib.zsh/【MacOS】jobs_flutter_lib.zsh</key>
 		<data>
-		9Bz5kACqfgz96egdcwX79cNnWLs=
+		oNjqv41zH58jtkd3FCgf4RP+QDc=
 		</data>
 		<key>Resources/package/scripts/_lib/【MacOS】jobs_path_lib.zsh/README.md</key>
 		<data>
@@ -142,7 +142,7 @@
 		</data>
 		<key>Resources/package/scripts/_lib/【MacOS】jobs_session_lib.zsh/【MacOS】jobs_session_lib.zsh</key>
 		<data>
-		zi2Fv2wHCD0u/Xnkbe6Yado1N3k=
+		8XNPaa6anH/kMGxc8vbPwujv5fI=
 		</data>
 		<key>Resources/package/scripts/【MacOS】a.command/README.md</key>
 		<data>
@@ -150,15 +150,15 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】a.command/【MacOS】a.command</key>
 		<data>
-		5oVgEZ3abPzfeDQ3tPzs5vq4TmI=
+		3Na9EyHsb61Qa9tfqL7S+h1e9V8=
 		</data>
 		<key>Resources/package/scripts/【MacOS】apk.command/README.md</key>
 		<data>
-		wzojk9xgMlUDds7YiyczesJd9+I=
+		DV1CvQvHARdjnLpTPXhcWKzj6G8=
 		</data>
 		<key>Resources/package/scripts/【MacOS】apk.command/【MacOS】apk.command</key>
 		<data>
-		SULkvVau6nEk4HWpQIqyACrcwaQ=
+		aecO4qSg/SyBMqTVb4k/yIFG6mU=
 		</data>
 		<key>Resources/package/scripts/【MacOS】b.command/README.md</key>
 		<data>
@@ -166,7 +166,7 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】b.command/【MacOS】b.command</key>
 		<data>
-		sU2H4W+0av8Qd40WB3IGlz3Ux5I=
+		X0bnOPlr2OFiUnRJuincpKY8VSY=
 		</data>
 		<key>Resources/package/scripts/【MacOS】buildCheck.command/README.md</key>
 		<data>
@@ -174,23 +174,23 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】buildCheck.command/【MacOS】buildCheck.command</key>
 		<data>
-		5Hu1IvqAsgcz9I32xJtAY/HLTCM=
+		E/f7jF5KMILN+fyqSHaKCflz4AI=
 		</data>
 		<key>Resources/package/scripts/【MacOS】c.command/README.md</key>
 		<data>
-		JNoeL+nHR/eob1MktAnRZuWSqJw=
+		bRpB/hjoTTOiptCc7jgWwUW0Yyc=
 		</data>
 		<key>Resources/package/scripts/【MacOS】c.command/【MacOS】c.command</key>
 		<data>
-		gEDj4/jLVQHVkXlPhF+tALNNzB4=
+		SqPYJH8o794iXb9qxdq0JIJ7Ou4=
 		</data>
 		<key>Resources/package/scripts/【MacOS】check.command/README.md</key>
 		<data>
-		snRP7yb0rYh/7eMp88AVfv6OYHA=
+		Hwr45PPL/NQPYyJVF1FwuBKUW8k=
 		</data>
 		<key>Resources/package/scripts/【MacOS】check.command/【MacOS】check.command</key>
 		<data>
-		AYvvWFhZcerVmGLNBuEpr087lJA=
+		/KXv/nr81I9TT2RPqyDW5tJGFbU=
 		</data>
 		<key>Resources/package/scripts/【MacOS】check1.command/README.md</key>
 		<data>
@@ -198,19 +198,19 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】check1.command/【MacOS】check1.command</key>
 		<data>
-		H8hqAps+N2/FFP55b6ijBAti5Pk=
+		VXtbe9C/EVi95iJt0PNrM2yUbkw=
 		</data>
 		<key>Resources/package/scripts/【MacOS】clean.command/README.md</key>
 		<data>
-		B7CzJmvtLXIrdztqLEztx3EEGFc=
+		QqjhHE7zc2ixmHjwZtJHSHtrl6c=
 		</data>
 		<key>Resources/package/scripts/【MacOS】clean.command/【MacOS】clean.command</key>
 		<data>
-		5vRqaTI3lUP24aRZLhkx2wNk76U=
+		xIvlgBaXy3J+8Ms5Aux9HSq0ETU=
 		</data>
 		<key>Resources/package/scripts/【MacOS】clr.command/README.md</key>
 		<data>
-		4U9GoOELzUcXNhBT3iSYlZbwlsA=
+		6Mdr0X8DRd6X/jzOFkJBP4YC2Go=
 		</data>
 		<key>Resources/package/scripts/【MacOS】clr.command/chrome-extension/README.md</key>
 		<data>
@@ -234,23 +234,15 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】clr.command/【MacOS】clr.command</key>
 		<data>
-		OFgmj65d21DoQplocmjRT0vI1Z4=
-		</data>
-		<key>Resources/package/scripts/【MacOS】code.command/README.md</key>
-		<data>
-		2IdvwxxyGmBflGzKCEhcWY/XhSg=
-		</data>
-		<key>Resources/package/scripts/【MacOS】code.command/【MacOS】code.command</key>
-		<data>
-		ty33qu24Fqlz+H4ICcqBpSIwQTY=
+		UjCQF4/21gSZdIc6ZO0GGTsycms=
 		</data>
 		<key>Resources/package/scripts/【MacOS】codemap.command/README.md</key>
 		<data>
-		kwzcMfNX8bDfy7vUqMTl1UGAGk4=
+		3ZnxlTC7XEAI6bpymtsNirTpBuU=
 		</data>
 		<key>Resources/package/scripts/【MacOS】codemap.command/【MacOS】codemap.command</key>
 		<data>
-		4NmFmz2wgi+dBelG3Er7vD8gDi0=
+		udFUN/SPTeZsV0UOTOeexZhAFeg=
 		</data>
 		<key>Resources/package/scripts/【MacOS】config.command/README.md</key>
 		<data>
@@ -258,7 +250,7 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】config.command/【MacOS】config.command</key>
 		<data>
-		M/6yRCWXVG/eJey8pvgkVT/f2UA=
+		Yw+gOiF8fYK6dSGpp0b+qtkKgI8=
 		</data>
 		<key>Resources/package/scripts/【MacOS】cor.command/README.md</key>
 		<data>
@@ -266,7 +258,7 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】cor.command/【MacOS】cor.command</key>
 		<data>
-		n0a5vvTcJ8F5wm31P1KOFBjKjbg=
+		SIGoo1huEm15aLaW6VQVJSSFNbg=
 		</data>
 		<key>Resources/package/scripts/【MacOS】d.command/README.md</key>
 		<data>
@@ -274,31 +266,23 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】d.command/【MacOS】d.command</key>
 		<data>
-		u0+JQLKYlyx93xTWwFdbgz5Sx1o=
+		JJCaBKwgIT03W3GPdxatteyoCOI=
 		</data>
 		<key>Resources/package/scripts/【MacOS】decode.command/README.md</key>
 		<data>
-		5vb7IskKZJGMWmv0QduQpHbJX8o=
+		kvaP/8SvgPFjlHSe+2zrAKCMsoU=
 		</data>
 		<key>Resources/package/scripts/【MacOS】decode.command/【MacOS】decode.command</key>
 		<data>
-		MxVLePsFH0ovHzcJYLnhBSrKYH4=
-		</data>
-		<key>Resources/package/scripts/【MacOS】df.command/README.md</key>
-		<data>
-		bR+2ew43GkOcZyUFVGHh7Wb6/KM=
-		</data>
-		<key>Resources/package/scripts/【MacOS】df.command/【MacOS】df.command</key>
-		<data>
-		P325R/4Sx9Jx7Cnn4Exyglwc4gE=
+		t5kXnHeeUSokX4nu7odXHq1/U5w=
 		</data>
 		<key>Resources/package/scripts/【MacOS】download.command/README.md</key>
 		<data>
-		Ekt3vJGRFGuGHN6F0C7lOqrt49c=
+		Dt0atEcN+pAnyX8pQ3Y27aegio0=
 		</data>
 		<key>Resources/package/scripts/【MacOS】download.command/【MacOS】download.command</key>
 		<data>
-		gGiBgofveN48bgLXxFUFS5/d3Us=
+		X+mzk1CYz4t0o+j3/yJPd7jl7vQ=
 		</data>
 		<key>Resources/package/scripts/【MacOS】dq.command/README.md</key>
 		<data>
@@ -306,71 +290,71 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】dq.command/【MacOS】dq.command</key>
 		<data>
-		2wIB1j+N9fQ/FyL+mN7JI5alRNA=
+		mOjKBLYAgeD4HySc5Rzfs5WB0/o=
 		</data>
 		<key>Resources/package/scripts/【MacOS】entrypoints.command/README.md</key>
 		<data>
-		CKjQ8jhJZxyDYJ4Bz1yFpWD5hK4=
+		olPefPa/YMh3/Q+KUMMFby3qD4U=
 		</data>
 		<key>Resources/package/scripts/【MacOS】entrypoints.command/【MacOS】entrypoints.command</key>
 		<data>
-		yk5te06UQm01FIBBDXqRAlp7ZB4=
+		nS2jTh+vDWy+WfMXHPKWseZ+BI4=
 		</data>
 		<key>Resources/package/scripts/【MacOS】fixfvm.command/README.md</key>
 		<data>
-		+twP8bckiwIluMYcX6r5f0Ti8PA=
+		gne6vintCIZlnHj//gd5suxZ+Ug=
 		</data>
 		<key>Resources/package/scripts/【MacOS】fixfvm.command/【MacOS】fixfvm.command</key>
 		<data>
-		tD5WfpQjY39pI0y6cpuzFlnCo+U=
+		LeRQgoTzkY3OpaXDq9U9Yivec+o=
 		</data>
 		<key>Resources/package/scripts/【MacOS】flat.command/README.md</key>
 		<data>
-		wro1K1q4djEPUZLlFWpbRpmBtA0=
+		CZDAL3+bxu/yXI1U2M2aWSPdpto=
 		</data>
 		<key>Resources/package/scripts/【MacOS】flat.command/【MacOS】flat.command</key>
 		<data>
-		bkJpVjRXm+q/VJGytCtI83sD6/I=
+		6C1sv52QDeg/gWNFbHsQ9M+zQsw=
 		</data>
 		<key>Resources/package/scripts/【MacOS】flutter_project.command/README.md</key>
 		<data>
-		oVWO0mrxhLiSg3aEZbhJLGcfLmQ=
+		36dvhN20QizInW0w8zqQLFS909M=
 		</data>
 		<key>Resources/package/scripts/【MacOS】flutter_project.command/【MacOS】flutter_project.command</key>
 		<data>
-		pAdZaKJNHe5FAFSnDx2TXqIwFXU=
+		0IpoKwmqNzGtJrMeSvXVNCE3qCQ=
 		</data>
 		<key>Resources/package/scripts/【MacOS】frun.command/README.md</key>
 		<data>
-		Yw8XPUrRzsNpsMQprAZ7zSw47xA=
+		JQqyCyH1IsEhbwdKfC2pMjNBYQc=
 		</data>
 		<key>Resources/package/scripts/【MacOS】frun.command/【MacOS】frun.command</key>
 		<data>
-		XzRX2LUKTwVxyHHtT+tTIcZe9/E=
+		FccZkn41Qarb0m6ZucUTaepJDZw=
 		</data>
 		<key>Resources/package/scripts/【MacOS】gif.command/README.md</key>
 		<data>
-		QvhA8o3HBMi7dZn3ShZyJnClpj4=
+		FB/8LrLt+3rrihZSV/a1lio0u1M=
 		</data>
 		<key>Resources/package/scripts/【MacOS】gif.command/【MacOS】gif.command</key>
 		<data>
-		zATeE6bq9y0EUFFgirSV0+rY8/s=
+		Ex+bXM1bXx9wcnME5BELqCWWWLA=
 		</data>
 		<key>Resources/package/scripts/【MacOS】i.command/README.md</key>
 		<data>
-		q+MY1erWWmwp0R4jFAT6XDyqCRk=
+		QXRh2mONJu+qoV8CzRiYVXrVQZ8=
 		</data>
 		<key>Resources/package/scripts/【MacOS】i.command/【MacOS】i.command</key>
 		<data>
-		5azkXdFJFD4c8v0oT69i1V004S4=
+		dlYWc/AX/7Cn9HwHydNrTbjqpEY=
 		</data>
 		<key>Resources/package/scripts/【MacOS】install.command/README.md</key>
 		<data>
-		Hy+9OVhvgdQ74Wj69tVQnA1AvqU=
+		54UqtxYU/bRfaMqebF8o/C7OqN8=
 		</data>
 		<key>Resources/package/scripts/【MacOS】install.command/【MacOS】install.command</key>
 		<data>
-		mAdtn8gQfNjBcjIZ/So34nROIe8=
+		2FNTEkZSTjxYg7jt5bzt9NzQwx4=
 		</data>
 		<key>Resources/package/scripts/【MacOS】install_jdk17.command/README.md</key>
 		<data>
@@ -382,11 +366,27 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】ipa.command/README.md</key>
 		<data>
-		hNk2OwqacJXYuD7C9S9yiT/vWys=
+		rb+dSC8bal3masOn0BaJTeE5AhM=
 		</data>
 		<key>Resources/package/scripts/【MacOS】ipa.command/【MacOS】ipa.command</key>
 		<data>
-		VrK2nKF9hWIEzNLERlWNz93ifI4=
+		d9NJkcYePiNI+/G1quMre+WCcXY=
+		</data>
+		<key>Resources/package/scripts/【MacOS】jcode.command/README.md</key>
+		<data>
+		BumreIXqTOztw3bmc2/kVd+0t7s=
+		</data>
+		<key>Resources/package/scripts/【MacOS】jcode.command/【MacOS】jcode.command</key>
+		<data>
+		HRiuajMnQDbXyKtKfpuFEwLv1n0=
+		</data>
+		<key>Resources/package/scripts/【MacOS】jdf.command/README.md</key>
+		<data>
+		NqhVcFsCIy9eLIbRcJtOzZnOtkM=
+		</data>
+		<key>Resources/package/scripts/【MacOS】jdf.command/【MacOS】jdf.command</key>
+		<data>
+		Pauqt6X7p55M7te+X1f7dEROicY=
 		</data>
 		<key>Resources/package/scripts/【MacOS】jrecord.command/Core/JobsAsyncDeadline/JobsAsyncDeadline.swift</key>
 		<data>
@@ -442,19 +442,27 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】jrecord.command/README.md</key>
 		<data>
-		LOgMcpklgMckHe3E49d6ew2K3n4=
+		zYjikeqhWT3u0JpgAMLqwcoYv/I=
 		</data>
 		<key>Resources/package/scripts/【MacOS】jrecord.command/【MacOS】jrecord.command</key>
 		<data>
-		/tsc0TXnCf5RAO6f5rvfGjWG8Bg=
+		ajPHk7BnOVe04hb4h9eSW+kuhn8=
+		</data>
+		<key>Resources/package/scripts/【MacOS】jshot.command/README.md</key>
+		<data>
+		k3NY+MhFChN/nQXEbV7bfITOp5U=
+		</data>
+		<key>Resources/package/scripts/【MacOS】jshot.command/【MacOS】jshot.command</key>
+		<data>
+		2TIO9TY6KOgUfBLKzrnC0DqvSHQ=
 		</data>
 		<key>Resources/package/scripts/【MacOS】list.command/README.md</key>
 		<data>
-		b8dBkXaQaF6jc9nf9ii4rcsa2zE=
+		vRCfx5Pio/z3F3znm5+be7WO+5I=
 		</data>
 		<key>Resources/package/scripts/【MacOS】list.command/【MacOS】list.command</key>
 		<data>
-		bi/SihxpUDVlqwvr9/evS0iuJHI=
+		+EDFghJ1L2HjO3j/1KV6Pn6uE/M=
 		</data>
 		<key>Resources/package/scripts/【MacOS】m5c.command/README.md</key>
 		<data>
@@ -462,31 +470,31 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】m5c.command/【MacOS】m5c.command</key>
 		<data>
-		jLPhvudllKJdiN1Mw60/QrFCup8=
+		eCfZk1AuSpz8hFbx/AuwYN8H12M=
 		</data>
 		<key>Resources/package/scripts/【MacOS】merge.command/README.md</key>
 		<data>
-		4yBT/to0qqIXP1I4NDEBSQQj8Gc=
+		2e3uh7xMMeVt1GyYGe1xEJhjwzA=
 		</data>
 		<key>Resources/package/scripts/【MacOS】merge.command/【MacOS】merge.command</key>
 		<data>
-		1bN/U8msDTkkWH1H7RThBg6k0NA=
+		jPWf7JBhiMQ0HD9rtw6qfQcff0Q=
 		</data>
 		<key>Resources/package/scripts/【MacOS】orc.command/README.md</key>
 		<data>
-		2aNyVm/YJnxAY66M4agDMtcjTNs=
+		zZt0g8eLcgYaLb09p9HcT6EERSQ=
 		</data>
 		<key>Resources/package/scripts/【MacOS】orc.command/【MacOS】orc.command</key>
 		<data>
-		9+jPrcaYxJCIbEpiiJmJIwzMrgw=
+		/IOGkWCGxytpTkoJV/yXhvfDESw=
 		</data>
 		<key>Resources/package/scripts/【MacOS】pods.command/README.md</key>
 		<data>
-		LUqBEevAVpM0/Z2DoXJ6A4MuVc4=
+		R171EGwwStHYtVYr9ELi3obQ99k=
 		</data>
 		<key>Resources/package/scripts/【MacOS】pods.command/【MacOS】pods.command</key>
 		<data>
-		zSdMKUh9MXsHAbs+MqQvMcvs0zI=
+		2dSHFsL3eHg/2xwp14/93qCtB4c=
 		</data>
 		<key>Resources/package/scripts/【MacOS】rb.command/README.md</key>
 		<data>
@@ -494,7 +502,7 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】rb.command/【MacOS】rb.command</key>
 		<data>
-		xr1RHgbsbWsSwiw40f5f/XyvLfw=
+		JJQUtvu2vu1qloCq3qiQmoyPLJ4=
 		</data>
 		<key>Resources/package/scripts/【MacOS】repair_gem_extensions.command/README.md</key>
 		<data>
@@ -518,7 +526,7 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】save.command/【MacOS】save.command</key>
 		<data>
-		pdU8BxwZQeGbWHog6GVyW8UcJ9g=
+		GEdrg5tWv515D5yDGI+Cx4cGIYI=
 		</data>
 		<key>Resources/package/scripts/【MacOS】shell.command/README.md</key>
 		<data>
@@ -526,63 +534,71 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】shell.command/【MacOS】shell.command</key>
 		<data>
-		LOgTpJTn8zEjSf0SP5Vja6ynBg8=
+		qhNMu1LHdpt6zsYftIxqUjtvXYM=
 		</data>
 		<key>Resources/package/scripts/【MacOS】simios.command/README.md</key>
 		<data>
-		oLH3BSeIzXOOh8utL/mq2a2D3Tw=
+		ZDaoZ+oQW+MlMuI5UHBm3JGhg0E=
 		</data>
 		<key>Resources/package/scripts/【MacOS】simios.command/【MacOS】simios.command</key>
 		<data>
-		PUgKVhD+qDDb3i/qQ529Wtfs2rQ=
+		A1xWXbTzE/gYdQN6qGksSjZSf2Y=
 		</data>
 		<key>Resources/package/scripts/【MacOS】split.command/README.md</key>
 		<data>
-		hJAsGTEGiFHIYDTHh7zKIt6+Qck=
+		3zuUpFK68BonBFZ+b+3InFD28dw=
 		</data>
 		<key>Resources/package/scripts/【MacOS】split.command/【MacOS】split.command</key>
 		<data>
-		PgD8JkwSU0FtW62KeIHrksTWvAA=
+		Msvy2qwvhXI9HbvhI1nhhQC+gLo=
 		</data>
 		<key>Resources/package/scripts/【MacOS】to.command/README.md</key>
 		<data>
-		5JuGJPGnkfA88z132o+JOq6mMBw=
+		ZMBdst3SkLeXaMKfTSue1ITJ1vU=
 		</data>
 		<key>Resources/package/scripts/【MacOS】to.command/【MacOS】to.command</key>
 		<data>
-		CW3F9bsHWFm2kNpbNKFjm1H4SHI=
+		zI5CcpUK9X65xhQ4A/FptI0Sh/Y=
 		</data>
 		<key>Resources/package/scripts/【MacOS】trs.command/README.md</key>
 		<data>
-		hSijinGniCUv0ZAUDxHrOeQBtsU=
+		mBGhI6v7ipw+mNFdamFAASxcT64=
 		</data>
 		<key>Resources/package/scripts/【MacOS】trs.command/【MacOS】trs.command</key>
 		<data>
-		JnnQRByf9h/NhxPRhcjPfUHKp7s=
+		/vM9Muj+xOSkF2pbrWbboW0Tjm0=
 		</data>
 		<key>Resources/package/scripts/【MacOS】ts.command/README.md</key>
 		<data>
-		TRoygveZlpoHk6QpGsxRDncf+As=
+		bRej/XrQ9F1NvnZ5XtrCzDV0xIw=
 		</data>
 		<key>Resources/package/scripts/【MacOS】ts.command/【MacOS】ts.command</key>
 		<data>
-		BPUfyOkGv2K8j6WxvYWcUwcCK6Y=
+		Hu9kPbkfmQ5URnENv83dPE0v0KE=
 		</data>
 		<key>Resources/package/scripts/【MacOS】tts.command/README.md</key>
 		<data>
-		+4Qindrdgjayy4WVoxnMrbn82eM=
+		nrEr6ne72Xh+zu/3OuwRYEA71RU=
 		</data>
 		<key>Resources/package/scripts/【MacOS】tts.command/【MacOS】tts.command</key>
 		<data>
-		xJZoLzhbRy5yZj7d/4BZ2nZxBbI=
+		n0tcQjZ1e43hQ81B1+A0RvrQjb0=
+		</data>
+		<key>Resources/package/scripts/【MacOS】tunnel.command/README.md</key>
+		<data>
+		INkmm5K0y8ToGaJVEL0aKlXQkiE=
+		</data>
+		<key>Resources/package/scripts/【MacOS】tunnel.command/【MacOS】tunnel.command</key>
+		<data>
+		WvMJePgZ4L+QAN5aSw9EDAY5FiE=
 		</data>
 		<key>Resources/package/scripts/【MacOS】update.command/README.md</key>
 		<data>
-		T0wdvVFgTrxavHtcJW8BYGstOxU=
+		WbFR95WzcRO2mcFfQwj4Y8Xmu5A=
 		</data>
 		<key>Resources/package/scripts/【MacOS】update.command/【MacOS】update.command</key>
 		<data>
-		hzbHkVn0ivdPmD/9ZWM2uJ/M5ME=
+		J/8JHRvcjYDZZ7/xfOlItMRTvqc=
 		</data>
 		<key>Resources/package/scripts/【MacOS】x.command/README.md</key>
 		<data>
@@ -590,7 +606,7 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】x.command/【MacOS】x.command</key>
 		<data>
-		ubXib2EZe+prvH0/YI5cuCfHbXo=
+		O69UhVd/abmvIkwT79px6roBp7k=
 		</data>
 		<key>Resources/package/scripts/【MacOS】zz.command/README.md</key>
 		<data>
@@ -598,7 +614,7 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】zz.command/【MacOS】zz.command</key>
 		<data>
-		ZRP0gf/L6uApQ1c+Ovbemu+hMpc=
+		JM9alqigsOu7zohYkQibL1k1EGg=
 		</data>
 		<key>Resources/package/scripts/【MacOS】⚙️配置全局Markdown目录过滤器.command/GlobalMarkdownToc.Tests.mjs/GlobalMarkdownToc.Tests.mjs</key>
 		<data>
@@ -610,7 +626,7 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】⚙️配置全局Markdown目录过滤器.command/GlobalMarkdownToc.mjs/GlobalMarkdownToc.mjs</key>
 		<data>
-		gw7mmTqsCrSVuYJrSMDYtVmSxsk=
+		XzcRwhNF+dmemeLBbJJxzcn6T/M=
 		</data>
 		<key>Resources/package/scripts/【MacOS】⚙️配置全局Markdown目录过滤器.command/GlobalMarkdownToc.mjs/README.md</key>
 		<data>
@@ -618,7 +634,7 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】⚙️配置全局Markdown目录过滤器.command/MarkdownToc.mjs/MarkdownToc.mjs</key>
 		<data>
-		7VbJeMoIci5AyhwOkZgJAKE7UZg=
+		2pYidJQjuSnUFjHyWod1PyXkBEo=
 		</data>
 		<key>Resources/package/scripts/【MacOS】⚙️配置全局Markdown目录过滤器.command/MarkdownToc.mjs/README.md</key>
 		<data>
@@ -634,11 +650,11 @@
 		</data>
 		<key>Resources/package/sync_env.txt</key>
 		<data>
-		F+xk4cKga33YHw5TXLDWNRvtCHw=
+		YUrS0Yj/Njh9YolxJhK6d0BAhlk=
 		</data>
 		<key>Resources/package/zsh/README.md</key>
 		<data>
-		GJrn4DsWCq9L4OyQPRt/lyW3SVw=
+		jrbL2FBmryqRo5WIxypW1eUgFA8=
 		</data>
 		<key>Resources/package/zsh/aliases.zsh</key>
 		<data>
@@ -646,11 +662,11 @@
 		</data>
 		<key>Resources/package/zsh/custom/【MacOS】git_behavior.zsh/README.md</key>
 		<data>
-		SybEzIob0VMhPy/yCcrdLg7QiEw=
+		0Sy+fcP3YB4fw1pADtQDD00L0bs=
 		</data>
 		<key>Resources/package/zsh/custom/【MacOS】git_behavior.zsh/【MacOS】git_behavior.zsh</key>
 		<data>
-		c50HLTVKOUf9SaviSr0NqCm3Vq8=
+		y9yS9TtgdgKdqP8ZVIVgqIW3i9M=
 		</data>
 		<key>Resources/package/zsh/custom/【MacOS】local.zsh/README.md</key>
 		<data>
@@ -690,7 +706,7 @@
 		</data>
 		<key>Resources/package/zsh/【MacOS】env_methods.zsh/【MacOS】env_methods.zsh</key>
 		<data>
-		GOAy3FMwSCSZT/cUGL/UJMNMPd4=
+		VCy3KoO+0J67bOCEU1aVg4fDeMw=
 		</data>
 		<key>Resources/package/zsh/【MacOS】user_mounts.zsh/README.md</key>
 		<data>
@@ -702,11 +718,11 @@
 		</data>
 		<key>Resources/package/【MacOS】环境管理后端.command/README.md</key>
 		<data>
-		OE4r+UjOTF4wq4oGLzN3yJ+EVRQ=
+		mX7s+xkKtHhFeWcyVXyJ11zeYBU=
 		</data>
 		<key>Resources/package/【MacOS】环境管理后端.command/【MacOS】环境管理后端.command</key>
 		<data>
-		nEvxfG0C6vF6G6mNCg8FaNWcheM=
+		poJziqB8TXDc8z0AzEc2I+mTq1o=
 		</data>
 	</dict>
 	<key>files2</key>
@@ -715,7 +731,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			HeEsz4fRrWSBmC+1j8Mr2EGBVyXeamSTuLm6OzTnuV4=
+			ygyDynQCVpA1x8yd/el2tJXOUxQubjfexjrLTQevzPw=
 			</data>
 		</dict>
 		<key>Resources/JobsEnvironmentManager.icns</key>
@@ -743,7 +759,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			vXN5F7SJplA65YxHpBsGU88MYGY2FBXRM3ikIR7zgpw=
+			kfuus5Hq7tul93d4b0B5DqBsKhCWbNwnAEHO2HIKLGI=
 			</data>
 		</dict>
 		<key>Resources/package/Sys/.bash_profile</key>
@@ -806,7 +822,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			rzu+28jVR8zJU/+ObOyOpWhbMcxR/WeD1uxrIEbBPiU=
+			zDDKJrBJ4ezeU2lOXW3yfeX+M8dtwmJy9uLyE532Apg=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/_lib/README.md</key>
@@ -820,7 +836,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			4wmU5Kd2oeQp46JHVhNCTvLNi6BVR1VbQRawSmnHNUU=
+			txtwRu04XMXZDnNOMRYxrwbvhXzUv8bwRJZgacydGgU=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/_lib/jobs_git_network_strategy/bin/git</key>
@@ -869,7 +885,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			UM2a87OOmGXDwyIBhkzMVx4gLFTrnZyqVKk/AMs/fJE=
+			VJi5CFFZARjpw0pHnA99AoHtreu9vjM3t8F0GxJL/So=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/_lib/【MacOS】FlutterSDK网络入口.zsh/README.md</key>
@@ -925,7 +941,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			WSn6jq/V7LQU0akL7WyMt3+fo6ia2m3oFaQpS0fwT3k=
+			drlWhIHGzjfqHRMZunoKBliEJf5FxvnON54KPbG2LEA=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/_lib/【MacOS】jobs_path_lib.zsh/README.md</key>
@@ -953,7 +969,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			W9mAmT0UyHno5WK5nuhm3RWI6CKFevxw583ep7A0kE0=
+			NuSVloc2dKnx3G1ZRJY8FUBcn9qHKRRN7tXQwyx/qa0=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】a.command/README.md</key>
@@ -967,21 +983,21 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			yCYh7QY48QptYwOe+VBXDErNznlS5AU0mQmiRdv+5mA=
+			dZhDEcRgSVweyrvpdneQD6iqIobq0pFp3xeuJgtl2nI=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】apk.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			FRw6MR/i+E+eaJIUMlv3B+aPWik5FdD8XRygenXdAXU=
+			pRiqcpr+L+tRxsaqqw+4xlVkjV+FufPEz1wG2eAz75c=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】apk.command/【MacOS】apk.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			a55F6Wu5l90Cysks3iAB7QApIWRujgnc/RooYxpQdfI=
+			ZQjGvWYjih2/8CgzcGbmefwwKf4ZTc9FiZVJ/axhSog=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】b.command/README.md</key>
@@ -995,7 +1011,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			n2YBJ2eRQeaKQPhqrnRVPR06WCbS1owCKyFLj77FTX8=
+			uODkzpzB9Q1vxoeUkuawOW5kt8TMMX/IVT+UoFqG5r0=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】buildCheck.command/README.md</key>
@@ -1009,35 +1025,35 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			SJ/IF2rG4ZbjH6cFD2Q44K3oZ8LgOZuDk0U3KJF1C2s=
+			oPohqGx4s1bEdXKUNaqgH85AjtbiwtJifXtbcw2m3OM=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】c.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			KCA/eex+6GqrlTWIJhM47NgcSgF5jYLKfxhFajVnrQI=
+			pryjTft6vEuUJ1ma5kgw9yX9uMvbhY+uxq28tTBRbu8=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】c.command/【MacOS】c.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			7DFNDjXQdZefkG/fJHg2Hzk0TDGJGZiiQxOrLLAY8Go=
+			NUr/dG1ZeCT8b02mWGYSuKbKZiAFG7hv9xKRX512keg=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】check.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			wuOok6h4Nmu7P6G6ec7HsLe7gSMdm4h+Cy/HQq9/DiA=
+			vhieuqwWqkjP1nlAVekzFa3o/++jjjMr86Fh9S9sq14=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】check.command/【MacOS】check.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			Kh1v9mnmqXO1yAlVlNjZPE4XvkysvagReCevIttn49g=
+			df+qnsoPWRa1eOcCh3GofYV/K2aucktiYZacPi/1lBM=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】check1.command/README.md</key>
@@ -1051,28 +1067,28 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			VR6uQWBar7qouxkU/O3K8AmasvMPlWX7+/eXRiafqZU=
+			cstidNpvseyDHj0iVkoYDvJ9t47dEj1LAZ6NmQ1pSgw=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】clean.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			CjJE98LyuHe8jFRFy0nV7DF0DBIWrNE12M8jDvzaPsI=
+			8WE6FLBfZ4KIHrih2jMRIP9bvtN5an2+0JvxS9/eGlI=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】clean.command/【MacOS】clean.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			gMxGFSeif1HEKEbQupPg0lailXEEavqJkZzTTr4g0dk=
+			JsP3bTpF//VMaJzHeRmxhUdJ58ZPzOiZdyjsTEh9gfE=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】clr.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			tRHJD3plPMnYEo6wLKQUfGQxN6AQbT9tM34rB+gOXHQ=
+			31AWSFIdA+XRfgcn8GyvfS0bEiCZFCZFkYWrb457INI=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】clr.command/chrome-extension/README.md</key>
@@ -1114,35 +1130,21 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			TbjohS64qhPXeP8GXjXL1wFT4UNrRNGHYCSUfyaPdZI=
-			</data>
-		</dict>
-		<key>Resources/package/scripts/【MacOS】code.command/README.md</key>
-		<dict>
-			<key>hash2</key>
-			<data>
-			Noo0EYBeU7nZDeGNKYHnXOTj31d8besdDO8cl8bq1LE=
-			</data>
-		</dict>
-		<key>Resources/package/scripts/【MacOS】code.command/【MacOS】code.command</key>
-		<dict>
-			<key>hash2</key>
-			<data>
-			7voWoQ5Au6zrTgtMOj+wAfS2CAGMj1ifvc/OQc1GxRM=
+			X32rr/9ndSSLb1+2bRiPQcGL2maJtM/1Hu6H28qMMCk=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】codemap.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			boTbbGtfXrbEDCIKQlKyPH9L8mFb6wK/Hz5lfuk28Og=
+			ei1pjphspmgPTDdEhziHRLv/yBAdNh/JTBtkIw+IL1M=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】codemap.command/【MacOS】codemap.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			wKUii3T7eBADTWSCfB4BDby7GWQb6UYGvjfvIWn60Vc=
+			2Uuhx0mXHNqxfKCSsaPNmSKZs3wxW5LSXbl4CButNiw=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】config.command/README.md</key>
@@ -1156,7 +1158,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			ZpG+BJXQHYrm1nc1kFR81RyMqpE0c+LUbwt4CL/WdsA=
+			AFc0WJfDjB+t6sF2v82msr3zalypmLefRPZAdIRVbzY=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】cor.command/README.md</key>
@@ -1170,7 +1172,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			5rwfbJ0GHfqVYjgSvUgmENzOSzQ2D/jqEZ3iiDn0zlw=
+			zz14hXBXIe96FAx85BuMWPwe8GkN4X7izXWaW+YSMFo=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】d.command/README.md</key>
@@ -1184,49 +1186,35 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			grdZv/I/0y958tOB3+fXDxNgyLDg8kS6mnd98nW4xgs=
+			M4KgitN+CB9SYEtsQgR/Su/O1goUPXFwndGCiRAAZTc=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】decode.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			9+xze3Q3z9+V78q2hVerCk0FBxL//r8RSVWm1gs2fGM=
+			tsXFmG3eSea9Wqp4OIvU+CS8q2Njk5zqp9j3KEShdMc=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】decode.command/【MacOS】decode.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			J/kxwxCVEnQm4mFsTW4My4try1rCOIpXK/k6vHfw4+8=
-			</data>
-		</dict>
-		<key>Resources/package/scripts/【MacOS】df.command/README.md</key>
-		<dict>
-			<key>hash2</key>
-			<data>
-			MZmwuqXkO5pa0PIQzcMRGSIWxc19sBrSrIsFa9t7RJQ=
-			</data>
-		</dict>
-		<key>Resources/package/scripts/【MacOS】df.command/【MacOS】df.command</key>
-		<dict>
-			<key>hash2</key>
-			<data>
-			zPJO9DNPGBruFqavIkWH3v0pj55orsDnHvj/hYQi+xc=
+			oEZXVLU36cTLN3fWbbheBRH7B3Aj6IuXf29FvYPQKdA=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】download.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			sYbzby4+D8r6Nm4JPIT0a9VKbMx8VMw9tx4MO4sanLI=
+			aqVKd3beNUA3KLRBLCNODH9/2EJGGI1eZw4m1lheD2Y=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】download.command/【MacOS】download.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			ov4qvn4koX5PF+aNHl4zrfZgyIxHqgqRPpKtQ0p5iOY=
+			Z6q8vzp0/7fnXvxhxmxIICgovnYPKcUsZdfYFEj7K0s=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】dq.command/README.md</key>
@@ -1240,119 +1228,119 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			XX6A48cnW3GlsvmonhYuI80ZSJNvT5/leOfHHSV32YY=
+			kLp7SQYksP6KYT2NgrAQTYN4Nj/8XOnDNizWuGkI6MU=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】entrypoints.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			M9zolzMhZmVCfYhovK0dHpHC5x2ozY8A14SbMVFR2QQ=
+			wgb1eMZ9h8CEaN9bxoxK7uA7zjCQFx3DbWRrt3wCHu4=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】entrypoints.command/【MacOS】entrypoints.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			zDQ5YzL79jcVSKwbjRGPte0D18l6pgsO+PxJvKM2yZg=
+			SqUhMqv72bpxrt/Js5udZQhXLvYXAhJuFg3/3RBYEyA=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】fixfvm.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			Vu1E/xyO4LQ+nEF0WNGDWbT09Q/H6sGjhbq7hO/pAiQ=
+			wMTQZBGKzsfLHQqmqKpUlp8fRKIF4hA6dfH4JWBWhbU=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】fixfvm.command/【MacOS】fixfvm.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			v+jd6hA3Jk/1IRAP4RlIJl2YJpKgrIMOqb6jXMq248U=
+			Q6BoFqS/UqfgobonCwj+6RftdVmo2TZdXr6cP9liyEc=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】flat.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			AixoWO70vXy8qvwMUb6U95nWPPcjleptCmPWULpL2/o=
+			7XqAz3yyxMJYfMwK2Sig0c6yTnfTcAii3052jfvMsz4=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】flat.command/【MacOS】flat.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			cPWJ1aC/zdtrUoxVPm32fB5UCxOJlc/QIP9rRwhXnYE=
+			TmpPIgnJb2vJoKe2240dXUa74AqaawLDWHHL+HargrQ=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】flutter_project.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			zDGzloasx/00ZlrJgmWbUK68njSH+SI8CNQ2f3fecbA=
+			HyWHy1j5sw65GpnG9TZmL3fF5BzTB8/34ubqw206Fyc=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】flutter_project.command/【MacOS】flutter_project.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			65z13b4NStjz6YzE8uB3rdbyiaMZeDylnIsRD4br8jQ=
+			moG1zE6WtA16d+swXCcucRyrfR/pgXr6IOkzeVzvza4=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】frun.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			6DxOIs2R8f3aAQCq3Hwv79XPVUBqRqT8PZtYzwEtUTo=
+			/YbX1YmAk4OC0o2ABmuovNoJwA7+a8AC8LNhFIL6vH0=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】frun.command/【MacOS】frun.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			36oSJAmxtHVrS7ct6r3ZdAnq1PNGiSmIr8JPdfeD3lM=
+			2sZWmsf16jU7tZhCJXyoeBP7HOdbtrWqK0I3IReBLRE=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】gif.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			5/r/g93uvhkvtDqQgdv3RW5y20YLeFk7BpL9X+dx8lc=
+			T02zNKu+TQ8NkMIh/uSGnzJ12AmXqHZ/gdgPLE/2yww=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】gif.command/【MacOS】gif.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			NljpbkCdebxaqAeSVX+PsbpfZGSiZJzRL55lAzSxNG0=
+			unQC8mpmTjJZazEpW/rF554c6tUGP0ESMOe2jf9nfZw=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】i.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			FbZtyu7Qp4dg+NaTHl3jTwLeIwFTaBM+xBf1rL1a7zY=
+			3s3QlFSEwSDzFpPtOl293Z6tGKmIT5syWqG0KCBNLS4=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】i.command/【MacOS】i.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			kkYBaLX4vp9dOUCBD/qgFDd51q60YOFKY2jnY/FQnFM=
+			/odXawr4qTyJGxep/IONLKSX2gqAuPa5phvG8rXEu7U=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】install.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			Mg8/CQBs3K8Ha+NOb8CMJCfE8bLCAGo3aWZ7gTv5aMc=
+			IIt+Yln2nxEDIIVrDv8XPnw1WGiANsaOFTvns4y6LZo=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】install.command/【MacOS】install.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			Om/Cfha22G7P4ckAlbOdOhmCN9MpNlKFWwVV9EK3DRg=
+			glFBAdbChaHngM+0Zqu+tIq7F5TAeu40m35VzyjU11c=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】install_jdk17.command/README.md</key>
@@ -1373,14 +1361,42 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			VrPQgkvjxWIZfZ/BM1xjJ3WJARNqy8d4doahmy3M5Bo=
+			25Mxf8S+uuH//qJWaSDE/QdW8RcZCWMlAZZgEyQwS8Q=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】ipa.command/【MacOS】ipa.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			SWBo5Zm1qoZMgHRjc3BCoIj/Dbq8SXbNFesVZatE6II=
+			D2M/DkKgkVpZKNxl0QE+xKdcIaolf8xhOsh/hpkL1d8=
+			</data>
+		</dict>
+		<key>Resources/package/scripts/【MacOS】jcode.command/README.md</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			1wjvrgBNkAFnrkZzVci1QxEsqV9sGaZlGlvidTshCCM=
+			</data>
+		</dict>
+		<key>Resources/package/scripts/【MacOS】jcode.command/【MacOS】jcode.command</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			TtvskG1dLR7SnOpEtjhD/uvEOY3B20EXkRedAyxz0xU=
+			</data>
+		</dict>
+		<key>Resources/package/scripts/【MacOS】jdf.command/README.md</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			zIsPqOewSH4ARIqbTLWk2ITeBc2NOhKolWUmf/dN03A=
+			</data>
+		</dict>
+		<key>Resources/package/scripts/【MacOS】jdf.command/【MacOS】jdf.command</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			odjtMAgJfR0POnigSPMOFtECM3dte9ahQfnVU7HRdjs=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】jrecord.command/Core/JobsAsyncDeadline/JobsAsyncDeadline.swift</key>
@@ -1478,28 +1494,42 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			Ds2obL0PJYoPIqjtpaaVRAF0xWKX8NnMV9Uj2ZMreUs=
+			KodpE4xMTEZOddORhnXVrHSrvbNBKxYXCl5iQ6DmozQ=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】jrecord.command/【MacOS】jrecord.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			M9Z4Jiak6lxbjkDftMtTxby2/APbuE3SPRYiSn8RAJA=
+			1r356rZwSzrqACWZFhwlWF3v3EJZ9aQf2EbnGFDwcKE=
+			</data>
+		</dict>
+		<key>Resources/package/scripts/【MacOS】jshot.command/README.md</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			3yxXUBPeDWNMEfDHHpfYM2WFmplpmi6aPZIgM1g/on0=
+			</data>
+		</dict>
+		<key>Resources/package/scripts/【MacOS】jshot.command/【MacOS】jshot.command</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			vfuZVtdfUV+hsILk7Emq0BgZ0gLzqZMDSM9hA8HvYek=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】list.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			8qpPNs3gSYR3XIP3iqQevgrI06ApbmgWmxvqun8UKzA=
+			EAUabF7ny3w7XlpRUsKiFr/yQXSQuKbiwpKRIEhlOyU=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】list.command/【MacOS】list.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			vvh103vLJFzsVqGecwYB9mRX4WfyaTjqDsdtCz31Rng=
+			VG3n8uDtiqeyJetQEK6nKq2lSUzehe1uc6y/lo/PKwY=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】m5c.command/README.md</key>
@@ -1513,49 +1543,49 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			Tnot3c7Epk1fuvsU5YJxH0+/BLyCG76aL2hrA6zQPrg=
+			J13ek1P9VOEcqbAU2nAn4C17ByTdk3xDoWRAdy4VYlA=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】merge.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			0TZegOhPCjqjG0+6Sv3K1+4Eh5fA4W6PGMA4f37eWXw=
+			cJNTr4ZcBE47CRKVdjnpjlAUyAoky9ta8oaIlzSRCsU=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】merge.command/【MacOS】merge.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			DSCKMk+IkXZdbwzLBKEgu942+xGdbOHd0IAZwuH1QTY=
+			kziBTAIZj2lbsPHTC8MpJhSaU7OWVVPqLeXI3EvFJAQ=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】orc.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			jwVG1FsEYAwwPZAQQR9yjpLunZeEt/yVb9AS5S3V7G4=
+			jyhg0Pf6b1Vmh2bmU3e8wUmhgfOY3GZo2qmytDUttgs=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】orc.command/【MacOS】orc.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			1gTh60MFmCpPi4cPE1MxsI+OAHDHHg5NF96b+e1pUF0=
+			f3Tg8/pCjNZyuptu68Sk5uexKsiGzg7NppHyiPO+stw=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】pods.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			t7MnlQOsDV3iUpjiHsrffoFB0oW9YicV/p0onlJ/Ozg=
+			hCifS2bRI3bY5MLIfPs/H+9s09lQwiUNVo9AlLDj4qQ=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】pods.command/【MacOS】pods.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			qltJIBCnbvRebswK5D2nY0ZXmdj1o+Ae25w9Bik+auY=
+			1SKQrXFqugJ+6cgQrfACsUMjkeJWVlLIkul+uCdDwDk=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】rb.command/README.md</key>
@@ -1569,7 +1599,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			Z/BXd3+S7wCDCYrzj3OaTFG82rSh5sLbTBYgjbY0DcI=
+			fTFED/zMhnVXptKRsWIKwiuqT5oVm/x2JPXRCleetXU=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】repair_gem_extensions.command/README.md</key>
@@ -1611,7 +1641,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			J0/x+bWLeN2xhQtDlGFMil+zNUFHOkOzx6DH/jh5T5U=
+			+J3DsOnQ40GLuzNpNADjLEX9+ZSWXpvM0qJuRWnFWQ0=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】shell.command/README.md</key>
@@ -1625,105 +1655,119 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			qioz0++wJllizL5NdoWaQt4cBBT0EWdCdmmevrJKpRE=
+			W1l06Y+xsUWzBoU4qKg96UUsAI9JwQbkSUw419ESb84=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】simios.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			l7SuBaZlZjlK/TNR2F4sORwCK1LQhiqVSNzva8HNtg4=
+			34NguslL8kHYhYVAvQGUyFqkTgyRIhloTUcb0Xr7Dpg=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】simios.command/【MacOS】simios.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			ruwcg9HFNpZICv7Q79bWgC1Mhmrkj2xtfsgz0usS1+M=
+			FWJzyFY0JAm7on9Usjad0atgxaIgDXqLIbL/8KzRVGg=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】split.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			0fRm+B61vmzTH7sZuK1QKXzLwcF9Xfn8pc3Va29p0OY=
+			6UzsOgnjKkyHKJacLNmm58B4Aw/1p/g1PmlepATmMmo=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】split.command/【MacOS】split.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			phJw7MPFtuXhvvi3OJdGt2gpYuhDVlLxrH1XIOCqiIk=
+			9oVKUYa7rfN3AogUO5u8do4v6bUBzi+Chm4GzZ+33VE=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】to.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			svfQXU5rsZIdqGKW2wCTJGFlFnz4YkFmuL0fklho8Ss=
+			BwAAA8RYWbzHCJMH6feM/jUb4PiRs9DTw3B43/Y9oQk=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】to.command/【MacOS】to.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			P+3WXuGvk7iOAIRfd5tCLZCSt+MrIAkTGNQOemXFXNA=
+			Q/oFa3x/rEocW7/oFfuL8lA43qAmOuHZr2FItItKpV8=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】trs.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			bauGUJryYTAL5TMGCoVqF1tLGSAtROFZ4V1REhlZrWw=
+			Ys5SKvUS8eOTEu6VVVeeCuwcKGKEHYRbC40tBaAFetY=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】trs.command/【MacOS】trs.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			Bao2Ulpnp9RRWBv6igCBZesSbaveG0VV/OJWb09mM1k=
+			gkgsjasd8lrYwB5VCQfnoP86yOj7Ia7q1NW2jhEzxhc=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】ts.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			kr1BIMc/F0WVxAc45Ygu6OzBJga+TAHHI2uW6atWVjA=
+			RiE7l19RA/8v98GxQ/AI0QgyyHhJTpqySzNM5xSxe2I=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】ts.command/【MacOS】ts.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			5YzIU7bc5Y2vGFJ98Hs8zUm+vN96OKyeGfQlXzKiSa8=
+			ekxd+1pwXz3U8x4yauNUbtO1DrsCqTQq4zJSm2pPpiA=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】tts.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			AyeQZTDDY41Ary3OD9RuVzB2KMnfFHgoH+1enj0qWzU=
+			wlxDVw/adS+Tuf6KlYG9JbCV28ijkJTv1aeg6w6Uu8s=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】tts.command/【MacOS】tts.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			8NyfuJzl3LP/k0+3W3KPhxZABgTYuE0hdCydCIYP6wE=
+			eJiFl02fJMjsYEt11f2S6laD5ZBDqC1PC12Ofk0hyNU=
+			</data>
+		</dict>
+		<key>Resources/package/scripts/【MacOS】tunnel.command/README.md</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			hrzGviWh/eYRhSpVtQvvaMB68zy+IMNaUMrMTy3klDY=
+			</data>
+		</dict>
+		<key>Resources/package/scripts/【MacOS】tunnel.command/【MacOS】tunnel.command</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			5PzNy5h39+6puzV1G8HJmuPJn0WKkvTsIbWEwt0xxSQ=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】update.command/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			r0NkeZupeHtcvTJnkeJTPAgFbpMSkqXC6xIe/dXAgME=
+			hf2SWemP72lpM1hVogJUMP3FBtsoCSTG0hmIlxwlVoo=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】update.command/【MacOS】update.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			2QHaR1k3Qhg+uVWHv/FyFZ8AbWNMKRoLbrLW7pJfRaI=
+			lp85C9ZisKeGrFNazfHBbCntnGWCy79XI5EjgJN1FGA=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】x.command/README.md</key>
@@ -1737,7 +1781,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			JtLPk5bmadOQwIp+8AE68yfBzvAF+5i+dL3xcugJFK8=
+			KreVo6G6KsVo08q4G0NqXrTiXynqBcbP+V2ucyWgvIg=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】zz.command/README.md</key>
@@ -1751,7 +1795,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			R0JJhs0kkAyqaklp2b3YPZFAuh7GTobw6TdLCBDL7c4=
+			9SjBSK0zNuruGogJ6As/077au0NVvC4RKQ0/sj6IpDE=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】⚙️配置全局Markdown目录过滤器.command/GlobalMarkdownToc.Tests.mjs/GlobalMarkdownToc.Tests.mjs</key>
@@ -1772,7 +1816,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			wjGilqxQk03m7anQeQ6NvqhZnw5nD7C5swdUvxJZWaw=
+			rqz9Oe0oh0KGAaClyIdGQLS4ybZoYXlabkBMkPCkz84=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】⚙️配置全局Markdown目录过滤器.command/GlobalMarkdownToc.mjs/README.md</key>
@@ -1786,7 +1830,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			xNxOGw0xc5DEbBOpZf+FyYyuv5rIZwgKV0CcnMOzr5M=
+			nxmloNVJE5aidc37Yr55n73IpxeW+2JrEVXI9OdA9Nc=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】⚙️配置全局Markdown目录过滤器.command/MarkdownToc.mjs/README.md</key>
@@ -1814,14 +1858,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			u72jMTksKgEw19zHGeYyd/vGqEq36yQKxvfmt1sA5zY=
+			N72fsuqG5GbNzgvomq0XS+0m3IxPt5GgrUujx8PyXYE=
 			</data>
 		</dict>
 		<key>Resources/package/zsh/README.md</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			Fea/c/Vj84SQyWBF4XKcW9/BzzM/NO+yabRKBvd7XUI=
+			0kUGeVAI3h9Li2AISuenT+pnopudRrqGk/c7dGgNsOI=
 			</data>
 		</dict>
 		<key>Resources/package/zsh/aliases.zsh</key>
@@ -1835,14 +1879,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			6cJTdM8jyHHi1hlEUlITl6tzjPBXN91Jzrpb7aPQOZ8=
+			GaQrBd/gE6lz/zEQArYjH//Cs35d1jZnkGEE4obkhCI=
 			</data>
 		</dict>
 		<key>Resources/package/zsh/custom/【MacOS】git_behavior.zsh/【MacOS】git_behavior.zsh</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			sGxaEvXunmYyRhbwEwgAhlDDnYi+6O3cQhZj1z1sPsQ=
+			sjpAtxHrP5Mp8D/kdY0hYhcOQe+VX0WmSry1lgwSE8A=
 			</data>
 		</dict>
 		<key>Resources/package/zsh/custom/【MacOS】local.zsh/README.md</key>
@@ -1912,7 +1956,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			B4mhJFJlhdASUhJOdLNsZCZFI/1oIE6L7zP4LOwHgKQ=
+			ApNqc5jBRtSgnmR0p3uQICvvCOdY4N9EnU65RJ4eSuc=
 			</data>
 		</dict>
 		<key>Resources/package/zsh/【MacOS】user_mounts.zsh/README.md</key>
@@ -1933,14 +1977,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			WfUCIsAa9sr6BYizFZPYoxioi49ptZMJUop1ti4Y/nE=
+			IA4Tt7FtbIx7oFbX3EVC6y0en+TM2mNTWboAGCJjPrw=
 			</data>
 		</dict>
 		<key>Resources/package/【MacOS】环境管理后端.command/【MacOS】环境管理后端.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			8dq5uYOyTz+rJKSI7rM4GZRNn82AEpcHwO7rz8NzRJY=
+			YmbpxJ0RRh6Ve2d1y207VwyIlezkMzoMZIaQYbkdATg=
 			</data>
 		</dict>
 	</dict>

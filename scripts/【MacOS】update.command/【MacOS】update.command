@@ -534,7 +534,8 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -543,12 +544,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -1584,15 +1600,75 @@ _jobs_python_prepare_brew() {
     _jobs_python_note 'ℹ 当前未获得终端确认，仅只读检查已有 Homebrew / Python，不更新或安装。'
   fi
 }
-# 更新 Homebrew 后只处理业务指定的 Python 公式，并立即复检。
+# 从 Homebrew 目录选择声明兼容、仍可安装的正式公式。
+_jobs_select_brew_runtime_formula() {
+  emulate -L zsh
+  local family="$1" minimum="$2" maximum="$3" catalog formula metadata
+  local -a formulas
+  formulas=("$family")
+  catalog="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" formulae)" || return 1
+  for formula in "${(@f)catalog}"; do
+    if [[ "$formula" =~ "^${family}@[0-9]+(\.[0-9]+)?$" ]]; then
+      formulas+=("$formula")
+    fi
+  done
+  metadata="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" info --json=v2 --formula "${formulas[@]}")" || return 1
+  print -r -- "$metadata" | /usr/bin/osascript -l JavaScript -e '
+    ObjC.import("Foundation");
+    function compare(left, right) {
+      const a = left.split(".").map(Number);
+      const b = right.split(".").map(Number);
+      for (let i = 0; i < 3; i++) {
+        const difference = (a[i] || 0) - (b[i] || 0);
+        if (difference) return difference;
+      }
+      return 0;
+    }
+    function run(args) {
+      const [family, minimum, maximum] = args;
+      const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+      const text = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
+      const allowed = new RegExp("^" + family + "(@[0-9]+(\\.[0-9]+)?)?$");
+      const choices = JSON.parse(text).formulae.filter(formula => {
+        const stable = formula.versions && formula.versions.stable;
+        return allowed.test(formula.name) && formula.full_name === formula.name &&
+          !formula.disabled && !formula.deprecated &&
+          typeof stable === "string" && /^\d+\.\d+\.\d+$/.test(stable) &&
+          compare(stable, minimum) >= 0 && (!maximum || compare(stable, maximum) < 0);
+      });
+      choices.sort((a, b) => compare(b.versions.stable, a.versions.stable));
+      if (!choices.length) throw Error("No compatible stable Homebrew formula: " + family);
+      return choices[0].name;
+    }
+  ' "$family" "$minimum" "$maximum"
+}
+# 优先复用 Homebrew 的当前 Python 或其它已装的兼容公式。
+_jobs_python_find_installed_formula() {
+  emulate -L zsh
+  local minimum="$1" maximum="$2" installed formula result=0
+  installed="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" list --formula -1 2>/dev/null)" || installed=''
+  for formula in python "${(@f)installed}"; do
+    [[ "$formula" =~ '^python(@[0-9]+\.[0-9]+)?$' ]] || continue
+    result=0
+    _jobs_python_find_formula_python "$minimum" "$formula" "$maximum" || result=$?
+    (( result != 0 )) || return 0
+    (( result != 4 )) || return 4
+  done
+  return 1
+}
+# 解析兼容的 Python 公式，定向准备后立即复检。
 jobs_python_ensure() {
   emulate -L zsh
-  local minimum="${1:-}" formula="${2:-python@3.13}" maximum="${3:-}"
+  local minimum="${1:-}" formula="${2:-python}" maximum="${3:-}"
   local probe_code=0 action=install installed_versions=""
   unset JOBS_PYTHON_BIN
   _jobs_python_validate_arguments "$minimum" "$formula" "$maximum" || return 1
   _jobs_python_prepare_brew || return 1
-  _jobs_python_find_formula_python "$minimum" "$formula" "$maximum" || probe_code=$?
+  if [[ "$formula" == python ]]; then
+    _jobs_python_find_installed_formula "$minimum" "$maximum" || probe_code=$?
+  else
+    _jobs_python_find_formula_python "$minimum" "$formula" "$maximum" || probe_code=$?
+  fi
   (( probe_code != 0 )) || return 0
   if ! _jobs_python_has_authorization; then
     _jobs_python_note "✖ $formula 不满足 Python $minimum${maximum:+ 至小于 $maximum}；无交互确认，停止。"
@@ -1601,6 +1677,19 @@ jobs_python_ensure() {
   if (( probe_code == 4 )); then
     _jobs_python_note '✖ Python 或公式路径归属异常，停止；不覆盖外部解释器。'
     return 1
+  fi
+  if [[ "$formula" == python ]]; then
+    formula="$(_jobs_select_brew_runtime_formula python "$minimum" "$maximum")" || {
+      _jobs_python_note "✖ 无法解析兼容的 Homebrew Python $minimum${maximum:+ 至小于 $maximum}。"
+      return 1
+    }
+    probe_code=0
+    _jobs_python_find_formula_python "$minimum" "$formula" "$maximum" || probe_code=$?
+    (( probe_code != 0 )) || return 0
+    if (( probe_code == 4 )); then
+      _jobs_python_note '✖ Python 或公式路径归属异常，停止；不覆盖外部解释器。'
+      return 1
+    fi
   fi
   if (( probe_code == 5 )); then
     _jobs_python_note "✖ $formula 的 Python 版本高于业务允许范围（须小于 $maximum）；停止，不尝试无效升级。"
@@ -1711,7 +1800,7 @@ jobs_envupdate_python_preflight() {
       fi
       ;;
   esac
-  jobs_python_ensure 3.11 python@3.13
+  jobs_python_ensure 3.11
 }
 
 jobs_intro_style() {
@@ -1830,7 +1919,7 @@ readonly -a BREW_FORMULAE=(
   pnpm
   python
   python3
-  python-tk@3.14
+  python-tk
   pyinstaller
   pyside
   cocoapods
@@ -1913,7 +2002,8 @@ jobs_update_show_usage() {
 启动时可能要求一次管理员密码，本轮保活，后续命令使用 sudo -n。
 Dart pub 缓存：直接回车保留缓存并更新，输入任意字符后回车先修复缓存再更新。
 后台无交互输入时直接更新，保留 Dart pub 缓存。
-不等待自述确认、逐项选择或收尾重试；未完成项汇总后非零退出。
+直接运行不等待自述确认。经 list 进入先确认，再按需准备 Homebrew。
+默认更新无需逐项选择或收尾重试；未完成项汇总后非零退出。
 需要重新尝试时直接再运行 update；Ctrl+C 可取消本轮。
 
 参数：
@@ -3764,7 +3854,14 @@ brew_cask_local_app_current_version() {
       end
     ' "$cask_name" "$short_version" "$build_version" "${app_path:t}"
 }
-# 封装 jobs_update_brew_formula_one 对应的独立处理逻辑。
+# 从 Homebrew 当前 Python 公式派生同 ABI 的 Tk 公式。
+brew_python_tk_formula() {
+  local python_cellar
+  python_cellar="$(HOMEBREW_NO_AUTO_UPDATE=1 brew --cellar python)" || return $?
+  [[ "$python_cellar" == /* && "${python_cellar:t}" =~ '^python@[0-9]+\.[0-9]+$' ]] || return 1
+  print -r -- "python-tk@${${python_cellar:t}#python@}"
+}
+# 升级已安装公式，并在 Python 换代后补齐用户已使用的 Tk。
 jobs_update_brew_formula_one() {
   local formula_name="$1"
   local install_arg=""
@@ -3775,10 +3872,23 @@ jobs_update_brew_formula_one() {
   fi
   jobs_update_run_brew_update || return $?
 
+  if [[ "$formula_name" == python-tk ]]; then
+    if ! formula_name="$(brew_python_tk_formula)"; then
+      error_echo '无法根据 Homebrew 当前 Python 公式确定 Tk 版本。'
+      return 1
+    fi
+    info_echo "本次 Python Tk 公式：$formula_name"
+  fi
   install_arg="$(brew_formula_install_arg "$formula_name")"
   tap_name="$(brew_formula_tap_name "$formula_name")"
 
   if ! brew list --formula --versions "$formula_name" >/dev/null 2>&1; then
+    if [[ "$formula_name" == python-tk@* ]] &&
+       brew list --formula --versions python >/dev/null 2>&1 &&
+       HOMEBREW_NO_AUTO_UPDATE=1 brew list --formula | /usr/bin/grep -Ex 'python-tk@[0-9]+\.[0-9]+' >/dev/null; then
+      jobs_update_run_brew_adaptive_cmd "补齐当前 Python 的 Tk：$formula_name" plain brew install --formula "$formula_name"
+      return $?
+    fi
     jobs_update_record_skip "未安装 brew formula：${formula_name}，跳过升级。请运行 【MacOS】install.command 补装。"
     return 0
   fi
@@ -4018,13 +4128,44 @@ jobs_update_node_base() {
   fi
 
   if jobs_update_has npm; then
-    jobs_update_run_cmd "升级 npm 自身" npm install -g npm@latest || true
+    jobs_update_run_cmd "升级 npm 自身" npm install -g --engine-strict npm || true
     jobs_update_run_cmd "输出 npm 版本" npm -v || true
   fi
 }
+# 经功能菜单更新 npm 包时，优先复用当前 Node/npm，损坏才找含目标包的健康工具链。
+jobs_update_require_package_npm() {
+  local package_name="$1" candidate search_paths
+  local -a candidate_dirs candidates
+  if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
+    jobs_update_has npm
+    return $?
+  fi
+  if node -e 'require("node:path")' >/dev/null 2>&1 && npm --version >/dev/null 2>&1; then
+    return 0
+  fi
+  search_paths="$(whence -pa npm 2>/dev/null)" || search_paths=''
+  candidates=("${(@f)search_paths}")
+  if [[ -n "${JOBS_HOMEBREW_PREFIX:-}" ]]; then
+    candidate_dirs=("$JOBS_HOMEBREW_PREFIX" "$JOBS_HOMEBREW_PREFIX"/opt/node*(N))
+    for candidate in "${candidate_dirs[@]}"; do candidates+=("$candidate/bin/npm"); done
+  fi
+  for candidate in "${candidates[@]}"; do
+    [[ "$candidate" == /* && -x "$candidate" && -x "${candidate:h}/node" ]] || continue
+    "${candidate:h}/node" -e 'require("node:path")' >/dev/null 2>&1 || continue
+    PATH="${candidate:h}:$PATH" "$candidate" --version >/dev/null 2>&1 || continue
+    PATH="${candidate:h}:$PATH" "$candidate" list -g "$package_name" --depth=0 >/dev/null 2>&1 || continue
+    export PATH="${candidate:h}:$PATH"
+    rehash
+    info_echo "$package_name 复用已通过复检的 npm：$candidate"
+    return 0
+  done
+  return 1
+}
+
 # 封装 jobs_update_npm_quicktype 对应的独立处理逻辑。
 jobs_update_npm_quicktype() {
-  if ! jobs_update_has npm; then
+  [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]] || local -x PATH="$PATH"
+  if ! jobs_update_require_package_npm quicktype; then
     jobs_update_record_skip "npm 不存在，无法更新 quicktype。请先运行 【MacOS】install.command 安装 node。"
     return 0
   fi
@@ -4038,11 +4179,16 @@ jobs_update_npm_quicktype() {
 # 封装 jobs_update_npm_opencli 对应的独立处理逻辑。
 jobs_update_npm_opencli() {
   local package_listing=""
-  if ! jobs_update_has npm; then
+  [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]] || local -x PATH="$PATH"
+  if ! jobs_update_require_package_npm @jackwener/opencli; then
     jobs_update_record_skip "npm 不存在，无法更新 OpenCLI。请先运行 【MacOS】install.command 安装 node。"
     return 0
   fi
 
+  if [[ "${JOBS_LIST_PARENT_MENU:-}" == list ]] && ! npm list -g @jackwener/opencli --depth=0 >/dev/null 2>&1; then
+    jobs_update_record_skip '当前 npm 未检测到已安装的 OpenCLI。' not-applicable
+    return 0
+  fi
   package_listing="$(npm list -g @jackwener/opencli --depth=0 --parseable)" || return $?
   if [[ -z "$package_listing" ]]; then
     jobs_update_record_skip "未检测到 npm 全局包 OpenCLI，跳过升级。请运行 【MacOS】install.command 补装。" not-applicable
@@ -4050,7 +4196,7 @@ jobs_update_npm_opencli() {
   fi
 
   ensure_node_for_opencli || return $?
-  jobs_update_run_npm_global_cmd "更新 npm 全局包 OpenCLI" "@jackwener/opencli" install -g @jackwener/opencli@latest || true
+  jobs_update_run_npm_global_cmd "更新 npm 全局包 OpenCLI" "@jackwener/opencli" install -g --engine-strict @jackwener/opencli || return $?
 
   if jobs_update_has opencli; then
     jobs_update_run_cmd "输出 OpenCLI 版本" opencli --version || true
@@ -4061,14 +4207,15 @@ jobs_update_npm_opencli() {
 }
 # 封装 jobs_update_npm_codegraph 对应的独立处理逻辑。
 jobs_update_npm_codegraph() {
-  if ! jobs_update_has npm; then
+  [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]] || local -x PATH="$PATH"
+  if ! jobs_update_require_package_npm @colbymchenry/codegraph; then
     jobs_update_record_skip "npm 不存在，无法更新 CodeGraph。请先运行 【MacOS】install.command 安装 node。"
     return 0
   fi
 
   if npm list -g @colbymchenry/codegraph --depth=0 >/dev/null 2>&1; then
-    success_echo "检测到 npm 全局包 CodeGraph，开始升级到 npm latest。"
-  elif jobs_update_has codegraph; then
+    success_echo "检测到 npm 全局包 CodeGraph，按当前 Node.js 解析兼容版本。"
+  elif [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]] && jobs_update_has codegraph; then
     warn_echo "检测到 codegraph 命令，但未检测到 npm 全局包 @colbymchenry/codegraph。"
     warm_echo "将尝试用 npm 接管并升级 CodeGraph；如果你想保留非 npm 安装方式，可跳过本项。"
   else
@@ -4076,8 +4223,8 @@ jobs_update_npm_codegraph() {
     return 0
   fi
 
-  if ! jobs_update_run_cmd "更新 npm 全局包 CodeGraph" npm install -g @colbymchenry/codegraph@latest; then
-    warn_echo "CodeGraph npm 升级失败。若日志里是 EACCES 权限问题，请优先修复 npm 全局目录权限，或手动执行：sudo npm install -g @colbymchenry/codegraph@latest"
+  if ! jobs_update_run_cmd "更新 npm 全局包 CodeGraph" npm install -g --engine-strict @colbymchenry/codegraph; then
+    warn_echo "CodeGraph npm 升级失败。若日志里是 EACCES 权限问题，请优先修复 npm 全局目录权限，或手动执行：sudo npm install -g --engine-strict @colbymchenry/codegraph"
     return 0
   fi
 
@@ -4775,7 +4922,7 @@ require 'uri'
 # 仅为本次依赖安装复用真实可用的 Git 链路，不改系统或全局 Git 配置。
 module JobsCocoaPodsNetwork
   PROBE_URL = 'https://github.com/andreamazz/AMPopTip.git'.freeze
-  PROBE_REF = 'refs/tags/4.12.0'.freeze
+  PROBE_REF = 'HEAD'.freeze
   DEFAULT_PROBE_TIMEOUT = 6
   OUTPUT_LIMIT = 4096
   PROXY_KEYS = %w[https_proxy HTTPS_PROXY http_proxy HTTP_PROXY all_proxy ALL_PROXY].freeze
@@ -4798,7 +4945,7 @@ module JobsCocoaPodsNetwork
       route = proxy_route(:explicit, explicit)
       return remember_route(project_root, route) if route && usable?(runner, route, project_root, timeout)
 
-      log('显式 JOBS_POD_PROXY_URL 未通过 Git tag 探测，继续检查当前链路。')
+      log('显式 JOBS_POD_PROXY_URL 未通过 Git HEAD 探测，继续检查当前链路。')
     elsif !explicit.empty?
       log('JOBS_POD_PROXY_URL 格式无效，继续检查当前链路；未输出代理内容。')
     end
@@ -4813,7 +4960,7 @@ module JobsCocoaPodsNetwork
     selected = results.find { |_route, successful| successful }
     return remember_route(project_root, selected.first) if selected
 
-    log('当前链路和已配置代理均未通过 Git tag 探测；继续交给源码归档回退及 CocoaPods，不代表安装成功。')
+    log('当前链路和已配置代理均未通过 Git HEAD 探测；继续交给源码归档回退及 CocoaPods，不代表安装成功。')
     @results[project_root] = :unavailable
   rescue StandardError
     log('网络适配未完成，保留现有环境继续安装；未输出可能含凭据的错误内容。')
@@ -4901,7 +5048,7 @@ module JobsCocoaPodsNetwork
     false
   end
 
-  # Git 协议必须返回指定 tag 的对象 ID，HTTP 首页成功不能代替此检查。
+  # 核对 Git 协议返回的远端默认分支对象 ID。
   def git_route_usable?(environment:, project_root:, timeout:)
     environment = environment.merge(
       'GIT_TERMINAL_PROMPT' => '0', 'GCM_INTERACTIVE' => 'never',
@@ -5555,7 +5702,7 @@ update() {
     (( ran_count++ ))
   fi
 
-  if jobs_update_prompt_run "是否更新 npm 全局包 CodeGraph？" "对应 【MacOS】install.command：npm 全局包 CodeGraph；执行 npm install -g @colbymchenry/codegraph@latest，并刷新 Agent 配置。"; then
+  if jobs_update_prompt_run "是否更新 npm 全局包 CodeGraph？" "对应 【MacOS】install.command：按当前 Node.js 解析兼容的 npm 全局包 CodeGraph，并刷新 Agent 配置。"; then
     jobs_update_run_selected_step "npm CodeGraph 更新" jobs_update_npm_codegraph
     (( ran_count++ ))
   fi
@@ -5677,7 +5824,7 @@ show_script_intro_and_wait() {
   print -r -- '核心用途：自动维护 macOS 开发工具、语言运行时和已安装依赖。' | jobs_intro_style body
   print -r -- '运行策略：终端 update 与右键 update 均默认低打扰，不需要附加参数或逐项确认。' | jobs_intro_style body
   print -r -- '管理员权限：启动时可能输入一次系统密码，本轮保活，后续使用 sudo -n；不保存密码。' | jobs_intro_style body
-  print -r -- 'Python 环境：自动维护 Homebrew 运行时和必要依赖，不替换系统 Python。' | jobs_intro_style body
+  print -r -- 'Python 环境：自动维护 Homebrew 运行时和必要依赖，Tk 公式随 Homebrew Python 解析，不替换系统 Python。' | jobs_intro_style body
   print -r -- 'Flutter：已配置的独立全局 SDK 升至当前频道最新版本；没有则跳过且不安装，项目 FVM SDK 保持不变。' | jobs_intro_style body
   print -r -- 'Dart pub：直接回车保留缓存并更新，输入任意字符后回车先修复缓存再更新。后台沿用缓存。' | jobs_intro_style body
   print -r -- "缓存修复可能重新下载包，终端及日志每 ${JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS} 秒报告用时。" | jobs_intro_style body
@@ -5686,7 +5833,13 @@ show_script_intro_and_wait() {
   print -r -- '影响范围：系统更新、已安装工具、用户 Shell 配置、SDK 和包缓存；不自动打开下载页面。' | jobs_intro_style body
   print -r -- "日志位置：${LOG_FILE}（开始执行后记录）。" | jobs_intro_style body
   print -r -- '取消方式：按 Ctrl+C 终止；已完成的更新不会自动回滚。' | jobs_intro_style body
+  if [[ "${JOBS_LIST_PARENT_MENU:-}" == list ]]; then
+    print -r -- '功能菜单：确认后检查默认更新所需的 Homebrew，缺失时按所选位置准备，再复检并继续。' | jobs_intro_style body
+  fi
   print -r -- '============================================================================' | jobs_intro_style title
+  if [[ "${JOBS_LIST_PARENT_MENU:-}" == list ]]; then
+    jobs_list_intro_read -r || return $?
+  fi
   JOBS_UPDATE_ENTRY_READY=1
 }
 # 参数有效后初始化本轮日志；帮助和错误入口均不写文件。
@@ -5703,6 +5856,13 @@ jobs_update_prepare_confirmed_run() {
 # 按参数解析结果执行更新并保留实际退出码。
 jobs_update_run_confirmed_flow() {
   (( JOBS_UPDATE_ENTRY_READY == 1 )) || return "$JOBS_UPDATE_ENTRY_EXIT_CODE"
+  if [[ "${JOBS_LIST_PARENT_MENU:-}" == list ]]; then
+    if ! JOBS_HOMEBREW_BIN="$(jobs_brew_find)"; then
+      ( jobs_brew_install_or_exit ) || return $?
+      JOBS_HOMEBREW_BIN="$(jobs_brew_find)" || return $?
+    fi
+    jobs_brew_activate || return $?
+  fi
   jobs_update_main "$@"
 }
 # 编排只读自述、有效入口初始化和默认更新流程。

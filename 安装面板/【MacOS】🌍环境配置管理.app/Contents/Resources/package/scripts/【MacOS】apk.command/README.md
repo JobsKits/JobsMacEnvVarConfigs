@@ -16,12 +16,12 @@
 | --- | --- |
 | 项目选择 | 当前目录须有 `lib/` 和 `pubspec.yaml`；不符合时循环询问路径，输入 `q` 退出 |
 | 构建准备 | 自动调用 `buildCheck -y`，执行清理、按锁文件时间判断是否 `pub get`，并运行 doctor |
-| Flutter 版本 | 读取项目 FVM 配置；未绑定时获取 stable 版本列表，菜单选择或使用最新项，并写入 `.fvmrc`、`.fvm/fvm_config.json`、`.fvm/version` |
-| 工具准备 | 缺少 FVM 时用 Dart 全局激活；随后运行 `fvm install` / `fvm use --force`。要求已安装 JDK 17 和 jenv，写项目 `.java-version` 并设置当前构建 Java 环境 |
+| Flutter 版本 | 按项目 FVM 声明准备 SDK；未绑定时使用健康的 Flutter，缺失时自动安装并复检 |
+| 工具准备 | 缺失时自动补齐 JDK 17、Android SDK 命令行工具与 Platform Tools；Google SDK 许可由本人处理，项目指定的 API 和 Build Tools 由 Gradle 获取 |
 | 子插件 | 存在 `plugins/htprotect/pubspec.yaml` 时额外在该插件执行 `pub get`，否则提示跳过 |
 | 产物 | 固定执行 `build apk --release`；成功后打开工程 `build/app/outputs/` |
 
-此入口会联网、清理项目产物、准备 SDK / 依赖及写入项目版本绑定；不是只读体检。构建模式固定为 release，没有在此入口实现 flavor 或额外构建参数解析。实际签名和 Android 构建配置由目标工程负责。
+此入口会联网、清理项目产物、准备 SDK 和依赖。构建模式固定为 release，没有在此入口实现 flavor 或额外构建参数解析。实际签名和 Android 构建配置由目标工程负责。
 
 该脚本适合 `.command` 双击运行，也可以在终端中执行。启动后的说明展示、依赖检查和核心流程都写在脚本内部。
 

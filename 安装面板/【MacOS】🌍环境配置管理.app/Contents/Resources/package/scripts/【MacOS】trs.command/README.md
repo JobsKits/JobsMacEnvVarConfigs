@@ -33,6 +33,8 @@ trs [参数...]
 
 设置与语言列表使用 [**fzf**](https://formulae.brew.sh/formula/fzf)。语言页按 `←` 返回设置并保留原语言，设置页按 `←` 或 `Esc` 返回翻译；语言页按 `Esc` 取消本次设置并返回翻译。返回、空选和取消不会保存配置或准备语言资源。
 
+翻译时优先复用符合当前参数要求的 `translate`。在兼容的 macOS 上缺失时检查 Apple 开发工具，并获取源码、构建和复检 CLI。只有进入设置菜单时才补齐缺失的 `fzf`。语言资源由 macOS 翻译管理，按系统提示下载和授权。
+
 ## 四、结构约定 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
 运行时说明和核心流程已经写在 `【MacOS】trs.command` 内部，不依赖同级 `README.md`。

@@ -12,10 +12,10 @@
 
 执行 Flutter iOS release 构建，并打开输出目录。
 
-- 先自动调用 `buildCheck -y`，按其默认规则清理工程、获取依赖并执行 doctor。
+- 选定工程后准备完整 Xcode、iOS SDK，以及 Podfile 需要的 CocoaPods，再调用 `buildCheck -y` 执行项目预检。
 - 校验当前目录的 `lib/` 和 `pubspec.yaml`；不是工程时循环询问路径，输入 `q` 取消。
 - 使用项目 Flutter 路由执行 `build ipa --release`，成功后打开工程 `build/ios/ipa/`。
-- 需要 macOS、完整 Xcode、可用的 Flutter 和工程已有的签名 / 导出配置；此入口不生成证书、不提供签名选择菜单，也没有 flavor 或任意构建参数解析。
+- 缺失的 Flutter 按项目配置补齐。Apple 许可、账号授权、签名和导出配置由本人或现有工程提供。
 - 清理会影响现有构建缓存，依赖准备可能联网。命令失败时保留非零结果，不把仅有目录当作 IPA 已成功生成。
 
 该脚本适合 `.command` 双击运行，也可以在终端中执行。启动后的说明展示、依赖检查和核心流程都写在脚本内部。

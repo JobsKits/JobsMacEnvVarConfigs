@@ -20,9 +20,11 @@ class PromptStyleTests < Minitest::Test
         source = File.read(script)
         block = source[/^# JOBS_INPUT_CHOICE_STYLE_BEGIN\n.*?^# JOBS_INPUT_CHOICE_STYLE_END/m]
         read = source[/^jobs_xcode_read\(\) \{\n.*?^\}/m]
-        raise 'missing prompt definitions' unless block && read
+        discard = source[/^jobs_clean_discard_pending_input\(\) \(\n.*?^\)/m]
+        prepare = source[/^jobs_clean_prepare_line_prompt\(\) \{\n.*?^\}/m]
+        raise 'missing prompt definitions' unless block && discard && prepare && read
         definitions = File.join(directory, 'definitions.zsh')
-        File.write(definitions, block + "\n" + read + "\n")
+        File.write(definitions, [block, discard, prepare, read].join("\n") + "\n")
         yield directory, definitions
       end
     end

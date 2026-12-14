@@ -1,8 +1,8 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】gif.command
-# - 核心用途：执行“gif”对应的自动化任务。
-# - 影响范围：可能修改当前项目、用户环境或脚本指定的目标。
+# - 核心用途：录制当前终端或全屏，导出 GIF / MP4；也可重新转换已有录制。
+# - 影响范围：按所选操作复用健康的录制／转码工具，只在缺失或损坏时通过 Homebrew 自动补齐。
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 
 # >>> Jobs terminal style protection v1 >>>
@@ -528,7 +528,8 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -537,12 +538,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -827,6 +843,61 @@ jobs_prompt_format() {
   '
 }
 # read 的命令替换会使 stdout 成为管道，按输入与提示所在 stderr 判断终端。
+# 把终端左键作为导航动作，已输入的内容不能落入执行确认。
+# 退页后等当前按键队列安静，再显示上一页，避免旧回车确认新页面。
+jobs_config_drain_input() {
+    [[ -t 0 || -t 2 ]] || return 0
+    local pending_key='' started=$SECONDS
+    while IFS= read -r -s -k 1 -t 0.15 pending_key 2>/dev/null; do
+        [[ "$pending_key" != $'\003' && "$pending_key" != $'\004' ]] || return 130
+        (( SECONDS - started < 2 )) || return 130
+    done
+    return 0
+}
+
+# 终端的普通、应用光标和带修饰键的左方向键共用返回动作。
+jobs_config_bind_left() {
+    local keymap="$1" widget="$2" modifier
+    bindkey -M "$keymap" $'\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\eOD' "$widget" &&
+        bindkey -M "$keymap" $'\e\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\e\eOD' "$widget" || return 1
+    for modifier in {2..8}; do
+        bindkey -M "$keymap" $'\e[1;'"$modifier"D "$widget" || return 1
+    done
+}
+
+jobs_config_back_widget() {
+  config_back_requested=1
+  BUFFER=""
+  zle accept-line
+}
+
+jobs_read_config_answer() {
+  local prompt="${1//\%/%%}" keymap=jobs-config-answer
+  local config_back_requested=0 result_code=0 KEYTIMEOUT=30
+  if [[ ! -t 0 ]]; then
+    IFS= read -r "answer?$1"
+    return $?
+  fi
+  if jobs_prompt_color_ready; then
+    prompt=$'%{\033[1;31m%}'"$prompt"$'%{\033[0m%}'
+  fi
+  zle -N jobs_config_back_widget || return 1
+  bindkey -N "$keymap" emacs || return 1
+  jobs_config_bind_left "$keymap" jobs_config_back_widget &&
+    bindkey -M "$keymap" '^I' self-insert &&
+    vared -e -M "$keymap" -m "$keymap" -p "$prompt" answer || result_code=$?
+  bindkey -D "$keymap"
+  zle -D jobs_config_back_widget
+  if (( config_back_requested )); then
+    jobs_config_drain_input || return $?
+    return 10
+  fi
+  [[ "$answer" != *$'\e'* ]] || return 130
+  return "$result_code"
+}
+
 jobs_prompt_render() {
   local jobs_prompt_color=0
   if [ -t 0 ] && [ -t 2 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
@@ -1374,6 +1445,7 @@ VIDEO_FILE=""
 SCREEN_MOV_FILE=""
 META_FILE=""
 RECORD_ZDOTDIR=""
+ASCIINEMA_BIN=""
 AGG_BIN=""
 FFMPEG_BIN=""
 SCREENCAPTURE_BIN=""
@@ -1432,15 +1504,11 @@ show_intro_if_double_clicked() {
   warn_echo "结束录制：录制过程中按 Ctrl-C。" | jobs_intro_style body
   echo "" | jobs_intro_style body
   gray_echo "输出默认路径：~/Desktop/Gif@YYYY.MM.DD HH:MM:SS" | jobs_intro_style body
-  gray_echo "依赖工具：Homebrew、asciinema、agg、ffmpeg；全屏录制额外使用 macOS 自带 screencapture。" | jobs_intro_style body
+  gray_echo "终端录制使用 asciinema / agg；需要视频转码时使用 FFmpeg；全屏录制使用 macOS 自带 screencapture。" | jobs_intro_style body
   echo "" | jobs_intro_style body
   print -u2 -r -- "$(jobs_prompt_render "按回车继续...")"
   local _answer=""
   IFS= jobs_list_intro_read -r _answer
-}
-# 解析并返回后续流程需要的目标信息。
-get_cpu_arch() {
-  uname -m
 }
 # 封装 trim_text 对应的独立处理逻辑。
 trim_text() {
@@ -1450,25 +1518,22 @@ trim_text() {
 }
 # 封装 normalize_dragged_path 对应的独立处理逻辑。
 normalize_dragged_path() {
-  local raw="$1"
+  local raw="$1" candidate=""
+  local -a words
   raw="$(trim_text "$raw")"
   raw="${raw%$'\r'}"
-
-  raw="${raw#\"}"
-  raw="${raw%\"}"
-  raw="${raw#\'}"
-  raw="${raw%\'}"
-
-  raw="${raw/#\~/$HOME}"
-  raw="${raw//\\ / }"
-  raw="${raw//\\(/(}"
-  raw="${raw//\\)/)}"
-  raw="${raw//\\&/&}"
-  raw="${raw//\\'/'}"
-  raw="${raw//\\\"/\"}"
-  raw="${raw%/}"
-
-  printf "%s" "$raw"
+  if [[ -e "$raw" ]]; then
+    candidate="$raw"
+  else
+    words=(${(z)raw})
+    (( ${#words} == 1 )) || return 1
+    candidate="${(Q)words[1]}"
+  fi
+  case "$candidate" in
+    '~') candidate="$HOME" ;;
+    '~/'*) candidate="$HOME/${candidate#\~/}" ;;
+  esac
+  printf "%s" "$candidate"
 }
 # 检查当前运行条件是否满足后续流程要求。
 is_positive_int() {
@@ -1531,40 +1596,6 @@ save_config() {
     printf "GIF_SCREEN_GIF_WIDTH=%s\n" "$(quote_value "$GIF_SCREEN_GIF_WIDTH")"
   } > "$CONFIG_FILE"
 }
-# 封装 refresh_brew_shellenv 对应的独立处理逻辑。
-refresh_brew_shellenv() {
-  JOBS_HOMEBREW_BIN="$(jobs_brew_find)" || return 1
-  jobs_brew_activate
-}
-# 封装 inject_shellenv_block 对应的独立处理逻辑。
-inject_shellenv_block() {
-  local profile_file="$1"
-  local shellenv_cmd="$2"
-  local id="Homebrew"
-  local header="# >>> ${id} 环境变量 >>>"
-  local footer="# <<< ${id} 环境变量 <<<"
-
-  if [[ -z "$profile_file" || -z "$shellenv_cmd" ]]; then
-    error_echo "缺少参数：inject_shellenv_block <profile_file> <shellenv_cmd>"
-    return 1
-  fi
-
-  touch "$profile_file"
-
-  if grep -Fq "$shellenv_cmd" "$profile_file"; then
-    info_echo "Homebrew shellenv 已存在：$profile_file"
-    return 0
-  fi
-
-  {
-    echo ""
-    echo "$header"
-    echo "$shellenv_cmd"
-    echo "$footer"
-  } >> "$profile_file"
-
-  success_echo "已写入 Homebrew shellenv：$profile_file"
-}
 # 收集并校验用户输入，决定后续执行路径。
 prompt_homebrew_update() {
   info_echo "Homebrew 已安装。是否执行更新？"
@@ -1572,7 +1603,7 @@ prompt_homebrew_update() {
   jobs_prompt_output echo "👉 输入任意字符后回车：执行 brew update && brew upgrade && brew cleanup && brew doctor && brew -v"
 
   local confirm=""
-  IFS= read -r confirm
+  IFS= read -r confirm || return 130
 
   if [[ -z "$confirm" ]]; then
     note_echo "已选择跳过 Homebrew 更新"
@@ -1580,107 +1611,67 @@ prompt_homebrew_update() {
   fi
 
   info_echo "正在更新 Homebrew..."
-  brew update  || { error_echo "brew update 失败"; return 1; }
-  brew upgrade || { error_echo "brew upgrade 失败"; return 1; }
-  brew cleanup || { error_echo "brew cleanup 失败"; return 1; }
-  brew doctor  || { warn_echo "brew doctor 有警告/错误，请按提示处理"; }
-  brew -v      || { warn_echo "打印 brew 版本失败，可忽略"; }
+  "$JOBS_HOMEBREW_BIN" update  || { error_echo "brew update 失败"; return 1; }
+  "$JOBS_HOMEBREW_BIN" upgrade || { error_echo "brew upgrade 失败"; return 1; }
+  "$JOBS_HOMEBREW_BIN" cleanup || { error_echo "brew cleanup 失败"; return 1; }
+  "$JOBS_HOMEBREW_BIN" doctor  || { warn_echo "brew doctor 有警告/错误，请按提示处理"; }
+  "$JOBS_HOMEBREW_BIN" -v      || { warn_echo "打印 brew 版本失败，可忽略"; }
   success_echo "Homebrew 已更新"
 }
-# 执行对应的环境配置或同步处理。
-install_homebrew() {
-  local allow_update="${1:-false}"
-  local arch="$(get_cpu_arch)"
-  local shell_name="${SHELL##*/}"
-  local profile_file=""
-  local brew_bin=""
-  local shellenv_cmd=""
-
-  if ! refresh_brew_shellenv; then
-    warn_echo "未检测到 Homebrew，准备安装...（架构：$arch）"
-
-    if [[ "$arch" == "arm64" ]]; then
-      jobs_brew_install_or_exit || {
-        error_echo "Homebrew 安装失败（arm64）"
-        exit 1
-      }
-      brew_bin="${JOBS_HOMEBREW_BIN:-$(jobs_brew_find 2>/dev/null || true)}"
-    else
-      jobs_brew_install_or_exit || {
-        error_echo "Homebrew 安装失败（x86_64）"
-        exit 1
-      }
-      brew_bin="${JOBS_HOMEBREW_BIN:-$(jobs_brew_find 2>/dev/null || true)}"
-    fi
-
-    success_echo "Homebrew 安装成功"
-
-    shellenv_cmd="eval \"\$(${brew_bin} shellenv)\""
-    case "$shell_name" in
-      zsh)  profile_file="$HOME/.zprofile" ;;
-      bash) profile_file="$HOME/.bash_profile" ;;
-      *)    profile_file="$HOME/.profile" ;;
-    esac
-
-    inject_shellenv_block "$profile_file" "$shellenv_cmd"
-    eval "$("$brew_bin" shellenv)"
-    return 0
-  fi
-
-  [[ "$allow_update" == "true" ]] || return 0
-  prompt_homebrew_update
-}
-# 检查当前运行条件是否满足后续流程要求。
+# 根据真实录制或转码步骤，体检并修复必要的工具。
 ensure_dependencies() {
-  local allow_update="${1:-false}"
-  local mode="${2:-terminal}"
+  local allow_update="$1" mode="$2" operation="${3:-record}"
+  local package destination candidate action
+  local -a packages=()
 
-  install_homebrew "$allow_update"
-  refresh_brew_shellenv || {
-    error_echo "Homebrew shellenv 生效失败"
-    exit 1
-  }
+  case "$mode" in
+    terminal)
+      packages=(agg)
+      [[ "$operation" != record ]] || packages+=(asciinema)
+      [[ "$GIF_VIDEO_ENABLED" != true ]] || packages+=(ffmpeg)
+      ;;
+    screen)
+      packages=(ffmpeg)
+      if [[ "$operation" == record ]]; then
+        SCREENCAPTURE_BIN="$(find_system_tool screencapture)" || {
+          error_echo "未找到 macOS 自带 screencapture，无法全屏录制。"
+          return 1
+        }
+      fi
+      ;;
+    *)
+      error_echo "未知录制模式：$mode"
+      return 1
+      ;;
+  esac
 
-  local -a missing_packages
-  missing_packages=()
+  if [[ "$allow_update" == true ]] && JOBS_HOMEBREW_BIN="$(jobs_brew_find)"; then
+    jobs_brew_activate || return $?
+    prompt_homebrew_update || return $?
+  fi
 
-  if [[ "$mode" == "terminal" ]]; then
-    command -v asciinema >/dev/null 2>&1 || missing_packages+=("asciinema")
-    command -v agg >/dev/null 2>&1 || missing_packages+=("agg")
-    command -v ffmpeg >/dev/null 2>&1 || missing_packages+=("ffmpeg")
-  elif [[ "$mode" == "screen" ]]; then
-    command -v ffmpeg >/dev/null 2>&1 || missing_packages+=("ffmpeg")
-    if [[ ! -x "/usr/sbin/screencapture" ]] && ! command -v screencapture >/dev/null 2>&1; then
-      error_echo "未找到 macOS 自带 screencapture，无法全屏录制"
-      exit 1
+  for package in "${packages[@]}"; do
+    destination="${(U)package}_BIN"
+    if ! candidate="$(find_tool "$package")"; then
+      jobs_brew_install_or_exit || return $?
+      if ! candidate="$(find_tool "$package")"; then
+        action=install
+        if HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" list --formula "$package" >/dev/null 2>&1; then
+          action=reinstall
+        fi
+        info_echo "$package 未就绪，执行 brew $action --formula $package。"
+        HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
+          "$JOBS_HOMEBREW_BIN" "$action" --formula "$package" || return $?
+        rehash
+        candidate="$(find_tool "$package")" || {
+          error_echo "$package 安装或修复后复检失败。"
+          return 1
+        }
+      fi
     fi
-  else
-    error_echo "未知录制模式：$mode"
-    exit 1
-  fi
-
-  if (( ${#missing_packages[@]} == 0 )); then
-    if [[ "$mode" == "terminal" ]]; then
-      success_echo "终端录制依赖已就绪：asciinema / agg / ffmpeg"
-    else
-      success_echo "全屏录制依赖已就绪：screencapture / ffmpeg"
-    fi
-    return 0
-  fi
-
-  warn_echo "缺少依赖：${missing_packages[*]}"
-  info_echo "正在通过 Homebrew 安装缺失依赖..."
-  brew install "${missing_packages[@]}" || {
-    error_echo "依赖安装失败：${missing_packages[*]}"
-    exit 1
-  }
-
-  if [[ "$mode" == "terminal" ]]; then
-    command -v asciinema >/dev/null 2>&1 || { error_echo "asciinema 安装后仍不可用"; exit 1; }
-    command -v agg >/dev/null 2>&1 || { error_echo "agg 安装后仍不可用"; exit 1; }
-  fi
-  command -v ffmpeg >/dev/null 2>&1 || { error_echo "ffmpeg 安装后仍不可用"; exit 1; }
-  success_echo "录制依赖安装完成"
+    typeset -g "$destination=$candidate"
+    success_echo "$package 已通过运行检查：$candidate"
+  done
 }
 # 封装 assert_writable_dir 对应的独立处理逻辑。
 assert_writable_dir() {
@@ -1719,7 +1710,7 @@ make_unique_output_dir() {
     index=$((index + 1))
   done
 
-  mkdir -p "$candidate"
+  mkdir -p "$candidate" || return 1
   printf "%s" "$candidate"
 }
 # 封装 set_output_files 对应的独立处理逻辑。
@@ -1763,7 +1754,7 @@ prompt_launch_mode() {
   jobs_prompt_output info_echo "输入任意字符后回车：进入设置菜单，可选择全屏录制。"
   echo ""
   printf "选择 > " | tee -a "$LOG_FILE"
-  IFS= read -r input
+  IFS= read -r input || return 1
 
   if [[ -z "$input" ]]; then
     SETTINGS_MENU="false"
@@ -1776,7 +1767,7 @@ prompt_launch_mode() {
 }
 # 收集并校验用户输入，决定后续执行路径。
 prompt_record_mode() {
-  local input=""
+  local input="" answer=""
 
   GIF_RECORD_MODE="terminal"
 
@@ -1790,8 +1781,9 @@ prompt_record_mode() {
   echo ""
 
   while true; do
-    printf "录制模式 > " | tee -a "$LOG_FILE"
-    IFS= read -r input
+    answer=""
+    jobs_read_config_answer "录制模式；← 返回启动选择 > " || return $?
+    input="$answer"
     input="$(trim_text "$input")"
 
     case "$input" in
@@ -1814,11 +1806,9 @@ prompt_record_mode() {
 # 收集并校验用户输入，决定后续执行路径。
 prompt_output_path() {
   local default_parent="$HOME/Desktop"
-  local input=""
+  local input="" answer=""
   local candidate=""
   local timestamp="$(date '+%Y.%m.%d %H:%M:%S')"
-
-  mkdir -p "$default_parent"
 
   bold_echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
   bold_echo "      输出路径配置"
@@ -1831,8 +1821,9 @@ prompt_output_path() {
   echo ""
 
   while true; do
-    printf "输出父目录 > " | tee -a "$LOG_FILE"
-    IFS= read -r input
+    answer=""
+    jobs_read_config_answer "输出父目录；← 返回录制模式 > " || return $?
+    input="$answer"
 
     if [[ -z "$input" ]]; then
       candidate="$default_parent"
@@ -1840,10 +1831,9 @@ prompt_output_path() {
       candidate="$(normalize_dragged_path "$input")"
     fi
 
-    if assert_writable_dir "$candidate"; then
-      GIF_OUTPUT_PARENT="$candidate"
-      set_output_files "$(make_unique_output_dir "$GIF_OUTPUT_PARENT" "$timestamp")"
-      success_echo "输出目录已确认：$OUTPUT_DIR"
+    if [[ -d "$candidate" && -w "$candidate" ]] ||
+      [[ -z "$input" && ! -e "$candidate" && ! -L "$candidate" && -w "$HOME" ]]; then
+      recording_parent="$candidate"
       return 0
     fi
 
@@ -1917,13 +1907,14 @@ prompt_custom_value() {
   local label="$2"
   local validator="$3"
   local current=""
-  local input=""
+  local input="" answer=""
 
   eval "current=\"\${${var_name}}\""
 
   while true; do
-    printf "%s [%s] > " "$label" "$current" | tee -a "$LOG_FILE"
-    IFS= read -r input
+    answer=""
+    jobs_read_config_answer "$label [$current]；← 返回上一页配置 > " || return $?
+    input="$answer"
 
     if [[ -z "$input" ]]; then
       return 0
@@ -1965,29 +1956,46 @@ prompt_custom_value() {
 # 收集并校验用户输入，决定后续执行路径。
 prompt_custom_quality() {
   jobs_prompt_output info_echo "自定义品质；每一项直接回车代表保留当前值。"
-  prompt_custom_value GIF_THEME "主题" theme
-  prompt_custom_value GIF_FONT_SIZE "字体大小" int
-  prompt_custom_value GIF_LINE_HEIGHT "行高" number
-  prompt_custom_value GIF_SPEED "播放速度" number
-  prompt_custom_value GIF_IDLE_TIME_LIMIT "GIF 空闲压缩秒数" number
-  prompt_custom_value GIF_REC_IDLE_LIMIT "录制空闲压缩秒数" number
-  prompt_custom_value GIF_FPS_CAP "FPS 上限" int
-  prompt_custom_value GIF_LAST_FRAME_DURATION "末帧停留秒数" number
-  prompt_custom_value GIF_RENDERER "渲染器 swash/resvg" renderer
-  prompt_custom_value GIF_TEXT_FONT_FAMILY "字体族" text
-  prompt_custom_value GIF_NO_LOOP "是否不循环 true/false" bool
-  prompt_custom_value GIF_VIDEO_ENABLED "是否生成 MP4 true/false" bool
-  prompt_custom_value GIF_VIDEO_CRF "MP4 CRF 数值" int
-  prompt_custom_value GIF_VIDEO_PRESET "MP4 preset" preset
-  prompt_custom_value GIF_SCREEN_COUNTDOWN "全屏录制倒计时秒数" int
-  prompt_custom_value GIF_SCREEN_SHOW_CURSOR "全屏录制是否显示鼠标 true/false" bool
-  prompt_custom_value GIF_SCREEN_FPS "全屏 GIF FPS" int
-  prompt_custom_value GIF_SCREEN_GIF_WIDTH "全屏 GIF 宽度像素，输入 0 表示不缩放" nonnegative_int
-  prompt_custom_value GIF_CLEAR_AFTER_FINISH "结束后清屏 true/false" bool
+  local index=1 result_code=0 field="" label="" validator=""
+  local -a fields=(
+    'GIF_THEME|主题|theme'
+    'GIF_FONT_SIZE|字体大小|int'
+    'GIF_LINE_HEIGHT|行高|number'
+    'GIF_SPEED|播放速度|number'
+    'GIF_IDLE_TIME_LIMIT|GIF 空闲压缩秒数|number'
+    'GIF_REC_IDLE_LIMIT|录制空闲压缩秒数|number'
+    'GIF_FPS_CAP|FPS 上限|int'
+    'GIF_LAST_FRAME_DURATION|末帧停留秒数|number'
+    'GIF_RENDERER|渲染器 swash/resvg|renderer'
+    'GIF_TEXT_FONT_FAMILY|字体族|text'
+    'GIF_NO_LOOP|是否不循环 true/false|bool'
+    'GIF_VIDEO_ENABLED|是否生成 MP4 true/false|bool'
+    'GIF_VIDEO_CRF|MP4 CRF 数值|int'
+    'GIF_VIDEO_PRESET|MP4 preset|preset'
+    'GIF_SCREEN_COUNTDOWN|全屏录制倒计时秒数|int'
+    'GIF_SCREEN_SHOW_CURSOR|全屏录制是否显示鼠标 true/false|bool'
+    'GIF_SCREEN_FPS|全屏 GIF FPS|int'
+    'GIF_SCREEN_GIF_WIDTH|全屏 GIF 宽度像素，输入 0 表示不缩放|nonnegative_int'
+    'GIF_CLEAR_AFTER_FINISH|结束后清屏 true/false|bool'
+  )
+  while (( index <= ${#fields} )); do
+    IFS='|' read -r field label validator <<< "${fields[index]}"
+    result_code=0
+    prompt_custom_value "$field" "$label" "$validator" || result_code=$?
+    case "$result_code" in
+      10)
+        (( index > 1 )) || return 10
+        (( index -= 1 ))
+        ;;
+      0) (( index += 1 )) ;;
+      *) return "$result_code" ;;
+    esac
+  done
+  return 0
 }
 # 收集并校验用户输入，决定后续执行路径。
 prompt_quality() {
-  local input=""
+  local input="" answer=""
 
   echo ""
   bold_echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -2003,8 +2011,9 @@ prompt_quality() {
   echo ""
 
   while true; do
-    printf "品质选择 > " | tee -a "$LOG_FILE"
-    IFS= read -r input
+    answer=""
+    jobs_read_config_answer "品质选择；← 返回输出父目录 > " || return $?
+    input="$answer"
     input="$(trim_text "$input")"
 
     case "$input" in
@@ -2028,7 +2037,10 @@ prompt_quality() {
         return 0
         ;;
       4)
-        prompt_custom_quality
+        local result_code=0
+        prompt_custom_quality || result_code=$?
+        (( result_code == 10 )) && continue
+        (( result_code == 0 )) || return "$result_code"
         success_echo "自定义品质配置完成"
         return 0
         ;;
@@ -2119,15 +2131,24 @@ write_latest_path() {
     printf "SCREEN_MOV_FILE=%s\n" "$SCREEN_MOV_FILE"
   } > "$LATEST_FILE"
 }
-# 解析并返回后续流程需要的目标信息。
+# 体检真实 CLI，跳过 PATH 中不可执行的旧版本。
 find_tool() {
-  local name="$1"
-  local value=""
-  value="$(command -v "$name" 2>/dev/null || true)"
-  [[ -n "$value" ]] || value="/opt/homebrew/bin/$name"
-  [[ -x "$value" ]] || value="/usr/local/bin/$name"
-  [[ -x "$value" ]] || return 1
-  printf "%s" "$value"
+  local name="$1" candidate prefix argument=--version
+  local -a candidates=("${(@f)$(whence -pa "$name")}")
+  [[ "$name" != ffmpeg ]] || argument=-version
+  for prefix in "${JOBS_HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local "${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}"; do
+    [[ -n "$prefix" ]] || continue
+    candidates+=("$prefix/bin/$name" "$prefix/opt/$name/bin/$name")
+  done
+  for candidate in "${candidates[@]}"; do
+    [[ -x "$candidate" ]] && "$candidate" "$argument" >/dev/null 2>&1 || continue
+    if [[ "$name" == asciinema ]]; then
+      "$candidate" rec --help >/dev/null 2>&1 || continue
+    fi
+    print -r -- "$candidate"
+    return 0
+  done
+  return 1
 }
 # 解析并返回后续流程需要的目标信息。
 find_system_tool() {
@@ -2488,7 +2509,7 @@ start_terminal_recording() {
   sleep 0.15
 
   # Ctrl-C 用来结束 asciinema 录制；这里不设置额外 trap，避免提前打断后续转码。
-  if ! ASCIINEMA_REC=1 asciinema rec -q --overwrite --idle-time-limit "$GIF_REC_IDLE_LIMIT" --command "$record_command" "$CAST_FILE"; then
+  if ! ASCIINEMA_REC=1 "$ASCIINEMA_BIN" rec -q --overwrite --idle-time-limit "$GIF_REC_IDLE_LIMIT" --command "$record_command" "$CAST_FILE"; then
     echo "[gif] asciinema rec 已结束或被 Ctrl-C 中断，继续执行转码" >> "$LOG_FILE"
   fi
 }
@@ -2579,15 +2600,15 @@ repair_from_path() {
     return 1
   fi
 
-  ensure_dependencies false "$GIF_RECORD_MODE"
+  ensure_dependencies false "$GIF_RECORD_MODE" repair || return $?
   finish_recording
 }
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
   print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
   print -r -- '脚本名称：【MacOS】gif.command' | jobs_intro_style title
-  print -r -- '核心用途：执行“gif”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
+  print -r -- '核心用途：录制当前终端或全屏，导出 GIF / MP4；也可重新转换已有录制。' | jobs_intro_style body
+  print -r -- '影响范围：按所选操作复用健康的录制／转码工具，只在缺失或损坏时通过 Homebrew 自动补齐。' | jobs_intro_style body
   print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
   print -r -- '============================================================================' | jobs_intro_style title
   if [[ ! -t 0 ]]; then
@@ -2597,6 +2618,50 @@ show_script_intro_and_wait() {
   jobs_list_intro_read -r "?$(jobs_prompt_render "👉 已了解脚本用途与影响，按回车继续；按 Ctrl+C 取消：")" _
 }
 # 执行入口下沉后的完整业务流程和控制逻辑。
+# 在写入配置或开始录制之前收集所有选择。
+collect_recording_config() {
+  local page=launch result_code=0 recording_parent="" output=""
+  while true; do
+    result_code=0
+    case "$page" in
+      launch)
+        prompt_launch_mode || return $?
+        if [[ "$SETTINGS_MENU" != true ]]; then
+          GIF_RECORD_MODE=terminal
+          prepare_default_output_path
+          return $?
+        fi
+        page=mode
+        ;;
+      mode)
+        prompt_record_mode || result_code=$?
+        if (( result_code == 10 )); then page=launch; continue; fi
+        (( result_code == 0 )) || return "$result_code"
+        page=directory
+        ;;
+      directory)
+        prompt_output_path || result_code=$?
+        if (( result_code == 10 )); then page=mode; continue; fi
+        (( result_code == 0 )) || return "$result_code"
+        page=quality
+        ;;
+      quality)
+        prompt_quality || result_code=$?
+        if (( result_code == 10 )); then page=directory; continue; fi
+        (( result_code == 0 )) || return "$result_code"
+        [[ "$recording_parent" != "$HOME/Desktop" ]] || mkdir -p -- "$recording_parent" || return 1
+        assert_writable_dir "$recording_parent" || return 1
+        output="$(make_unique_output_dir "$recording_parent" "$(date '+%Y.%m.%d %H:%M:%S')")" || return 1
+        GIF_OUTPUT_PARENT="$recording_parent"
+        set_output_files "$output"
+        success_echo "输出目录已确认：$OUTPUT_DIR"
+        save_config
+        return $?
+        ;;
+    esac
+  done
+}
+
 run_main_business_flow() {
   # 根据当前条件选择对应的执行分支。
   case "${1:-}" in
@@ -2627,28 +2692,10 @@ run_main_business_flow() {
   show_intro_if_double_clicked
   # 准备后续业务需要的配置、目录或运行上下文。
   load_config
-  # 执行当前流程中的独立业务步骤：prompt_launch_mode。
-  prompt_launch_mode
-
-  # 根据当前条件选择对应的执行分支。
-  if [[ "$SETTINGS_MENU" == "true" ]]; then
-    # 执行当前流程中的独立业务步骤：prompt_record_mode。
-    prompt_record_mode
-    # 执行当前流程中的独立业务步骤：prompt_output_path。
-    prompt_output_path
-    # 执行当前流程中的独立业务步骤：prompt_quality。
-    prompt_quality
-    # 准备后续业务需要的配置、目录或运行上下文。
-    save_config
-  else
-    # 直接回车启动时，默认永远录制当前终端，避免上次选择全屏后误录整个屏幕。
-    GIF_RECORD_MODE="terminal"
-    # 准备后续业务需要的配置、目录或运行上下文。
-    prepare_default_output_path
-  fi
+  collect_recording_config || return $?
 
   # 检查当前步骤所需的环境、路径或输入条件。
-  ensure_dependencies "$SETTINGS_MENU" "$GIF_RECORD_MODE"
+  ensure_dependencies "$SETTINGS_MENU" "$GIF_RECORD_MODE" || return $?
 
   # 执行当前流程中的独立业务步骤：write_metadata。
   write_metadata

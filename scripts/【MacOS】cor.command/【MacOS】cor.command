@@ -528,7 +528,8 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -537,12 +538,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac

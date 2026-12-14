@@ -10,7 +10,7 @@
 
 ## 一、功能 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-提供 Flutter 项目辅助命令模块，核心是重载 `flutter()`：优先使用项目内 FVM Flutter，否则回退系统 flutter。
+提供项目感知的 `flutter` 和 `jdart`。两者优先使用项目内 FVM SDK，项目外回退至 PATH 中可用的 SDK。原生 `dart` 由当前 Shell 的 PATH 解析。
 
 该文件主要作为 JobsMacEnv 的 shell 函数模块 / 入口注册模块使用，通常由 shell 配置或上层脚本 `source` 加载。
 
@@ -37,15 +37,15 @@ flowchart TD
     A([source 【MacOS】flutter_project.command])
     B[加载 Flutter 私有库]
     A --> B
-    C[注册 flutter 包装函数]
+    C[注册 flutter 和 jdart 函数]
     B --> C
-    D[用户执行 flutter 命令]
+    D[用户执行 flutter 或 jdart]
     C --> D
-    E[优先解析项目 FVM Flutter]
+    E[优先解析项目 FVM SDK]
     D --> E
-    F[找不到项目 FVM 时回退系统 flutter]
+    F[找不到项目 FVM 时使用 PATH 上的 SDK]
     E --> F
-    G[执行真实 flutter 命令]
+    G[执行原生 Flutter 或 Dart]
     F --> G
     H([返回调用方 shell])
     G --> H

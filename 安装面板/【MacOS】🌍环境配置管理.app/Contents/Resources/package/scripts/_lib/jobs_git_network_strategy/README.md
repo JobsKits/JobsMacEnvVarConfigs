@@ -10,7 +10,7 @@
 
 ## 🔥 <font id=前言>前言</font>
 
-> 为终端普通 Git 命令和 [**Sourcetree**](https://www.sourcetreeapp.com/) 的克隆、拉取、推送提供同一套网络策略：HTTP / HTTPS 的 `clone`、`fetch`、`pull`、`ls-remote`、`push` 默认优先使用当前系统中可达的代理；VPN 关闭、没有启用代理或候选代理不可达时，再短时探测直连。选定线路后，原始 Git 命令最多执行一次；实际业务失败不重放。代理地址每次按当前系统设置读取，不固定端口，也不持久写入 `http.proxy`。
+> 终端的 `jgit` 和已配置本模块入口的 [**Sourcetree**](https://www.sourcetreeapp.com/) 使用同一套网络策略。HTTP / HTTPS 的 `clone`、`fetch`、`pull`、`ls-remote`、`push` 默认优先使用当前系统中可达的代理。VPN 关闭、没有启用代理或候选代理不可达时，再短时探测直连。选定线路后，原始 Git 命令最多执行一次。代理地址每次按当前系统设置读取，不固定端口，也不持久写入 `http.proxy`。
 
 ## 一、<span id="behavior">行为速览</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
@@ -36,10 +36,10 @@
 | `JOBS_GIT_CONNECT_TIMEOUT` | `2` 秒 | `1` 至 `60` 的整数，控制单次探测连接超时。 |
 | `JOBS_GIT_PROBE_TIMEOUT` | `4` 秒 | `1` 至 `120` 的整数，控制单次探测总超时。 |
 
-需要单次改为直连优先时，在普通终端命令前设置环境变量；不修改持久配置：
+需要单次改为直连优先时，在 `jgit` 前设置环境变量：
 
 ```zsh
-JOBS_GIT_ROUTE_PRIORITY=direct git ls-remote 'https://github.com/JobsKits/JobsGenesis.git' HEAD
+JOBS_GIT_ROUTE_PRIORITY=direct jgit ls-remote 'https://github.com/JobsKits/JobsGenesis.git' HEAD
 ```
 
 如果关闭 VPN 时 [**GitHub**](https://github.com) 无法直连，恢复网络或连接 VPN 后，挂起的推送会重新读取系统代理，沿恢复的线路继续。等待只发生在 Git 启动前。实际推送返回 Git 的结果。
@@ -60,7 +60,7 @@ jobs_git_network_strategy/
 
 源码位于仓库的 `scripts/_lib/`，部署后位于用户环境的 `Scripts/_lib/`。Git 的 [`http.proxy`](https://git-scm.com/docs/git-config#Documentation/git-config.txt-httpproxy) 配置用于指定代理，不负责探测或自动回退；本模块用独立命令入口完成传输前选路。入口固定执行 `/usr/bin/git`，避免经 `PATH` 再次调用自己形成递归。
 
-终端现有的中文路径修正函数仍由 `zsh/custom/【MacOS】git_behavior.zsh/【MacOS】git_behavior.zsh` 维护；该文件只增加网络策略入口的 `PATH` 挂载，不复制网络处理代码。Sourcetree 直接使用相同的 `bin/git`，不依赖交互式终端函数。
+终端的 `jgit` 由 `zsh/custom/【MacOS】git_behavior.zsh/【MacOS】git_behavior.zsh` 定义，通过文件路径调用 `bin/git`，并按开关为本次命令修正中文路径显示。终端的 `git` 由 PATH 解析。Sourcetree 直接使用相同的 `bin/git`，不依赖交互式终端函数。
 
 ## 三、<span id="fallback">代理回退流程与边界</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
@@ -94,11 +94,11 @@ jobs_git_network_strategy/
 ./【MacOS】install.command/【MacOS】install.command
 ```
 
-首次挂载后，重新打开终端或重新载入配置，继续直接使用普通命令：
+同步后重新打开终端或重新载入配置。需要使用动态选路时执行 `jgit`：
 
 ```zsh
 source "$HOME/.zshrc"
-git push
+jgit push
 ```
 
 在 Sourcetree 设置的 Git 页面选择系统 Git，将可执行文件位置设为当前用户的 `.JobsMacEnv/Scripts/_lib/jobs_git_network_strategy/bin/git`；该位置对应终端中的：
@@ -107,7 +107,7 @@ git push
 printf '%s\n' "$HOME/.JobsMacEnv/Scripts/_lib/jobs_git_network_strategy/bin/git"
 ```
 
-首次设置 Sourcetree 的 Git 路径后，使用原有克隆、拉取和推送入口。已挂载同一路径的终端和 Sourcetree 在下一次 Git 调用时读取新版脚本；仅同步模块代码不需要重启终端或用户应用。项目远端、分支、提交和凭据保持 Git 原有管理方式。
+首次设置 Sourcetree 的 Git 路径后，使用原有克隆、拉取和推送入口。仅同步网络策略模块代码时，终端的 `jgit` 和 Sourcetree 在下一次调用时读取新版脚本。项目远端、分支、提交和凭据保持 Git 原有管理方式。
 
 `scripts/【MacOS】install.command` 和 `scripts/【MacOS】update.command` 中的仓库拉取步骤不等同于部署：取得新版源码后，仍须运行仓库根目录的配置同步入口。已有终端的中文路径修正开关 `JOBS_GIT_QUOTEPATH_FIX` 只控制路径显示，不承担网络策略开关。
 
@@ -135,12 +135,12 @@ printf '%s\n' "$HOME/.JobsMacEnv/Scripts/_lib/jobs_git_network_strategy/bin/git"
 /bin/zsh "$HOME/.JobsMacEnv/Scripts/_lib/jobs_git_network_strategy/【MacOS】rollback.command/【MacOS】rollback.command"
 ```
 
-恢复只撤回本次写入的源码 / 运行态 `【MacOS】git_behavior.zsh/【MacOS】git_behavior.zsh` 挂载块，并在 Sourcetree 的 Git 路径和选择仍与本次部署值一致时，恢复这两个设置的原未设置状态；发现后续修改则保留并报告冲突。已有中文路径修正函数、其它设置、模块文件、备份和日志保留。恢复后重新打开终端和 Sourcetree。
+恢复入口仅撤回旧版备案的终端 PATH 挂载块，并在 Sourcetree 的 Git 路径和选择仍与部署值一致时，恢复原未设置状态。发现后续修改时保留并报告冲突。当前 `jgit` 独立入口、其它设置、模块文件、备份和日志保留。恢复后重新打开终端和 Sourcetree。
 
-需要单次直接使用系统 Git 时，可显式调用原生入口；这不会修改持久设置：
+直接使用原生 Git：
 
 ```zsh
-/usr/bin/git push
+git push
 ```
 
 ## 七、<span id="validation">隔离验证与验收范围</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>

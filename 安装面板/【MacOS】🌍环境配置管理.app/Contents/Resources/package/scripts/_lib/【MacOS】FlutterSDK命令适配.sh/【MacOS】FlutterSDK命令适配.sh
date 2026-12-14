@@ -518,7 +518,6 @@ jobs_terminal_style_bootstrap() {
     jobs_style_bootstrap_result=$?
     exit "$jobs_style_bootstrap_result"
 }
-jobs_terminal_style_bootstrap "$0" "$@"
 # <<< Jobs terminal style protection v1 <<<
 
 # 由脚本实际位置解析同目录资源，支持整体复制到中文或空格路径。
@@ -598,6 +597,46 @@ jobs_sdk_adapter_ready() {
         cmp -s "$1/bin/internal/engine.version" "$1/bin/cache/engine-dart-sdk.stamp"
     fi
 }
+# 识别 Flutter 的全局帮助和版本参数，位置不限，业务子命令照常分派。
+jobs_sdk_adapter_is_flutter_query() {
+    [ "$#" -gt 0 ] || return 1
+    case "${1##*/}" in
+        flutter) shift ;;
+        fvm)
+            [ "${2:-}" = flutter ] || return 1
+            shift 2
+            ;;
+        *) return 1 ;;
+    esac
+    local argument
+    for argument in "$@"; do
+        case "$argument" in
+            help|-h|--help|-v|-vv|--verbose|--version|--machine|--no-version-check|--suppress-analytics|--no-color|--color) ;;
+            *) return 1 ;;
+        esac
+    done
+    return 0
+}
+# 核对原生启动器使用的 Dart 和工具快照，缺失或过期时交回原补齐流程。
+jobs_sdk_adapter_flutter_tool_ready() {
+    local sdk=$1 cache=$1/bin/cache tools=$1/packages/flutter_tools revision=
+    jobs_sdk_adapter_ready "$sdk" || return 1
+    [ -f "$sdk/bin/internal/shared.sh" ] && [ -f "$sdk/bin/internal/update_dart_sdk.sh" ] &&
+        [ -s "$cache/flutter_tools.snapshot" ] && [ -s "$cache/flutter_tools.stamp" ] &&
+        [ -f "$tools/pubspec.yaml" ] && [ -f "$tools/pubspec.lock" ] &&
+        [ ! "$tools/pubspec.yaml" -nt "$tools/pubspec.lock" ] || return 1
+    if [ -z "${FLUTTER_PREBUILT_ENGINE_VERSION:-}" ]; then
+        jobs_sdk_adapter_local_git "$sdk" ls-files --error-unmatch bin/internal/engine.version >/dev/null 2>&1 || return 1
+    fi
+    revision=$(jobs_sdk_adapter_local_git "$sdk" rev-parse --verify HEAD 2>/dev/null) || return 1
+    [ "$(cat "$cache/flutter_tools.stamp")" = "$revision:${FLUTTER_TOOL_ARGS:-}" ]
+}
+jobs_sdk_adapter_local_git() {
+    local sdk=$1
+    shift
+    /usr/bin/env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR \
+        GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 /usr/bin/git --no-optional-locks -c core.fsmonitor=false -C "$sdk" "$@"
+}
 # FVM缓存位置仅来自生效context；完整JSON只经过管道，不写日志或临时文件。
 jobs_sdk_adapter_fvm_root() {
     local cache=
@@ -641,6 +680,11 @@ jobs_sdk_adapter_flutter() {
         if [ -n "$JOBS_SDK_TARGET_VERSION" ]; then
             JOBS_SDK_TARGET_ROOT=
             jobs_sdk_adapter_fvm_root "$program" "$JOBS_SDK_TARGET_VERSION" || true
+        fi
+        if [ "$JOBS_SDK_FLUTTER_QUERY" = 1 ] && jobs_sdk_adapter_flutter_tool_ready "$JOBS_SDK_TARGET_ROOT"; then
+            [ -z "$action" ] || set -- "$action" "$@"
+            "$program" flutter "$@"
+            return $?
         fi
         if ! jobs_sdk_adapter_ready "$JOBS_SDK_TARGET_ROOT" && [ -n "$JOBS_SDK_TARGET_VERSION" ]; then
             jobs_sdk_adapter_fvm_install "$program" "$JOBS_SDK_TARGET_VERSION" || return $?
@@ -994,7 +1038,25 @@ jobs_sdk_adapter_dispatch() {
 }
 # 统一编排私有资源定位与SDK命令分派。
 main() {
-  jobs_sdk_adapter_initialize # 确认后的SDK调用才解析随包资源和日志。
-  jobs_sdk_adapter_dispatch "$@" # SDK获取持续重试，原业务只执行一次。
+    local sdk=
+    JOBS_SDK_FLUTTER_QUERY=0
+    if jobs_sdk_adapter_is_flutter_query "$@"; then
+        JOBS_SDK_FLUTTER_QUERY=1
+        if [ "${1##*/}" = flutter ] && jobs_sdk_adapter_program "$1"; then
+            case "$JOBS_SDK_PROGRAM" in
+                */bin/flutter)
+                    sdk=${JOBS_SDK_PROGRAM%/bin/flutter}
+                    if jobs_sdk_adapter_flutter_tool_ready "$sdk"; then
+                        shift
+                        exec "$JOBS_SDK_PROGRAM" "$@"
+                    fi
+                    ;;
+            esac
+        fi
+    else
+        jobs_terminal_style_bootstrap "$0" "$@"
+    fi
+    jobs_sdk_adapter_initialize
+    jobs_sdk_adapter_dispatch "$@"
 }
 main "$@"

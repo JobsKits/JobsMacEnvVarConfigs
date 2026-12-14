@@ -62,9 +62,9 @@ frun --help
 
 ## 三、<span id="sdk-and-lifecycle">SDK、缓存与生命周期</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-1、优先所属工程 / 上级配置的 `.fvm/flutter_sdk/bin/flutter`；FVM 配置存在但链接不可用时，使用已安装的 `fvm flutter`。FVM 与对应 SDK 都缺失时，显示确切位置并停止，绝不改用全局另一版本。
+1、优先所属工程 / 上级配置的 `.fvm/flutter_sdk/bin/flutter`；FVM 配置存在但链接不可用时，自动准备 FVM 及该工程声明的 SDK，版本复检通过后使用 `fvm flutter`。
 
-2、没有 FVM 绑定时使用 PATH 中的 Flutter。普通运行不升级 SDK 或重绑频道；项目的动态 `stable` 配置继续由原有 FVM 流程管理。
+2、没有 FVM 绑定时优先复用通过体检的 Flutter，缺失才自动准备。普通运行不升级健康 SDK 或重绑频道。
 
 3、实际运行复用随包 `_lib/【MacOS】FlutterSDK命令适配.sh/` 与相邻 SDK 网络模块；沿用其缺失组件补齐、下载前选路和取消策略。不额外运行 `clean`、`pub get` 或更新工程依赖命令；`flutter run` 自身仍可能解析依赖、下载平台组件、构建和写入工程缓存。
 

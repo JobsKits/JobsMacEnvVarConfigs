@@ -30,6 +30,8 @@
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、运行 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
+进入设置后，按 `←` 在启动选择、录制模式、输出目录、品质和自定义字段间逐页返回。
+
 ```zsh
 ./【MacOS】gif.command
 ```
@@ -47,6 +49,8 @@ gif --help
 
 启动录制时直接回车会跳过设置菜单，默认使用当前终端录制；输入任意字符后回车进入设置菜单。录制过程中按 `Ctrl-C` 停止并转换结果。
 
+脚本按选定的录制模式或修复目标检查实际依赖。终端模式需要 `agg`，新录制还需要 `asciinema`。全屏录制使用系统 `screencapture`；视频转码使用 FFmpeg。必要组件缺失或损坏时自动补齐并复检。
+
 ## <span id="jobs-toc-heading-5" data-jobs-toc="v2">四、结构约定 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 运行时说明和核心流程已经写在 `【MacOS】gif.command` 内部，不依赖同级 `README.md`。
@@ -60,12 +64,12 @@ flowchart TD
     A([启动 【MacOS】gif.command])
     B[显示用法或进入主流程]
     A --> B
-    C[检测 Homebrew 与录制 / 转码依赖]
-    B --> C
     D[直接回车使用终端录制，或进入设置菜单]
-    C --> D
+    B --> D
+    C[按所选模式补齐必要的录制和转码工具]
+    D --> C
     E[开始终端录制或全屏录制]
-    D --> E
+    C --> E
     F[Ctrl-C 停止录制]
     E --> F
     G[转换 session.gif / session.mp4]

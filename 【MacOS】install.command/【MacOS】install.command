@@ -1,9 +1,9 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】install.command
-# - 核心用途：执行“install”对应的自动化任务。
-# - 影响范围：可能修改当前项目、用户环境或脚本指定的目标。
-# - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
+# - 核心用途：用原生 Shell 同步仓库 scripts/ 下的脚本与终端配置。
+# - 影响范围：同步当前用户的 JobsMacEnv 目录与终端命令入口。
+# - 运行提示：脚本可独立运行，也可用 list 查询后运行。安装需先按回车确认，Ctrl+C 可取消。
 
 # >>> Jobs terminal style protection v1 >>>
 # 临时保护当前终端配色，业务进程自行管理原有退出清理。
@@ -1304,7 +1304,7 @@ underline_echo() { log "\033[4m$1\033[0m"; }
 # ---------- 默认配置 ----------
 CURRENT_SECTION=""
 JAVA_VERSION="17"
-JAVA_CANDIDATES="temurin@17,zulu@17,openjdk@17"
+unset JAVA_CANDIDATES
 ANDROID_SDK_DEFAULT='$HOME/Library/Android/sdk'
 USE_FVM="true"
 FLUTTER_CANDIDATES='$HOME/fvm/default/bin,$HOME/development/flutter/bin'
@@ -1382,7 +1382,7 @@ install_homebrew() {
   jobs_prompt_output log "👉 输入任意字符后回车：执行 brew update / upgrade / cleanup / doctor"
   IFS= read -r confirm || return 130
   if [[ -z "$confirm" ]]; then
-    note_echo "已跳过 Homebrew 全局更新，仍会定向维护 fzf。"
+    note_echo "已跳过 Homebrew 全局更新。健康的 fzf 直接复用。"
     return 0
   fi
 
@@ -1393,39 +1393,52 @@ install_homebrew() {
   jobs_brew_activate || return $?
   success_echo "Homebrew 更新并通过复检。"
 }
-# 通过菜单所需的基本筛选能力核验可执行文件。
+# 按 list 所用的选项核验 fzf 实际筛选能力。
 fzf_bin_healthy() {
   local fzf_bin="$1" selection
   [[ -x "$fzf_bin" ]] && "$fzf_bin" --version >/dev/null 2>&1 || return 1
-  selection="$(print -r -- 'jobs-menu-check' | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= "$fzf_bin" --filter='jobs-menu-check' 2>/dev/null)" || return 1
+  selection="$(print -r -- 'jobs-menu-check' | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= "$fzf_bin" \
+    --filter='jobs-menu-check' --multi --footer='' --expect=left \
+    --bind='change:transform:echo accept-non-empty' 2>/dev/null)" || return 1
   [[ "$selection" == jobs-menu-check ]]
 }
-# 单独维护 fzf。允许刷新官方公式 API，跳过 Homebrew 全局更新和其它已装公式的升级。
+# 仅在必须安装或重装 fzf 时请求刷新公式元数据。
 run_fzf_brew() {
   HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_FORCE_API_AUTO_UPDATE=1 HOMEBREW_API_AUTO_UPDATE_SECS=0 \
     HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 "$JOBS_HOMEBREW_BIN" "$@" 2>&1 |
     jobs_prompt_tee "$LOG_FILE"
 }
+# 先复用健康 fzf，再按实际缺项安装、重装或补齐命令链接。
 prepare_fzf() {
-  local installed_formulae fzf_prefix formula_bin installed_line result action=install
+  local candidate installed_formulae fzf_prefix formula_bin installed_line result
+  local installed=0
   local fzf_bin="$JOBS_HOMEBREW_PREFIX/bin/fzf"
+  local -a candidates=("$fzf_bin" "${(@f)$(whence -pa fzf 2>/dev/null)}")
 
+  for candidate in "${candidates[@]}"; do
+    if fzf_bin_healthy "$candidate"; then
+      success_echo "fzf 检查通过，继续使用现有版本：$("$candidate" --version)（$candidate）"
+      return 0
+    fi
+  done
   installed_formulae="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" list --formula --versions)" || {
     error_echo "读取 Homebrew 公式安装记录失败，无法判断 fzf 状态。"
     return 1
   }
   for installed_line in "${(@f)installed_formulae}"; do
     if [[ "$installed_line" == 'fzf '* ]]; then
-      action=upgrade
+      installed=1
       break
     fi
   done
-  info_echo "维护 fzf：brew $action --formula fzf"
-  run_fzf_brew "$action" --formula fzf || {
-    result=$?
-    error_echo "fzf $action 失败（退出码 $result），环境同步已停止。"
-    return "$result"
-  }
+  if (( ! installed )); then
+    info_echo "安装缺失的 fzf：brew install --formula fzf"
+    run_fzf_brew install --formula fzf || {
+      result=$?
+      error_echo "fzf 安装失败（退出码 $result），环境同步已停止。"
+      return "$result"
+    }
+  fi
 
   fzf_prefix="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" --prefix fzf)" || return $?
   [[ "$fzf_prefix" == /* ]] || {
@@ -1433,13 +1446,13 @@ prepare_fzf() {
     return 1
   }
   formula_bin="$fzf_prefix/bin/fzf"
-  if [[ "$action" == upgrade ]] && ! fzf_bin_healthy "$formula_bin"; then
+  if (( installed )) && ! fzf_bin_healthy "$formula_bin"; then
     warn_echo "fzf 已登记但公式内的程序无法运行，尝试定向重装。"
     run_fzf_brew reinstall --formula fzf || return $?
   fi
   if fzf_bin_healthy "$formula_bin" && [[ "${fzf_bin:A}" != "${formula_bin:A}" ]]; then
     warn_echo "fzf 已可运行，修复 Homebrew 的命令链接。"
-    run_fzf_brew link fzf || return $?
+    HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" link fzf 2>&1 | jobs_prompt_tee "$LOG_FILE" || return $?
   fi
 
   rehash
@@ -1586,7 +1599,7 @@ install_jdk_formula_or_cask() {
   fi
 }
 # 执行对应的环境配置或同步处理。
-install_jdk17_if_needed() {
+install_configured_jdk_if_needed() {
   local version="$1"
   local candidates_csv="$2"
   local answer=""
@@ -1737,13 +1750,13 @@ verify_scripts_modules() {
     【MacOS】clean.command
     【MacOS】clr.command
     【MacOS】dq.command
-    【MacOS】df.command
+    【MacOS】jdf.command
     【MacOS】tunnel.command
     【MacOS】cor.command
     【MacOS】decode.command
     【MacOS】ts.command
     【MacOS】download.command
-    【MacOS】code.command
+    【MacOS】jcode.command
     【MacOS】codemap.command
     【MacOS】to.command
     【MacOS】install.command
@@ -1989,194 +2002,61 @@ remove_obsolete_script_bin_entry() {
 
   warn_echo "检测到 $target_path，但它不是 JobsMacEnv 旧入口副本，已保留。"
 }
+# 在替换脚本目录前核实旧短命令正是 JobsMacEnv 的入口并备份。
+prepare_renamed_bin_backups() {
+  typeset -gA JOBS_RENAMED_BIN_BACKUPS=()
+  local name='' old='' package='' backup_dir='' expected_forwarder=''
+  for name in df code; do
+    old="$target_bin_dir/$name"
+    package="$target_scripts_dir/【MacOS】$name.command/【MacOS】$name.command"
+    [[ -e "$old" || -L "$old" ]] || continue
+    expected_forwarder=$'#!/bin/zsh\n# JobsMacEnv 分项管理转发器；真实业务在完整脚本包内执行。\n'
+    expected_forwarder+='exec /bin/zsh "$HOME/.JobsMacEnv/Scripts/【MacOS】'"$name"'.command/【MacOS】'"$name"'.command" "$@"'
+    if [[ ! -L "$old" && -f "$old" ]] &&
+      { [[ ! -L "$package" && -f "$package" ]] && cmp -s "$package" "$old" ||
+        printf '%s\n' "$expected_forwarder" | cmp -s - "$old"; }; then
+      ensure_dir "$target_root/backups"
+      backup_dir="$(mktemp -d "$target_root/backups/renamed-$name.XXXXXXXX")" || return 1
+      /bin/cp -p "$old" "$backup_dir/$name" || return 1
+      cmp -s "$old" "$backup_dir/$name" || return 1
+      JOBS_RENAMED_BIN_BACKUPS[$name]="$backup_dir/$name"
+    else
+      warn_echo "旧短命令归属无法核对，已保留：$old"
+    fi
+  done
+}
+# 新入口写入后，只移除与备份匹配的旧入口。
+retire_renamed_bin_entry() {
+  local old="$target_bin_dir/$1" backup="${JOBS_RENAMED_BIN_BACKUPS[$1]:-}"
+  [[ -n "$backup" && ( -e "$old" || -L "$old" ) ]] || return 0
+  if [[ ! -L "$old" && -f "$old" ]] && cmp -s "$old" "$backup"; then
+    /bin/unlink "$old" || return 1
+    note_echo "已退役旧短命令：$old；备份：$backup"
+  else
+    warn_echo "旧短命令在同步期间发生变化，已保留：$old"
+  fi
+}
 # ---------- 交互 ----------
 show_intro_and_wait() {
   print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- '脚本名称：【MacOS】install.command' | jobs_intro_style title
-  print -r -- '核心用途：同步终端环境声明、脚本命令和 Shell 配置；与开发依赖安装菜单分开。' | jobs_intro_style body
-  print -r -- '影响范围：维护 Homebrew 和菜单依赖 fzf，同步当前用户配置及命令；JDK 安装和 .zshrc 替换仍单独选择。' | jobs_intro_style body
-  print -r -- "日志位置：$LOG_FILE（确认后才创建）。" | jobs_intro_style body
-  print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
+  print -r -- '脚本名称：【MacOS】install.command（纯 Shell 原生脚本）' | jobs_intro_style title
+  print
+  print -r -- '一、同步位置' | jobs_intro_style title
+  print -rl -- \
+    'install 将仓库 scripts/ 下的脚本包同步到 ~/.JobsMacEnv/Scripts/。' \
+    '脚本可独立运行，也可用 list 查询后运行。快捷命令安装到 ~/.local/bin/。' \
+    'zsh 配置、sync_env.txt、README 和环境同步入口一并同步到 ~/.JobsMacEnv/。' | jobs_intro_style body
+  print
+  print -r -- '二、流程' | jobs_intro_style title
+  print -rl -- \
+    '  回车确认 → 解析 sync_env.txt → Homebrew健康体检' \
+    '  → 验证 fzf（按需补齐或修复） → 检查配置的 JDK 主版本' \
+    '  → 同步配置和脚本包 → 安装快捷命令 → 询问是否替换 ~/.zshrc → 完成' | jobs_intro_style body
+  print
+  print -r -- "日志位置：$LOG_FILE（确认后才创建）。按 Ctrl+C 取消。" | jobs_intro_style body
   print -r -- '============================================================================' | jobs_intro_style title
+  print
 
-  cat <<'EOFINSTALL' | jobs_intro_style auto | jobs_prompt_filter
-============================================================
-🌍 JobsMacEnvVarConfig 安装 / 同步工具
-============================================================
-
-这是 【MacOS】install.command 内置自述，不读取外部 README.md。
-作用：把当前目录里的终端环境配置、Scripts 脚本模块、快捷命令同步到本机。
-
-------------------------------------------------------------
-一、同步位置
-------------------------------------------------------------
-
-会同步到：
-
-  ~/.JobsMacEnv/
-
-主要内容包括：
-
-  ~/.JobsMacEnv/zsh/
-  ~/.JobsMacEnv/Scripts/
-  ~/.JobsMacEnv/sync_env.txt
-  ~/.JobsMacEnv/README.md
-  ~/.JobsMacEnv/【MacOS】install.command
-
-快捷命令会安装到：
-
-  ~/.local/bin/
-
-------------------------------------------------------------
-二、核心命令
-------------------------------------------------------------
-
-大部分终端可输入的自定义命令会安装到 ~/.local/bin，
-并同步到 ~/.JobsMacEnv/Scripts/<命令>.command/<命令>.command。
-
-例外：
-  - 【MacOS】flutter_project.command 保持原版函数模块位置，不生成 ~/.local/bin/flutter（避免覆盖系统 Flutter）。
-    USE_FVM=true 时，env.zsh 会自动加载该模块，flutter()/dart() 按当前项目 .fvmrc 解析版本；
-    PATH 兜底由 FLUTTER_CANDIDATES 中第一个存在的目录负责。
-  - 【MacOS】install_jdk17.command 保持原版脚本位置；不会生成 ~/.local/bin/jdk17。
-  - jsplit / jmerge 分别使用 【MacOS】split.command / 【MacOS】merge.command；不覆盖系统 split。
-  - jrecord 转发至完整的 【MacOS】jrecord.command 包，保留相邻 Core 原生源码。
-
-可执行：
-
-  list
-
-查看完整菜单。list 自己不在菜单中显示；脚本功能和可输入命令都会按“功能入口”展示。
-
-说明：
-  list 是总入口，用 fzf 展示菜单。
-  clean / cor / decode / ts / download / install / update / shell 等均已独立成 command。
-  to / mp4 / mov / webm / mp3 等复用 【MacOS】to.command，用于 FFmpeg 媒体格式转换。
-  code 用于注册 VS Code 命令行入口，支持在终端执行 code .
-  jsplit / jmerge 每次手动输入或拖入目标，无效路径或没有可处理文件持续重问。
-  拆分、合并执行菜单默认取消；源文件和分卷默认保留，精确输入 YES 才删除。
-  jrecord 仅注册入口；依赖体检、自愈和原生编译在实际使用时进行，环境同步不启动录屏。
-  jshot 将网址截成整页 PNG；实际使用时按需准备截图依赖。
-
-------------------------------------------------------------
-三、交互规则
-------------------------------------------------------------
-
-可选安装 / 更新步骤：
-
-  直接按 Enter              跳过
-  输入任意字符后回车        执行
-
-危险操作：
-
-  必须输入 YES 才执行
-
-不会用普通回车触发危险操作。
-
-------------------------------------------------------------
-四、Homebrew
-------------------------------------------------------------
-
-脚本会检查 Homebrew。
-
-未安装：
-  自动安装 Homebrew
-  自动写入 shellenv
-  当前终端立即生效
-
-已安装：
-  直接按 Enter              跳过 Homebrew 全局更新
-  输入任意字符后回车        执行 brew update / upgrade / cleanup / doctor
-
-------------------------------------------------------------
-五、JDK 17
-------------------------------------------------------------
-
-脚本会检查 JDK 17。
-
-如果不存在，会询问是否通过 Homebrew 自动安装：
-
-  直接按 Enter              跳过安装
-  输入任意字符后回车        自动安装
-
-------------------------------------------------------------
-六、Scripts 结构
-------------------------------------------------------------
-
-Scripts 目录采用脚本独立文件夹结构：
-
-  Scripts/
-    xxx.command/
-      xxx.command
-      README.md
-
-安装时会同步整个脚本文件夹，并保留每个脚本自己的 README.md。
-内部复用逻辑放在 Scripts/_lib/ 私有库中，不作为终端命令展示。
-
-------------------------------------------------------------
-七、功能菜单
-------------------------------------------------------------
-
-安装完成后，输入：
-
-  list
-
-即可打开功能菜单。
-
-同步时会定向维护 Homebrew 的 fzf：缺失时安装，已有时升级。
-跳过 Homebrew 全局更新，仍会执行此项，并允许刷新公式元数据。
-实际运行筛选复检，未通过时停止同步并显示原因。
-
-------------------------------------------------------------
-八、zshrc
-------------------------------------------------------------
-
-脚本会生成轻量入口文件：
-
-  ~/.JobsMacEnv/.zshrc
-
-之后会询问是否替换：
-
-  ~/.zshrc
-
-规则：
-
-  直接按 Enter              立即替换 ~/.zshrc（不备份）
-  输入大写 YES 后回车        先备份再替换 ~/.zshrc
-  输入任意其它字符后回车      跳过替换
-
-------------------------------------------------------------
-九、流程
-------------------------------------------------------------
-
-  启动 【MacOS】install.command
-        ↓
-  显示本内置自述并等待回车
-        ↓
-  解析 sync_env.txt
-        ↓
-  检查 Homebrew
-        ↓
-  安装或升级 fzf 并验证实际筛选
-        ↓
-  检查 JDK 17
-        ↓
-  同步 ~/.JobsMacEnv
-        ↓
-  同步 zsh 配置
-        ↓
-  同步 Scripts 脚本模块
-        ↓
-  安装全部自定义命令入口
-        ↓
-  询问是否替换 ~/.zshrc
-        ↓
-  完成
-
-============================================================
-EOFINSTALL
-
-  print -r -- "" | jobs_intro_style body
   [[ -t 0 && -t 2 ]] || { print -u2 -r -- '请在可交互终端确认；非终端输入不执行安装或同步。'; return 2; }
   local _answer=""
   IFS= read -r "_answer?$(jobs_prompt_render '👉 按回车继续安装 / 同步；任意非空输入取消：')" || return 130
@@ -2259,7 +2139,8 @@ prepare_install_dependencies() {
   parse_sync_file "$sync_file"
   install_homebrew
   prepare_fzf
-  install_jdk17_if_needed "$JAVA_VERSION" "$JAVA_CANDIDATES"
+  local default_java_candidates="temurin@$JAVA_VERSION,zulu@$JAVA_VERSION,openjdk@$JAVA_VERSION"
+  install_configured_jdk_if_needed "$JAVA_VERSION" "${JAVA_CANDIDATES-$default_java_candidates}"
 }
 # 创建目标目录并清理已经废弃的小写 scripts 目录。
 prepare_target_directories() {
@@ -2327,7 +2208,8 @@ install_general_bin_entries() {
   install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】clr.command clr
   remove_obsolete_bin_entry "$target_bin_dir" dlclear
   install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】dq.command dq
-  install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】df.command df
+  install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】jdf.command jdf
+  retire_renamed_bin_entry df
   install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】tunnel.command tunnel
 
   local old_long_entry="$target_bin_dir/dequarantine"
@@ -2340,7 +2222,8 @@ install_general_bin_entries() {
   install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】decode.command decode
   install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】ts.command ts
   install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】download.command download
-  install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】code.command code
+  install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】jcode.command jcode
+  retire_renamed_bin_entry code
   install_bin_entry "$target_scripts_dir" "$target_bin_dir" 【MacOS】codemap.command codemap
 }
 # 注册音视频格式转换命令入口。
@@ -2419,6 +2302,7 @@ main() {
   resolve_source_zshrc # 解析当前任务所需的路径、参数或运行上下文。
   validate_install_sources # 检查当前环境与执行条件是否满足脚本要求。
   prepare_install_dependencies # 执行 prepare_install_dependencies 对应的核心业务步骤。
+  prepare_renamed_bin_backups # 在替换脚本目录前备份已知旧入口。
   prepare_target_directories # 执行 prepare_target_directories 对应的独立业务步骤。
   sync_core_files # 执行 sync_core_files 对应的核心业务步骤。
   sync_zsh_modules # 执行 sync_zsh_modules 对应的核心业务步骤。

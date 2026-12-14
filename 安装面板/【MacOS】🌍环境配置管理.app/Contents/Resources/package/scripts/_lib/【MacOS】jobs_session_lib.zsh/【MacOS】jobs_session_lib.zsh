@@ -218,17 +218,129 @@ jobs_session_find_simulator_app() {
   done
   return 1
 }
+
+jobs_session_find_xcode_developer_dir() {
+  emulate -L zsh
+  setopt NULL_GLOB
+  local candidate selected=''
+  if [[ -n "${DEVELOPER_DIR:-}" ]]; then
+    candidate="$DEVELOPER_DIR"
+    [[ "$candidate" != *.app ]] || candidate+='/Contents/Developer'
+    [[ -x "$candidate/usr/bin/xcodebuild" ]] || return 1
+    print -r -- "$candidate"
+    return 0
+  fi
+  selected="$(/usr/bin/xcode-select -p 2>/dev/null)" || selected=''
+  for candidate in "$selected" /Applications/Xcode*.app/Contents/Developer \
+      "$HOME"/Applications/Xcode*.app/Contents/Developer /Applications/Xcodes/Xcode*.app/Contents/Developer; do
+    [[ -n "$candidate" && -x "$candidate/usr/bin/xcodebuild" ]] || continue
+    print -r -- "$candidate"
+    return 0
+  done
+  return 1
+}
+
+# 账号和安装许可由 App Store 处理；当前流程在安装完成后继续。
+jobs_session_ensure_xcode_app() {
+  if xcode_developer_dir="$(jobs_session_find_xcode_developer_dir)"; then
+    return 0
+  fi
+  if [[ -n "${DEVELOPER_DIR:-}" ]]; then
+    print -u2 -r -- "✖ 已指定的 DEVELOPER_DIR 缺少完整 Xcode：$DEVELOPER_DIR"
+    return 1
+  fi
+  [[ -t 0 && -t 2 ]] || { print -u2 -r -- '✖ 安装完整 Xcode 需要在交互终端通过 App Store 授权。'; return 1; }
+  print -u2 -r -- '➤ 已打开 Mac App Store 的 Xcode 安装页，请在原生界面完成安装。当前命令会自动复检并继续；Ctrl+C 取消等待。'
+  /usr/bin/open 'macappstore://itunes.apple.com/app/id497799835' || return $?
+  until xcode_developer_dir="$(jobs_session_find_xcode_developer_dir)"; do
+    /bin/sleep 5 || return $?
+  done
+}
+
+jobs_session_prepare_xcode_ios() {
+  local sdk_name="$1" developer_bin sdk_path xcode_developer_dir
+  if (( ${+JOBS_XCODE_IOS_SDK_DOWNLOADED} )); then
+    JOBS_XCODE_IOS_SDK_DOWNLOADED=0
+  fi
+  jobs_session_ensure_xcode_app || return $?
+  export DEVELOPER_DIR="$xcode_developer_dir"
+  developer_bin="$DEVELOPER_DIR/usr/bin/xcodebuild"
+  local -a apple_admin=()
+  (( EUID == 0 )) || apple_admin=(/usr/bin/sudo)
+  if ! "$developer_bin" -license check >/dev/null 2>&1; then
+    [[ -t 0 && -t 2 ]] || { print -u2 -r -- '✖ Xcode 许可需要交互确认。'; return 1; }
+    print -u2 -r -- '➤ Xcode 许可需要本人在 Apple 提示中确认。'
+    "${apple_admin[@]}" "$developer_bin" -license || return $?
+    "$developer_bin" -license check || return $?
+  fi
+  if ! "$developer_bin" -checkFirstLaunchStatus >/dev/null 2>&1; then
+    if (( EUID != 0 )) && [[ ! -t 0 || ! -t 2 ]]; then
+      print -u2 -r -- '✖ Xcode 首次启动组件需要管理员在交互终端授权。'
+      return 1
+    fi
+    print -u2 -r -- '➤ 正在准备 Xcode 首次启动组件。'
+    "${apple_admin[@]}" "$developer_bin" -runFirstLaunch || return $?
+    "$developer_bin" -checkFirstLaunchStatus || return $?
+  fi
+  "$developer_bin" -version || return $?
+  sdk_path="$(/usr/bin/xcrun --sdk "$sdk_name" --show-sdk-path 2>/dev/null)" || sdk_path=''
+  if [[ ! -d "$sdk_path" ]]; then
+    print -u2 -r -- "➤ 当前 Xcode 缺少 $sdk_name，开始准备 iOS 平台。"
+    "$developer_bin" -downloadPlatform iOS || return $?
+    sdk_path="$(/usr/bin/xcrun --sdk "$sdk_name" --show-sdk-path)" || return $?
+    [[ -d "$sdk_path" ]] || { print -u2 -r -- "✖ $sdk_name 路径复检失败：$sdk_path"; return 1; }
+    if (( ${+JOBS_XCODE_IOS_SDK_DOWNLOADED} )); then
+      JOBS_XCODE_IOS_SDK_DOWNLOADED=1
+    fi
+  fi
+}
+
+jobs_session_list_ios_runtimes() {
+  local runtimes
+  runtimes="$(/usr/bin/xcrun simctl list runtimes)" || return $?
+  print -r -- "$runtimes" | /usr/bin/awk '/^[[:space:]]*iOS[[:space:]]/ && tolower($0) !~ /unavailable/'
+}
+
+jobs_session_download_ios_runtime() {
+  local download_log="$1"
+  shift
+  local retry_lib="${${(%):-%x}:A:h:h}/【MacOS】SDK获取重试.zsh/【MacOS】SDK获取重试.zsh"
+  [[ -r "$retry_lib" ]] || { print -u2 -r -- "✖ 缺少随包 SDK 下载模块：$retry_lib"; return 1; }
+  source "$retry_lib" || return $?
+  jobs_sdk_retry 'iOS Simulator Runtime' "$download_log" jobs_session_run_runtime_download "$download_log" "$@"
+}
+
+jobs_session_run_runtime_download() {
+  local download_log="$1" developer_bin="$2"
+  shift 2
+  local -a results
+  "$developer_bin" -downloadPlatform iOS "$@" 2>&1 | /usr/bin/tee -a "$download_log"
+  results=("${pipestatus[@]}")
+  (( results[2] == 0 )) || return "$results[2]"
+  return "$results[1]"
+}
 # 按完整路径启动 Xcode 27 Device Hub 或旧版 Simulator，并保留失败状态。
 jobs_session_i_impl() {
   emulate -L zsh
-  local simulator_app=""
-  local launch_status=0
-
-  if ! simulator_app="$(jobs_session_find_simulator_app)"; then
-    print -u2 -r -- "✖ 未找到可用的 Device Hub / Simulator 应用。"
-    print -u2 -r -- "请检查完整 Xcode 的安装位置及 DEVELOPER_DIR / xcode-select -p；仅安装 Command Line Tools 不包含模拟器。"
+  local simulator_app runtimes download_log
+  local -x DEVELOPER_DIR="${DEVELOPER_DIR:-}"
+  local launch_status=0 JOBS_XCODE_IOS_SDK_DOWNLOADED=0
+  jobs_session_prepare_xcode_ios iphonesimulator || return $?
+  simulator_app="$(jobs_session_simulator_app_for_developer_dir "$DEVELOPER_DIR")" || {
+    print -u2 -r -- "✖ Xcode 中缺少 Device Hub / Simulator：$DEVELOPER_DIR"
     return 1
+  }
+  runtimes="$(jobs_session_list_ios_runtimes)" || return $?
+  if [[ -z "$runtimes" ]] && (( ! JOBS_XCODE_IOS_SDK_DOWNLOADED )); then
+    local developer_bin="$DEVELOPER_DIR/usr/bin/xcodebuild" help_text
+    help_text="$("$developer_bin" -help 2>&1)" || :
+    [[ "$help_text" == *-downloadPlatform* ]] || { print -u2 -r -- '✖ 此 Xcode 缺少自动下载 Runtime 的能力。'; return 1; }
+    download_log="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/jobs-simulator-download.XXXXXXXX")" || return $?
+    print -u2 -r -- "➤ 缺少可用 iOS Runtime，开始下载。日志：$download_log"
+    jobs_session_download_ios_runtime "$download_log" "$developer_bin" || return $?
+    runtimes="$(jobs_session_list_ios_runtimes)" || return $?
   fi
+  [[ -n "$runtimes" ]] || { print -u2 -r -- '✖ simctl 未找到可用 iOS Runtime。'; return 1; }
 
   print -r -- "➤ 打开模拟器：$simulator_app"
   open -a "$simulator_app" "$@"

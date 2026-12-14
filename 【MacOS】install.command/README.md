@@ -32,7 +32,7 @@
 
 ## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 <font id=前言>前言</font></span><!-- jobs-toc:heading-end -->
 
-`【MacOS】install.command` 用于执行“install”对应的 MacOS 自动化流程。主脚本与本 `README.md` 必须保持在同一目录，运行前先阅读影响范围。
+`【MacOS】install.command` 是纯 Shell 原生脚本，负责把仓库 [`scripts/`](../scripts/README.md) 下的脚本包和终端配置同步到本机。同步后，各功能脚本可独立运行，也可通过 `list` 查询后运行。
 
 配置同步会将 [【MacOS】codemap.command](../scripts/【MacOS】codemap.command/README.md) 部署到用户的 JobsMacEnv 脚本目录，同时注册 `codemap` 函数和终端命令。`codemap` 用于构建当前目录或指定目录的 [**CodeGraph**](https://github.com/colbymchenry/codegraph) 地图；配置同步只部署命令，不隐式安装 CodeGraph 引擎。
 
@@ -48,7 +48,7 @@
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、适用场景 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-- 需要执行“install”所描述的本机开发或维护任务。
+- 首次部署或重新同步当前用户的终端脚本和配置。
 - 希望通过可重复运行的 Shell 脚本减少手工命令遗漏。
 - 需要结合终端日志定位环境、路径或第三方工具问题。
 
@@ -60,12 +60,18 @@
 └── README.md
 ```
 
+同步位置与终端自述一致。
+
+- 仓库 `scripts/` 下的完整脚本包同步到 `~/.JobsMacEnv/Scripts/`。
+- 终端快捷命令安装到 `~/.local/bin/`。
+- zsh 配置、`sync_env.txt`、README 和环境同步入口同步到 `~/.JobsMacEnv/`。
+
 ## <span id="jobs-toc-heading-4" data-jobs-toc="v2">三、执行前检查 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 - 确认当前系统为 MacOS，并已安装脚本实际调用的工具。
 - 确认脚本路径、工程目录、输入文件和当前 Git 工作区正确。
 - 打开主脚本检查其中的业务命令，不理解的操作不要直接执行。
-- 按提示决定是否全局更新 Homebrew、是否安装缺失的 JDK。fzf 随首屏确认定向维护。
+- 按提示决定是否全局更新 Homebrew、是否安装缺失的 JDK。fzf 的可选升级随 Homebrew 全局更新执行。
 
 ## <span id="jobs-toc-heading-5" data-jobs-toc="v2">四、运行方式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -82,9 +88,10 @@ cd "脚本所在目录/【MacOS】install.command"
 
 ## <span id="jobs-toc-heading-8" data-jobs-toc="v2">五、操作流程 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-- 阅读内置自述，按回车继续，检查源文件和 Homebrew。
-- 缺少 [**fzf**](https://formulae.brew.sh/formula/fzf) 时通过 Homebrew 安装，已有公式时定向升级。跳过 Homebrew 全局更新仍会维护 fzf，也允许刷新官方公式元数据。实际筛选复检失败时停止。
-- 检查所配置的 JDK 主版本。缺少时可按回车跳过，选择安装后须确认对应版本的 Java 可运行。
+- 阅读终端自述的「一、同步位置」和「二、流程」。直接回车继续，输入任意内容后回车或按 `Ctrl+C` 取消。
+- 校验同步源、解析 `sync_env.txt`，进入「Homebrew健康体检」。已有可用的 Homebrew 时，回车跳过全局更新，输入任意字符后回车执行 `brew update`、`brew upgrade`、`brew cleanup`、`brew doctor`。
+- 跳过 Homebrew 全局更新时，直接复用通过实际筛选验证的现有 [**fzf**](https://formulae.brew.sh/formula/fzf)。同步前按需安装缺失的 fzf 或修复无法使用的 fzf，实际筛选复检失败时停止。
+- 检查 `sync_env.txt` 中的 `JAVA_VERSION`。缺少时可按回车跳过。选择安装后，默认按同一主版本依次尝试 Temurin、Zulu、OpenJDK，再复检对应的 Java 能否运行。需要指定安装候选时可填写 `JAVA_CANDIDATES`。
 - 同步配置及短命令，按提示选择是否替换 `~/.zshrc`，最后输出同步结果与日志位置。
 
 ## <span id="jobs-toc-heading-9" data-jobs-toc="v2">六、风险说明 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -92,19 +99,17 @@ cd "脚本所在目录/【MacOS】install.command"
 - 脚本包含删除、清理或重置动作，执行前必须确认目标路径和影响范围。
 - 脚本可能修改文件权限或 MacOS 安全属性。
 - 脚本可能访问网络、下载文件或更新本机工具链。
-- 脚本会调用 Flutter / Dart 工具链，运行前应确认工程根目录和 SDK 版本。
+- 同步时会清理旧版的 `~/.JobsMacEnv/scripts/` 目录。当前脚本包部署到 `~/.JobsMacEnv/Scripts/`。
 
-危险操作必须以脚本中的 `YES` 确认为准；如果脚本尚未提供明确确认，应先审查脚本内容，不要盲目执行。
+询问是否替换 `~/.zshrc` 时，回车立即替换，输入大写 `YES` 后回车先备份再替换，其它输入跳过。
 
 ## <span id="jobs-toc-heading-10" data-jobs-toc="v2">七、日志文件 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-Jobs 标准脚本日志默认写入：
+按回车确认后创建日志。使用系统临时目录，`TMPDIR` 为空时使用 `/tmp`。
 
 ```text
-$TMPDIR/install.log
+${TMPDIR:-/tmp}/【MacOS】install.log
 ```
-
-如果脚本内部另有 `LOG_FILE` 定义，以主脚本实际配置为准。
 
 ## <span id="jobs-toc-heading-11" data-jobs-toc="v2">八、常见问题 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 

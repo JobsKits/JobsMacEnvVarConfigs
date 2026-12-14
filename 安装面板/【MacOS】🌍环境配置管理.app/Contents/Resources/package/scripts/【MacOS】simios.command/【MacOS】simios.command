@@ -20,7 +20,8 @@
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -29,12 +30,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -470,7 +486,7 @@ _jobs_simios_show_readme_and_wait() {
   _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  2) 检测 xcodebuild 是否来自完整 Xcode，而不是只有 Command Line Tools" | jobs_intro_style body
   _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  3) 检测 xcode-select 指向；不强制永久改系统，可临时使用 DEVELOPER_DIR" | jobs_intro_style body
   _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  4) 检测 Xcode 首次启动组件 / license / 磁盘空间 / 网络连通" | jobs_intro_style body
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  5) 最后由你决定是否执行 iOS 模拟器下载" | jobs_intro_style body
+  _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  5) 缺少可用 iOS Runtime 时自动下载及复检，已有 Runtime 时可选择更新" | jobs_intro_style body
   echo "" | jobs_intro_style body
   _jobs_simios_cecho "$JOBS_SIMIOS_C_YELLOW" "交互规则：" | jobs_intro_style title
   jobs_prompt_output _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  - 普通安装 / 更新 / 升级动作：回车跳过，输入任意字符后回车执行" | jobs_intro_style body | jobs_prompt_filter
@@ -482,7 +498,7 @@ _jobs_simios_show_readme_and_wait() {
   _jobs_simios_cecho "$JOBS_SIMIOS_C_YELLOW" "说明：" | jobs_intro_style title
   _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  xcodebuild 常见 verbose 参数是单横线 -verbose；如果你的版本支持 --verbose，脚本会自动使用 --verbose。" | jobs_intro_style body
   echo "" | jobs_intro_style body
-  _jobs_simios_pause_enter "按回车开始体检..."
+  _jobs_simios_log "开始体检 Xcode 和 iOS Runtime。"
 }
 # 封装 _jobs_simios_require_macos 对应的独立处理逻辑。
 _jobs_simios_require_macos() {
@@ -495,58 +511,16 @@ _jobs_simios_require_macos() {
 
   _jobs_simios_ok "当前系统是 macOS。"
 }
-# 封装 _jobs_simios_collect_xcode_apps 对应的独立处理逻辑。
-_jobs_simios_collect_xcode_apps() {
-  local -a found
-  local item=""
-
-  for item in \
-    /Applications/Xcode.app \
-    /Applications/Xcode*.app \
-    "${HOME}/Applications/Xcode.app" \
-    "${HOME}/Applications/Xcode"*.app \
-    /Applications/Xcodes/Xcode*.app; do
-    if [[ -d "${item}/Contents/Developer" && -x "${item}/Contents/Developer/usr/bin/xcodebuild" ]]; then
-      found+=("$item")
-    fi
-  done
-
-  if (( ${#found[@]} > 0 )); then
-    printf "%s\n" "${found[@]}" | awk '!seen[$0]++'
-  fi
-}
-# 封装 _jobs_simios_choose_xcode_app 对应的独立处理逻辑。
+# 复用与 i、IPA 和 Pods 相同的完整 Xcode 定位流程。
 _jobs_simios_choose_xcode_app() {
   _jobs_simios_section "Xcode 检测"
-
-  local active_dev=""
-  local active_app=""
-  active_dev="$(xcode-select -p 2>/dev/null || true)"
-
-  if [[ "$active_dev" == */Contents/Developer ]]; then
-    active_app="${active_dev%/Contents/Developer}"
-    if [[ -d "$active_app" && -x "${active_app}/Contents/Developer/usr/bin/xcodebuild" ]]; then
-      JOBS_SIMIOS_XCODE_APP="$active_app"
-      _jobs_simios_ok "当前 xcode-select 已指向完整 Xcode：$JOBS_SIMIOS_XCODE_APP"
-      return 0
-    fi
-  fi
-
-  local first_app=""
-  first_app="$(_jobs_simios_collect_xcode_apps | head -n 1)"
-
-  if [[ -z "$first_app" ]]; then
-    _jobs_simios_err "未检测到完整 Xcode.app。"
-    _jobs_simios_warn "只安装 Command Line Tools 没有现实意义：iOS Simulator Runtime 下载依赖完整 Xcode。"
-    _jobs_simios_warn "请先安装 Xcode，再重新运行：simios"
-    echo ""
-    _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "建议路径：/Applications/Xcode.app"
-    _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "安装来源：Mac App Store 或 Apple Developer 下载页"
-    return 1
-  fi
-
-  JOBS_SIMIOS_XCODE_APP="$first_app"
-  _jobs_simios_ok "检测到 Xcode：$JOBS_SIMIOS_XCODE_APP"
+  local xcode_developer_dir=''
+  local session_lib="$JOBS_SIMIOS_LIB_DIR/【MacOS】jobs_session_lib.zsh/【MacOS】jobs_session_lib.zsh"
+  [[ -r "$session_lib" ]] || { _jobs_simios_err "缺少随包 Xcode 环境工具：$session_lib"; return 1; }
+  source "$session_lib" || return $?
+  jobs_session_ensure_xcode_app || return $?
+  JOBS_SIMIOS_XCODE_APP="${xcode_developer_dir:h:h}"
+  _jobs_simios_ok "使用 Xcode：$JOBS_SIMIOS_XCODE_APP"
 }
 # 封装 _jobs_simios_maybe_check_xcode_update 对应的独立处理逻辑。
 _jobs_simios_maybe_check_xcode_update() {
@@ -576,10 +550,9 @@ _jobs_simios_prepare_developer_dir() {
     return 1
   fi
 
-  export DEVELOPER_DIR="$JOBS_SIMIOS_DEVELOPER_DIR_SELECTED"
-
   local active_dev=""
-  active_dev="$(xcode-select -p 2>/dev/null || true)"
+  active_dev="$(/usr/bin/env -u DEVELOPER_DIR /usr/bin/xcode-select -p 2>/dev/null || true)"
+  export DEVELOPER_DIR="$JOBS_SIMIOS_DEVELOPER_DIR_SELECTED"
 
   _jobs_simios_ok "本次脚本使用：DEVELOPER_DIR=$JOBS_SIMIOS_DEVELOPER_DIR_SELECTED"
 
@@ -589,7 +562,7 @@ _jobs_simios_prepare_developer_dir() {
     _jobs_simios_warn "系统 xcode-select 当前指向：${active_dev:-未设置}"
     _jobs_simios_warn "脚本本次会临时使用 DEVELOPER_DIR，不强制修改你的全局设置。"
     if _jobs_simios_ask_run "是否永久切换 xcode-select 到当前 Xcode"; then
-      _jobs_simios_run_root xcode-select -s "$JOBS_SIMIOS_DEVELOPER_DIR_SELECTED"
+      _jobs_simios_run_root /usr/bin/xcode-select -s "$JOBS_SIMIOS_DEVELOPER_DIR_SELECTED" || return $?
       _jobs_simios_ok "已永久切换 xcode-select。"
     else
       _jobs_simios_log "跳过永久切换，仅本次脚本临时使用当前 Xcode。"
@@ -641,9 +614,9 @@ _jobs_simios_ensure_first_launch() {
     else
       _jobs_simios_warn "Xcode 首次启动组件未完成。"
       _jobs_simios_warn "这属于执行 xcodebuild 下载前的必要支援项，需要安装 / 初始化。"
-      _jobs_simios_pause_enter "按回车执行：sudo xcodebuild -runFirstLaunch ..."
-      _jobs_simios_run_root "$JOBS_SIMIOS_XCODEBUILD_BIN" -runFirstLaunch
-      _jobs_simios_ok "首次启动组件已处理。"
+      _jobs_simios_run_root "$JOBS_SIMIOS_XCODEBUILD_BIN" -runFirstLaunch || return $?
+      "$JOBS_SIMIOS_XCODEBUILD_BIN" -checkFirstLaunchStatus || return $?
+      _jobs_simios_ok "首次启动组件已处理并复检通过。"
     fi
   else
     _jobs_simios_warn "当前 xcodebuild 不支持 -checkFirstLaunchStatus。"
@@ -666,8 +639,8 @@ _jobs_simios_ensure_license() {
 
   _jobs_simios_warn "Xcode license 尚未同意。"
   _jobs_simios_warn "不同意 license 时，xcodebuild 后续下载大概率会失败。"
-  _jobs_simios_pause_enter "按回车进入交互式 license 确认：sudo xcodebuild -license ..."
-  _jobs_simios_run_root "$JOBS_SIMIOS_XCODEBUILD_BIN" -license
+  _jobs_simios_log "请在 Apple 许可界面中确认。"
+  _jobs_simios_run_root "$JOBS_SIMIOS_XCODEBUILD_BIN" -license || return $?
 
   if "$JOBS_SIMIOS_XCODEBUILD_BIN" -license check >/dev/null 2>&1; then
     _jobs_simios_ok "Xcode license 已同意。"
@@ -709,59 +682,38 @@ _jobs_simios_check_network() {
     _jobs_simios_warn "这不是本地环境硬缺失，脚本不会自动改网络设置。"
   fi
 }
-# 封装 _jobs_simios_list_ios_runtimes 对应的独立处理逻辑。
+# simctl 的可用 Runtime 才作为启动依据。
 _jobs_simios_list_ios_runtimes() {
-  if DEVELOPER_DIR="$JOBS_SIMIOS_DEVELOPER_DIR_SELECTED" xcrun simctl runtime list >/dev/null 2>&1; then
-    DEVELOPER_DIR="$JOBS_SIMIOS_DEVELOPER_DIR_SELECTED" xcrun simctl runtime list 2>/dev/null | grep -i "iOS" || true
-  else
-    DEVELOPER_DIR="$JOBS_SIMIOS_DEVELOPER_DIR_SELECTED" xcrun simctl list runtimes 2>/dev/null | grep -i "iOS" || true
-  fi
+  DEVELOPER_DIR="$JOBS_SIMIOS_DEVELOPER_DIR_SELECTED" jobs_session_list_ios_runtimes
 }
-# 封装 _jobs_simios_show_existing_runtimes 对应的独立处理逻辑。
-_jobs_simios_show_existing_runtimes() {
-  _jobs_simios_section "现有 iOS Runtime"
 
-  local runtimes=""
-  runtimes="$(_jobs_simios_list_ios_runtimes)"
+_jobs_simios_run_download() {
+  _jobs_simios_section "iOS Simulator Runtime 体检"
+  local runtimes=''
+  runtimes="$(_jobs_simios_list_ios_runtimes)" || return $?
 
   if [[ -n "$runtimes" ]]; then
-    _jobs_simios_ok "检测到 iOS Runtime："
-    printf "%s\n" "$runtimes"
+    _jobs_simios_ok "已找到可用 Runtime："
+    print -r -- "$runtimes"
+    if ! _jobs_simios_ask_run "是否可选更新 iOS Simulator Runtime"; then
+      _jobs_simios_log "复用现有 Runtime。"
+      return 0
+    fi
   else
-    _jobs_simios_warn "未检测到 iOS Runtime，稍后建议执行下载。"
+    _jobs_simios_warn "未检测到可用 iOS Runtime，开始下载及复检。"
   fi
-}
-# 封装 _jobs_simios_run_download 对应的独立处理逻辑。
-_jobs_simios_run_download() {
-  _jobs_simios_section "下载 / 补齐 iOS Simulator Runtime"
 
-  mkdir -p "$JOBS_SIMIOS_LOG_DIR"
-
+  /bin/mkdir -p -- "$JOBS_SIMIOS_LOG_DIR" || return $?
   _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "日志文件：$JOBS_SIMIOS_LOG_FILE"
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "将执行：xcodebuild -downloadPlatform iOS $JOBS_SIMIOS_VERBOSE_ARG"
-  echo ""
-
-  if ! _jobs_simios_ask_run "是否开始下载 / 补齐 iOS Simulator Runtime"; then
-    _jobs_simios_log "已跳过下载。"
-    return 0
+  _jobs_simios_check_xcodebuild_support || return $?
+  if [[ -n "$runtimes" ]]; then
+    jobs_session_run_runtime_download "$JOBS_SIMIOS_LOG_FILE" "$JOBS_SIMIOS_XCODEBUILD_BIN" "$JOBS_SIMIOS_VERBOSE_ARG" || return $?
+  else
+    jobs_session_download_ios_runtime "$JOBS_SIMIOS_LOG_FILE" "$JOBS_SIMIOS_XCODEBUILD_BIN" "$JOBS_SIMIOS_VERBOSE_ARG" || return $?
   fi
-
-  local -a args
-  args=(-downloadPlatform iOS "$JOBS_SIMIOS_VERBOSE_ARG")
-
-  set +e
-  DEVELOPER_DIR="$JOBS_SIMIOS_DEVELOPER_DIR_SELECTED" "$JOBS_SIMIOS_XCODEBUILD_BIN" "${args[@]}" 2>&1 | tee "$JOBS_SIMIOS_LOG_FILE"
-  local command_status=${pipestatus[1]}
-  set -e
-
-  if (( command_status != 0 )); then
-    _jobs_simios_err "下载命令失败，退出码：$command_status"
-    _jobs_simios_warn "完整日志：$JOBS_SIMIOS_LOG_FILE"
-    _jobs_simios_warn "常见原因：license 未同意、Xcode 未完成首次启动、网络 / CDN 异常、磁盘空间不足、Xcode 版本过旧。"
-    return "$command_status"
-  fi
-
-  _jobs_simios_ok "iOS Simulator Runtime 下载 / 补齐命令执行完成。"
+  runtimes="$(_jobs_simios_list_ios_runtimes)" || return $?
+  [[ -n "$runtimes" ]] || { _jobs_simios_err 'Apple 下载命令已退出，但 simctl 尚未发现可用 iOS Runtime。'; return 1; }
+  _jobs_simios_ok "可用 iOS Runtime 复检通过。"
 }
 # 封装 _jobs_simios_final_report 对应的独立处理逻辑。
 _jobs_simios_final_report() {
@@ -779,8 +731,6 @@ _jobs_simios_final_report() {
 _jobs_simios_main() {
   # 执行当前流程中的独立业务步骤：emulate。
   emulate -L zsh
-  # 执行当前流程中的独立业务步骤：set。
-  set -e
   # 执行当前流程中的独立业务步骤：set。
   set -o pipefail
   # 执行当前流程中的独立业务步骤：setopt。
@@ -817,33 +767,31 @@ _jobs_simios_main() {
   JOBS_SIMIOS_LOG_DIR="${HOME}/Library/Logs/simios"
   # 初始化当前流程后续步骤需要使用的变量。
   JOBS_SIMIOS_LOG_FILE="${JOBS_SIMIOS_LOG_DIR}/simios-$(date '+%Y%m%d-%H%M%S').log"
+  local JOBS_SIMIOS_LIB_DIR="${${(%):-%x}:A:h:h}/_lib"
+  local -x DEVELOPER_DIR="${DEVELOPER_DIR:-}"
+  if [[ ! -d "$JOBS_SIMIOS_LIB_DIR" ]]; then
+    JOBS_SIMIOS_LIB_DIR="${JOBS_MAC_ENV_HOME:-$HOME/.JobsMacEnv}/Scripts/_lib"
+  fi
 
   # 展示脚本说明并等待用户确认影响范围。
-  _jobs_simios_show_readme_and_wait
+  _jobs_simios_show_readme_and_wait || return $?
   # 检查当前步骤所需的环境、路径或输入条件。
-  _jobs_simios_require_macos
+  _jobs_simios_require_macos || return $?
   # 执行当前流程中的独立业务步骤：_jobs_simios_choose_xcode_app。
-  _jobs_simios_choose_xcode_app
+  _jobs_simios_choose_xcode_app || return $?
   # 检查当前步骤所需的环境、路径或输入条件。
-  _jobs_simios_maybe_check_xcode_update
   # 准备后续业务需要的配置、目录或运行上下文。
-  _jobs_simios_prepare_developer_dir
+  _jobs_simios_prepare_developer_dir || return $?
+  _jobs_simios_ensure_license || return $?
+  _jobs_simios_ensure_first_launch || return $?
   # 执行当前流程中的独立业务步骤：_jobs_simios_show_xcode_version。
-  _jobs_simios_show_xcode_version
+  _jobs_simios_show_xcode_version || return $?
   # 检查当前步骤所需的环境、路径或输入条件。
-  _jobs_simios_check_xcodebuild_support
-  # 检查当前步骤所需的环境、路径或输入条件。
-  _jobs_simios_ensure_first_launch
-  # 检查当前步骤所需的环境、路径或输入条件。
-  _jobs_simios_ensure_license
-  # 检查当前步骤所需的环境、路径或输入条件。
-  _jobs_simios_check_disk_space
+  _jobs_simios_check_disk_space || return $?
   # 检查当前步骤所需的环境、路径或输入条件。
   _jobs_simios_check_network
-  # 执行当前流程中的独立业务步骤：_jobs_simios_show_existing_runtimes。
-  _jobs_simios_show_existing_runtimes
   # 执行当前流程中的独立业务步骤：_jobs_simios_run_download。
-  _jobs_simios_run_download
+  _jobs_simios_run_download || return $?
   # 执行当前流程中的独立业务步骤：_jobs_simios_final_report。
   _jobs_simios_final_report
   # 执行当前流程中的独立业务步骤：_jobs_simios_pause_enter。
@@ -861,7 +809,7 @@ show_script_intro_and_wait() {
   print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
   print -r -- '脚本名称：【MacOS】simios.command' | jobs_intro_style title
   print -r -- '核心用途：执行“simios”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
+  print -r -- '影响范围：按需准备 Xcode 组件与 iOS Runtime；Apple 安装授权或许可仍由本人在系统界面确认。' | jobs_intro_style body
   print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
   print -r -- '============================================================================' | jobs_intro_style title
   if [[ ! -t 0 ]]; then

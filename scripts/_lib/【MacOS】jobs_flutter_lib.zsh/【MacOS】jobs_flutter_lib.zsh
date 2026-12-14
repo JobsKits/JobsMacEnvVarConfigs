@@ -355,6 +355,414 @@ jobs_brew_find() {
   done
   return 1
 }
+# 计算官方系统目录；实际支持范围和授权交由官方安装器处理。
+jobs_flutter_brew_system_prefix() {
+  case "$(/usr/bin/uname -m)" in
+    arm64) print -r -- /opt/homebrew ;;
+    *) print -r -- /usr/local ;;
+  esac
+}
+# 缺失时强提示选择安装路径；YES 只表示选择系统目录，不验证密码或权限。
+jobs_flutter_brew_choose_installation() {
+  local answer="" system_prefix="$(jobs_flutter_brew_system_prefix)"
+  if [[ ! -t 0 || ! -t 2 || "${IS_SOURCETREE_RUNTIME:-0}" == 1 ]]; then
+    jobs_brew_note "缺少 Homebrew，需要人工选择安装路径；请在可交互终端重新运行，未执行安装。"
+    return 1
+  fi
+  print -u2 -r -- "⚠ Homebrew 尚未就绪，必须先选择安装路径："
+  print -u2 -r -- "1、输入精确大写 YES：选择系统标准目录 $system_prefix（Apple Silicon：/opt/homebrew；Intel：/usr/local）。"
+  print -u2 -r -- "   这表示你准备向系统目录安装；官方安装器可能随后要求管理员密码，并自行验证权限。"
+  jobs_prompt_output print -u2 -r -- "2、其它输入或直接回车：选择用户目录 ${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}，不使用 sudo；有管理员权限也可选此路径。"
+  print -u2 -r -- "本步骤只选择路径，不收集或验证密码；选定路径失败就停止，不自动切换。按 Ctrl+C 取消整个任务。"
+  print -u2 -n -r -- "$(jobs_prompt_render "➤ 安装路径选择：")"
+  if ! IFS= read -r answer; then
+    jobs_brew_note "输入已取消或结束，停止安装。"
+    return 1
+  fi
+  if [[ "$answer" == YES ]]; then
+    typeset -g JOBS_HOMEBREW_INSTALL_MODE=system
+  else
+    typeset -g JOBS_HOMEBREW_INSTALL_MODE=user
+  fi
+}
+# 将官方系统安装器下载到临时文件后执行，失败不自动改装到用户目录。
+# 共用原生依赖获取：jobs_flutter_brew_download_file。
+jobs_flutter_brew_download_file() {
+  local destination="$1" description="$2" download_url attempt download_result=1 http_code
+  local retry_round=0 retry_delay=1 round_has_retryable=0
+  local -a request_headers download_urls
+  local -A blocked_urls
+  shift 2
+  download_urls=("$@")
+  (( ${#download_urls} > 0 )) || { jobs_brew_note '没有已声明的官方获取地址。'; return 2; }
+  while true; do
+    (( retry_round += 1 ))
+    round_has_retryable=0
+    for download_url in "${download_urls[@]}"; do
+      [[ -z "${blocked_urls[$download_url]:-}" ]] || continue
+      request_headers=()
+      if [[ "$download_url" == https://api.github.com/repos/Homebrew/install/contents/install.sh\?ref=HEAD ]]; then
+        request_headers=(-H 'Accept: application/vnd.github.raw+json')
+      fi
+      for attempt in 1 2 3; do
+        jobs_brew_note "下载${description}（第 $retry_round 轮，第 $attempt 次）：$download_url"
+        download_result=0
+        http_code="$(curl -q -fsSL --proto '=https' --proto-redir '=https' \
+          --connect-timeout 10 --max-time 30 "${request_headers[@]}" \
+          --write-out '%{http_code}' "$download_url" -o "$destination" \
+          2> >(tee -a "${LOG_FILE:-/dev/null}" >&2))" || download_result=$?
+        if (( download_result == 0 )); then
+          return 0
+        fi
+        rm -f -- "$destination" || return 1
+        jobs_brew_note "${description}下载失败：curl 退出码 $download_result，HTTP ${http_code:-未知}。"
+        case "$download_result" in
+          129|130|143) return "$download_result" ;;
+          5|6|7|18|28|35|52|55|56) ;;
+          22)
+            if [[ "$http_code" != 408 && "$http_code" != 429 && "$http_code" != 5[0-9][0-9] ]]; then
+              blocked_urls[$download_url]=1
+              break
+            fi
+            ;;
+          *) blocked_urls[$download_url]=1; break ;;
+        esac
+        if (( attempt < 3 )); then
+          jobs_brew_note '临时连接失败，1 秒后重试同一官方地址；Ctrl+C 可取消。'
+          sleep 1 || return $?
+        fi
+      done
+      if [[ -z "${blocked_urls[$download_url]:-}" ]]; then
+        round_has_retryable=1
+      fi
+      jobs_brew_note '当前地址尚未取得可用响应；如有下一已声明官方地址，将按原顺序尝试，安装目录不变。'
+    done
+    if (( round_has_retryable == 0 )); then
+      jobs_brew_note "获取${description}遇到确定错误，停止；未执行安装。日志：${LOG_FILE:-终端输出}。"
+      return "$download_result"
+    fi
+    jobs_brew_note "官方来源暂时不可用，${retry_delay} 秒后继续下一轮；不设总次数或总时长上限，按 Ctrl+C 取消。"
+    sleep "$retry_delay" || return $?
+    if (( retry_delay < 30 )); then
+      retry_delay=$(( retry_delay * 2 ))
+      (( retry_delay <= 30 )) || retry_delay=30
+    fi
+  done
+}
+
+# 共用原生依赖获取：jobs_flutter_brew_stop_acquisition_tree。
+jobs_flutter_brew_stop_acquisition_tree() {
+  local root="$1" child=""
+  for child in $(/usr/bin/pgrep -P "$root" 2>/dev/null); do
+    jobs_flutter_brew_stop_acquisition_tree "$child"
+  done
+  /bin/kill -TERM "$root" 2>/dev/null || true
+  /bin/kill -KILL "$root" 2>/dev/null || true
+}
+
+# 共用原生依赖获取：jobs_flutter_brew_fetch_release。
+jobs_flutter_brew_fetch_release() {
+  setopt LOCAL_OPTIONS LOCAL_TRAPS NO_ERREXIT
+  local git_bin="$1" release_tag="$2" stage="$3" target="${3}/brew"
+  local attempt_log="${3}/git-fetch-attempt.log" history="${3}/git-fetch-history.log"
+  local attempt=1 result=0 delay=1 task_pid="" interrupted=0 failure=""
+  [[ "$release_tag" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' && "$stage" == /* &&
+     "${stage:t}" == .jobs-homebrew.* && -d "$stage" && ! -L "$stage" && ! -e "$target" && ! -L "$target" ]] || {
+    jobs_brew_note 'Homebrew 获取版本或私有暂存路径无效，未执行 Git 获取。'
+    return 2
+  }
+  "$git_bin" init --quiet "$target" || { result=$?; jobs_brew_note "Homebrew 暂存仓初始化失败（$result）：$target"; return "$result"; }
+  "$git_bin" -C "$target" remote add origin https://github.com/Homebrew/brew.git || return $?
+  trap 'interrupted=130; [[ -z "$task_pid" ]] || jobs_flutter_brew_stop_acquisition_tree "$task_pid"' INT
+  trap 'interrupted=143; [[ -z "$task_pid" ]] || jobs_flutter_brew_stop_acquisition_tree "$task_pid"' TERM
+  trap 'interrupted=129; [[ -z "$task_pid" ]] || jobs_flutter_brew_stop_acquisition_tree "$task_pid"' HUP
+  while true; do
+    jobs_brew_note "获取 Homebrew 官方版本 $release_tag（第 $attempt 次）：https://github.com/Homebrew/brew.git → $target；失败自动重试，Ctrl+C 取消。"
+    : > "$attempt_log" || return 1
+    print -r -- "━━ Homebrew $release_tag：第 $attempt 次 ━━" >> "$history" || return 1
+    (
+      local -a acquisition_statuses
+      LC_ALL=C GIT_TERMINAL_PROMPT=0 "$git_bin" -C "$target" -c color.ui=false \
+        -c http.lowSpeedLimit=1 -c http.lowSpeedTime=60 fetch --progress --depth 1 origin "refs/tags/$release_tag" 2>&1 |
+        jobs_prompt_tee "$history" | jobs_prompt_tee "${LOG_FILE:-/dev/null}" | jobs_prompt_tee "$attempt_log" >&2
+      acquisition_statuses=("${pipestatus[@]}")
+      (( acquisition_statuses[2] == 0 && acquisition_statuses[3] == 0 && acquisition_statuses[4] == 0 )) || exit 74
+      exit "${acquisition_statuses[1]}"
+    ) <&0 &
+    task_pid=$!
+    result=0
+    wait "$task_pid" || result=$?
+    task_pid=""
+    (( interrupted == 0 )) || return "$interrupted"
+    jobs_brew_note "Homebrew $release_tag 获取第 $attempt 次退出码：$result。"
+    if (( result == 0 )); then
+      "$git_bin" -C "$target" checkout --quiet --detach FETCH_HEAD || return $?
+      return 0
+    fi
+    case "$result" in
+      74) jobs_brew_note "Homebrew 获取日志写入失败，停止；请检查磁盘空间、路径和权限。"; return 74 ;;
+      129|130|131|137|143|126|127) return "$result" ;;
+    esac
+    failure="$(/usr/bin/tail -c 65536 "$attempt_log")" || return 1
+    if print -r -- "$failure" | /usr/bin/grep -Eqi \
+      'Permission denied|Operation not permitted|No space left on device|Read-only file system|File exists|already exists and is not an empty directory|Bad CPU type|Exec format error|unknown option|unrecognized option|invalid argument|couldn.t find remote ref|Remote branch .* not found|repository .* not found|Authentication failed|could not read Username|terminal prompts disabled|HTTP[^[:cntrl:]]*(401|403|404)|returned error: (401|403|404)|SSL certificate problem|certificate verify failed|unable to get local issuer certificate'; then
+      jobs_brew_note "Homebrew 官方版本获取遇到本地、认证、证书或版本确定错误（$result），已停止；请核对日志：${LOG_FILE:-$history}。"
+      return "$result"
+    fi
+    jobs_brew_note "Homebrew 网络获取尚未完成，保留本轮已收对象，${delay} 秒后继续；不设总次数或总时长上限，Ctrl+C 取消。"
+    sleep "$delay" &
+    task_pid=$!
+    wait "$task_pid" || { result=$?; (( interrupted == 0 )) || return "$interrupted"; return "$result"; }
+    task_pid=""
+    (( interrupted == 0 )) || return "$interrupted"
+    (( attempt += 1 ))
+    (( delay >= 30 )) || delay=$(( delay * 2 ))
+    (( delay <= 30 )) || delay=30
+  done
+}
+
+# 共用原生依赖获取：jobs_flutter_brew_stop_failed_install。
+jobs_flutter_brew_stop_failed_install() {
+  case "$1" in
+    129|130|143) exit "$1" ;;
+    *) exit 1 ;;
+  esac
+}
+
+jobs_flutter_brew_install_system() {
+  local installer system_prefix="$(jobs_flutter_brew_system_prefix)" installer_result=0
+  command -v curl >/dev/null 2>&1 || { jobs_brew_note "缺少 curl，无法获取官方安装器。"; return 1; }
+  installer="$(mktemp "${TMPDIR:-/tmp}/jobs-homebrew-install.XXXXXX")" || return 1
+  if jobs_flutter_brew_download_file "$installer" 'Homebrew 官方安装器' \
+      https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh \
+      'https://api.github.com/repos/Homebrew/install/contents/install.sh?ref=HEAD'; then
+    if [[ ! -s "$installer" || "$(head -n 1 "$installer")" != '#!/bin/bash' ]] || ! /bin/bash -n "$installer"; then
+      rm -f -- "$installer"
+      jobs_brew_note '官方安装器响应为空或内容校验失败（可能是 HTML / JSON 错误页）；未执行安装。'
+      return 1
+    fi
+  else
+    installer_result=$?
+    rm -f -- "$installer"
+    jobs_brew_note "系统目录安装器下载失败（curl 退出码 $installer_result）；尚未执行安装，不自动切换安装路径。"
+    return "$installer_result"
+  fi
+  /bin/bash "$installer" || installer_result=$?
+  rm -- "$installer"
+  if (( installer_result != 0 )); then
+    jobs_brew_note "系统目录安装失败（退出码 $installer_result）；停止，不自动切换安装路径。"
+    return "$installer_result"
+  fi
+  typeset -g JOBS_HOMEBREW_BIN="$system_prefix/bin/brew"
+  jobs_brew_candidate_ok "$JOBS_HOMEBREW_BIN" || { jobs_brew_note "官方安装器结束后未找到健康 Homebrew：$JOBS_HOMEBREW_BIN"; return 1; }
+}
+# 克隆官方稳定版本到用户目录；不覆盖非空目录，不调用 sudo。
+jobs_flutter_brew_install_user() {
+  local prefix="${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}" stage release_tag git_bin release_result=0
+  [[ "$prefix" == /* && "$prefix" != / && "$prefix" != *[[:space:]:]* ]] || {
+    jobs_brew_note "Homebrew 用户前缀须为不含空白或冒号的绝对目录：$prefix"
+    return 1
+  }
+  if [[ -L "$prefix" || ( -e "$prefix" && ! -d "$prefix" ) || ( -d "$prefix" && -n "$(ls -A "$prefix" 2>/dev/null)" ) ]]; then
+    jobs_brew_note "用户安装目标非空或不是普通目录，不覆盖：$prefix"
+    return 1
+  fi
+  local git_health=1 locate_result=0 git_candidate="" selected_developer="" clt_result=0 clt_diagnostic=""
+  git_bin="$(command -v git 2>/dev/null)"
+  # /usr/bin/git 可能只是CLT占位器；先查询真实工具，避免健康检查自行弹出安装窗口。
+  if [[ "$git_bin" == /usr/bin/git || -z "$git_bin" ]]; then
+    git_bin="$(/usr/bin/xcrun --find git 2>/dev/null)" || locate_result=$?
+    case "$locate_result" in 129|130|131|137|143) return "$locate_result" ;; esac
+  fi
+  if [[ -n "$git_bin" && -x "$git_bin" ]]; then
+    git_health=0;"$git_bin" --version >/dev/null 2>&1 || git_health=$?
+    case "$git_health" in 129|130|131|137|143) return "$git_health" ;; esac
+  fi
+  if (( git_health != 0 )); then
+    [[ -z "${DEVELOPER_DIR:-}" ]] || { jobs_brew_note '显式DEVELOPER_DIR没有健康Git，保留用户开发目录，未自动改全局选择。'; return 1; }
+    locate_result=0
+    selected_developer="$(/usr/bin/xcode-select -p 2>/dev/null)" || locate_result=$?
+    case "$locate_result" in 129|130|131|137|143) return "$locate_result" ;; esac
+    if [[ -n "$selected_developer" && -d "$selected_developer" ]]; then
+      jobs_brew_note "既有开发目录未提供健康Git：$selected_developer；可能是许可、版本或本地文件阻塞，未反复安装或改全局xcode-select。"
+      return 1
+    fi
+    if [[ "${DRY_RUN:-0}" == 1 || "${CHECK_ONLY:-0}" == 1 || ! -t 0 || ! -t 2 || "${IS_SOURCETREE_RUNTIME:-0}" == 1 ]] ||
+       env | LC_ALL=C /usr/bin/grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
+      jobs_brew_note '用户目录Homebrew需要健康Git；当前为只读或非交互入口，未打开CLT安装窗口或写安装目标。'
+      return 1
+    fi
+    jobs_brew_note '当前已选用户目录Homebrew安装需要Apple Command Line Tools的Git；只打开一次原生安装窗口，许可由本人处理，当前流程持续复检，Ctrl+C停止。' || return $?
+    clt_diagnostic="$(/usr/bin/xcode-select --install 2>&1)" || clt_result=$?
+    jobs_brew_note "$clt_diagnostic" || return $?
+    if (( clt_result != 0 )) && [[ "$clt_diagnostic" != *'already being installed'* && "$clt_diagnostic" != *'正在安装'* ]]; then return "$clt_result"; fi
+    while true; do
+      locate_result=0
+      git_candidate="$(/usr/bin/xcrun --find git 2>/dev/null)" || locate_result=$?
+      case "$locate_result" in 129|130|131|137|143) return "$locate_result" ;; esac
+      if [[ -n "$git_candidate" && -x "$git_candidate" ]]; then
+        git_health=0;"$git_candidate" --version >/dev/null 2>&1 || git_health=$?
+        case "$git_health" in 129|130|131|137|143) return "$git_health" ;; esac
+        if (( git_health == 0 )); then git_bin="$git_candidate";break;fi
+      fi
+      jobs_brew_note '等待Apple CLT提供健康Git；不会重复打开窗口，Ctrl+C停止。' || return $?
+      /bin/sleep 3 || return $?
+    done
+  fi
+  command -v curl >/dev/null 2>&1 || { jobs_brew_note "缺少 curl，无法获取官方稳定版本。"; return 1; }
+  export HOMEBREW_NO_SUDO=1
+  mkdir -p "${prefix:h}" || return 1
+  stage="$(mktemp -d "${prefix:h}/.jobs-homebrew.XXXXXX")" || return 1
+  if jobs_flutter_brew_download_file "$stage/release.json" 'Homebrew 官方稳定版本' \
+      https://api.github.com/repos/Homebrew/brew/releases/latest; then
+    release_result=0
+  else
+    release_result=$?
+    rm -r -- "$stage"
+    jobs_brew_note "获取官方稳定版本已停止（退出码 $release_result），未执行安装。"
+    return "$release_result"
+  fi
+  release_tag="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$stage/release.json" | head -n 1)"
+  if [[ ! "$release_tag" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]]; then
+    rm -r -- "$stage"
+    jobs_brew_note '官方版本响应无有效 tag，停止；不重试版本解析或执行安装。'
+    return 1
+  fi
+  if jobs_flutter_brew_fetch_release "$git_bin" "$release_tag" "$stage"; then
+    release_result=0
+  else
+    release_result=$?
+    rm -r -- "$stage"
+    jobs_brew_note "Homebrew 官方版本获取已停止（退出码 $release_result），未执行安装。"
+    return "$release_result"
+  fi
+  if ! "$git_bin" -C "$stage/brew" checkout -b stable ||
+     ! "$git_bin" -C "$stage/brew" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' ||
+     ! mkdir -p "$stage/brew/Cellar" "$stage/brew/Caskroom" "$stage/brew/etc" "$stage/brew/var"; then
+    rm -r -- "$stage"
+    jobs_brew_note "Homebrew 用户目录初始化失败，停止安装。"
+    return 1
+  fi
+  # 空目录也只在下载成功后移除，避免提前改动用户的目标目录。
+  if [[ -d "$prefix" ]] && ! rmdir -- "$prefix"; then
+    rm -r -- "$stage"
+    return 1
+  fi
+  if ! mv "$stage/brew" "$prefix"; then
+    rm -r -- "$stage"
+    return 1
+  fi
+  rm -r -- "$stage"
+  typeset -g JOBS_HOMEBREW_BIN="$prefix/bin/brew"
+  jobs_brew_candidate_ok "$JOBS_HOMEBREW_BIN" || { jobs_brew_note "用户目录安装后复检失败：$prefix"; return 1; }
+}
+# 只更新本模块的 shellenv 配置块，并保留配置文件的符号链接和权限。
+jobs_flutter_brew_save_shellenv() {
+  local profile_file="$HOME/.zprofile" profile_stage shellenv_line current_shell="${SHELL:-/bin/zsh}"
+  [[ "${current_shell##*/}" != bash ]] || profile_file="$HOME/.bash_profile"
+  shellenv_line='eval "$('"${(q)JOBS_HOMEBREW_BIN}"' shellenv)"'
+  profile_stage="$(mktemp "${TMPDIR:-/tmp}/jobs-homebrew-profile.XXXXXX")" || return 1
+  if [[ -e "$profile_file" || -L "$profile_file" ]]; then
+    awk '
+      $0 == "# >>> Jobs Homebrew shellenv >>>" { inside = 1; block = $0 ORS; next }
+      inside {
+        block = block $0 ORS
+        if ($0 == "# <<< Jobs Homebrew shellenv <<<") { inside = 0; block = "" }
+        next
+      }
+      { print }
+      END { if (inside) printf "%s", block }
+    ' "$profile_file" > "$profile_stage" || { rm -- "$profile_stage"; return 1; }
+  fi
+  {
+    print -r -- '# >>> Jobs Homebrew shellenv >>>'
+    print -rl -- "$shellenv_line" '# <<< Jobs Homebrew shellenv <<<'
+  } >> "$profile_stage"
+  if ! cmp -s "$profile_stage" "$profile_file"; then
+    cat "$profile_stage" > "$profile_file" || { rm -- "$profile_stage"; jobs_brew_note "无法写入用户配置：$profile_file"; return 1; }
+  fi
+  rm -- "$profile_stage"
+}
+# 激活当前进程并验证 Ruby 命令层；只有新安装才持久化 shellenv。
+jobs_flutter_brew_activate() {
+  local brew_env prefix
+  brew_env="$("$JOBS_HOMEBREW_BIN" shellenv)" || return 1
+  eval "$brew_env" || return 1
+  prefix="$("$JOBS_HOMEBREW_BIN" --prefix)" || return 1
+  [[ "$prefix" == /* && -d "$prefix" ]] || return 1
+  typeset -g JOBS_HOMEBREW_PREFIX="$prefix"
+  export PATH="$JOBS_HOMEBREW_PREFIX/bin:$JOBS_HOMEBREW_PREFIX/sbin:$PATH"
+  rehash
+  HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" config >/dev/null || { jobs_brew_note "Homebrew 命令层复检失败，停止后续业务。"; return 1; }
+  if [[ "${1:-}" == installed ]]; then
+    if [[ "${JOBS_HOMEBREW_INSTALL_MODE:-}" == user && -z "${HOMEBREW_CASK_OPTS:-}" ]]; then
+      export HOMEBREW_CASK_OPTS="--appdir=$HOME/Applications"
+    fi
+    jobs_flutter_brew_save_shellenv || return 1
+  fi
+}
+# 在原版安装位置复用或安装 Homebrew，安装失败必须终止外层业务。
+jobs_flutter_brew_install_or_exit() {
+  local installed=""
+  if [[ "${DRY_RUN:-0}" == 1 ]]; then
+    jobs_brew_note "演练：Homebrew 系统路径 $(jobs_flutter_brew_system_prefix)；用户路径 ${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}；未询问或执行安装。"
+    return 0
+  fi
+  if ! JOBS_HOMEBREW_BIN="$(jobs_brew_find)"; then
+    jobs_flutter_brew_choose_installation || exit 1
+    case "$JOBS_HOMEBREW_INSTALL_MODE" in
+      system) jobs_flutter_brew_install_system || jobs_flutter_brew_stop_failed_install $? ;;
+      user) jobs_flutter_brew_install_user || jobs_flutter_brew_stop_failed_install $? ;;
+      *) jobs_brew_note "安装路径选择无效，停止。"; exit 1 ;;
+    esac
+    installed=installed
+  fi
+  jobs_flutter_brew_activate "$installed" || exit 1
+}
+
+# 只有当前工具确实需要 Homebrew 时才选择安装位置，随后在当前进程中重新发现。
+jobs_flutter_prepare_brew() {
+  if ! flutter_brew_bin="$(jobs_brew_find)"; then
+    print -u2 -r -- '➤ 当前工具缺失，先准备 Homebrew。'
+    ( jobs_flutter_brew_install_or_exit ) || return $?
+    flutter_brew_bin="$(jobs_brew_find)" || return $?
+  fi
+  local JOBS_HOMEBREW_BIN="$flutter_brew_bin"
+  jobs_flutter_brew_activate
+}
+
+jobs_flutter_install_brew_tool() {
+  local package_kind="$1" package_name="$2" operation=install flutter_brew_bin
+  jobs_flutter_prepare_brew || return $?
+  if HOMEBREW_NO_AUTO_UPDATE=1 "$flutter_brew_bin" list "$package_kind" --versions "$package_name" >/dev/null 2>&1; then
+    operation=reinstall
+  fi
+  print -u2 -r -- "➤ 准备 $package_name（Homebrew $operation $package_kind）"
+  if [[ "$package_name" == flutter ]]; then
+    HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 jobs_flutter_sdk_command --brew-cask "$flutter_brew_bin" "$operation"
+  else
+    HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 "$flutter_brew_bin" "$operation" "$package_kind" "$package_name"
+  fi
+}
+
+jobs_flutter_probe_sdk() {
+  local candidate="$1" sdk_root='' expected=''
+  sdk_root="${${candidate:A}:h:h}"
+  if [[ -f "$sdk_root/bin/internal/update_dart_sdk.sh" && -f "$sdk_root/bin/internal/shared.sh" ]]; then
+    expected="${FLUTTER_PREBUILT_ENGINE_VERSION:-}"
+    if [[ -z "$expected" && -f "$sdk_root/bin/internal/engine.version" ]]; then
+      expected="$(<"$sdk_root/bin/internal/engine.version")"
+    fi
+    if [[ -n "$expected" && ( ! -x "$sdk_root/bin/cache/dart-sdk/bin/dart" ||
+        ! -f "$sdk_root/bin/cache/engine-dart-sdk.stamp" ||
+        "$(<"$sdk_root/bin/cache/engine-dart-sdk.stamp")" != "$expected" ) ]]; then
+      jobs_flutter_sdk_command "$candidate" --version </dev/null >/dev/null
+      return $?
+    fi
+  fi
+  "$candidate" --version </dev/null >/dev/null 2>&1
+}
+
 jobs_flutter_find_external_command() {
   emulate -L zsh
 
@@ -364,17 +772,24 @@ jobs_flutter_find_external_command() {
   local candidate_real=""
   local script_real=""
 
-  if [[ -n "${SCRIPT_PATH:-}" && -e "$SCRIPT_PATH" ]]; then
-    script_real="$(cd "${SCRIPT_PATH:h}" 2>/dev/null && pwd -P)/${SCRIPT_PATH:t}"
-  fi
+  [[ -z "${SCRIPT_PATH:-}" || ! -e "$SCRIPT_PATH" ]] || script_real="${SCRIPT_PATH:A}"
 
   for path_dir in ${(s.:.)PATH}; do
     [[ -n "$path_dir" ]] || continue
     candidate="$path_dir/$command_name"
-    [[ -x "$candidate" ]] || continue
+    [[ -f "$candidate" && -x "$candidate" ]] || continue
 
-    candidate_real="$(cd "${candidate:h}" 2>/dev/null && pwd -P)/${candidate:t}"
+    candidate_real="${candidate:A}"
     [[ -n "$script_real" && "$candidate_real" == "$script_real" ]] && continue
+    if [[ "${2:-}" == healthy ]]; then
+      local result=0
+      case "$command_name" in
+        flutter|dart) jobs_flutter_probe_sdk "$candidate" || result=$? ;;
+        *) "$candidate" --version </dev/null >/dev/null 2>&1 || result=$? ;;
+      esac
+      case "$result" in 129|130|131|137|143) return "$result" ;; esac
+      (( result == 0 )) || continue
+    fi
 
     print -r -- "$candidate"
     return 0
@@ -467,17 +882,6 @@ jobs_flutter_brew_update_third_party() {
   echo "✅ brew third-party update done"
 }
 
-# 🔥 通用：jobs_flutter_try_run 🔥
-jobs_flutter_try_run() {
-  local cmd="$1"; shift
-  if command -v "$cmd" >/dev/null 2>&1; then
-    echo "✅ [$cmd] detected, running: $*"
-    eval "$@"
-  else
-    echo "⚠️  [$cmd] not installed, skip: $*"
-  fi
-}
-
 # 🔥 save（手动用，不再自启动）🔥
 jobs_flutter_save_impl() {
   local files=(
@@ -504,7 +908,7 @@ jobs_flutter_project_root() {
   local d="$PWD"
 
   while [[ "$d" != "/" && -n "$d" ]]; do
-    if [[ -f "$d/.fvmrc" || -x "$d/.fvm/flutter_sdk/bin/flutter" || -f "$d/.fvm/fvm_config.json" ]]; then
+    if [[ -f "$d/.fvmrc" || -e "$d/.fvm/flutter_sdk" || -L "$d/.fvm/flutter_sdk" || -f "$d/.fvm/fvm_config.json" ]]; then
       print -r -- "$d"
       return 0
     fi
@@ -514,97 +918,148 @@ jobs_flutter_project_root() {
   return 1
 }
 
-# 🔥 flutter() 重载（优先 FVM）🔥
+# 复用健康的 FVM；保留由 Pub 管理的缓存并用原安装渠道修复。
+jobs_flutter_ensure_fvm() {
+  local brew_bin prefix dart_bin result=0
+  local pub_fvm="${PUB_CACHE:-$HOME/.pub-cache}/bin/fvm"
+  for prefix in "${pub_fvm:h}" "$HOME/fvm/bin" "$HOME/.fvm_flutter/bin"; do
+    [[ ! -d "$prefix" ]] || path+=("$prefix")
+  done
+  if fvm_bin="$(jobs_flutter_find_external_command fvm healthy)"; then
+    return 0
+  else
+    result=$?
+    (( result == 1 )) || return "$result"
+  fi
+  if brew_bin="$(jobs_brew_find)"; then
+    prefix="$("$brew_bin" --prefix)" || return $?
+    path+=("$prefix/bin")
+    if fvm_bin="$(jobs_flutter_find_external_command fvm healthy)"; then
+      return 0
+    else
+      result=$?
+      (( result == 1 )) || return "$result"
+    fi
+  fi
+  if [[ -f "$pub_fvm" ]] && dart_bin="$(jobs_flutter_find_external_command dart healthy)"; then
+    print -u2 -r -- '➤ 通过当前 Dart 修复 Pub 管理的 FVM。'
+    PATH="${dart_bin:h}:$PATH" jobs_flutter_sdk_command "$dart_bin" pub global activate fvm || return $?
+  else
+    jobs_flutter_install_brew_tool --formula fvm || return $?
+  fi
+  rehash
+  fvm_bin="$(jobs_flutter_find_external_command fvm healthy)" || {
+    result=$?
+    print -u2 -r -- '✖ 已尝试准备 FVM，版本复检仍失败。'
+    return "$result"
+  }
+}
+
+# 使用数组保留带空格的 SDK 路径；下游只在探针成功后执行。
+jobs_flutter_prepare_sdk() {
+  local tool="$1" root='' candidate='' result=0 fvm_bin='' brew_bin='' prefix='' config='' pinned_version=''
+  root="$(jobs_flutter_project_root)" || root=''
+  if [[ -n "$root" ]]; then
+    candidate="$root/.fvm/flutter_sdk/bin/$tool"
+    if [[ -x "$candidate" ]]; then
+      jobs_flutter_probe_sdk "$candidate" || result=$?
+      case "$result" in 129|130|131|137|143) return "$result" ;; esac
+      if (( result == 0 )); then
+        flutter_sdk_command=("$candidate")
+        return 0
+      fi
+    fi
+    config="$root/.fvmrc"
+    [[ -f "$config" ]] || config="$root/.fvm/fvm_config.json"
+    if [[ -f "$config" ]]; then
+      pinned_version="$(/usr/bin/plutil -extract flutter raw -o - "$config" 2>/dev/null)" ||
+        pinned_version="$(/usr/bin/plutil -extract flutterSdkVersion raw -o - "$config" 2>/dev/null)" || pinned_version=''
+    fi
+    if [[ ! "$pinned_version" =~ '^[A-Za-z0-9][A-Za-z0-9.+_/-]*$' ]]; then
+      print -u2 -r -- "✖ 项目 SDK 链接不可用且 FVM 版本声明缺失或无效：$config"
+      return 1
+    fi
+    jobs_flutter_ensure_fvm || return $?
+    (cd "$root" && jobs_flutter_sdk_command "$fvm_bin" "$tool" --version </dev/null >/dev/null) || return $?
+    flutter_sdk_command=("$fvm_bin" "$tool")
+    return 0
+  fi
+
+  if candidate="$(jobs_flutter_find_external_command "$tool" healthy)"; then
+    flutter_sdk_command=("$candidate")
+    return 0
+  else
+    result=$?
+    (( result == 1 )) || return "$result"
+    if brew_bin="$(jobs_brew_find)"; then
+      prefix="$("$brew_bin" --prefix)" || return $?
+      path+=("$prefix/bin")
+    fi
+    if candidate="$(jobs_flutter_find_external_command "$tool" healthy)"; then
+      flutter_sdk_command=("$candidate")
+      return 0
+    else
+      result=$?
+      (( result == 1 )) || return "$result"
+    fi
+    jobs_flutter_install_brew_tool --cask flutter || return $?
+    candidate="$(jobs_flutter_find_external_command "$tool" healthy)" || {
+      result=$?
+      print -u2 -r -- "✖ Flutter 安装后 $tool 版本复检仍失败。"
+      return "$result"
+    }
+  fi
+  flutter_sdk_command=("$candidate")
+}
+
 jobs_flutter_flutter_impl() {
   emulate -L zsh
-  setopt no_aliases
-
-  local root=""
-  root="$(jobs_flutter_project_root 2>/dev/null || true)"
-
-  if [[ -n "$root" && -x "$root/.fvm/flutter_sdk/bin/flutter" ]]; then
-    jobs_flutter_sdk_command "$root/.fvm/flutter_sdk/bin/flutter" "$@"
-    return $?
-  fi
-
-  if [[ -n "$root" && ( -f "$root/.fvmrc" || -f "$root/.fvm/fvm_config.json" ) ]]; then
-    if command -v fvm >/dev/null 2>&1; then
-      jobs_flutter_sdk_command fvm flutter "$@"
-      return $?
-    fi
-    print -u2 "✖ 检测到 FVM 项目，但找不到 fvm 命令。请先安装 fvm。"
-    return 127
-  fi
-
-  local external_flutter=""
-  external_flutter="$(jobs_flutter_find_external_command flutter 2>/dev/null || true)"
-  if [[ -n "$external_flutter" ]]; then
-    jobs_flutter_sdk_command "$external_flutter" "$@"
-    return $?
-  fi
-
-  print -u2 "✖ flutter: command not found（未安装系统 Flutter，且当前目录不在 FVM 项目内）"
-  return 127
+  local -a flutter_sdk_command=()
+  local -x PATH="$PATH"
+  jobs_flutter_prepare_sdk flutter || return $?
+  jobs_flutter_sdk_command "${flutter_sdk_command[@]}" "$@"
 }
 
-# 🔥 dart() 重载（优先 FVM，避免与项目 Flutter 的 Dart 版本错位）🔥
 jobs_flutter_dart_impl() {
   emulate -L zsh
-  setopt no_aliases
-
-  local root=""
-  root="$(jobs_flutter_project_root 2>/dev/null || true)"
-
-  if [[ -n "$root" && -x "$root/.fvm/flutter_sdk/bin/dart" ]]; then
-    jobs_flutter_sdk_command "$root/.fvm/flutter_sdk/bin/dart" "$@"
-    return $?
-  fi
-
-  if [[ -n "$root" && ( -f "$root/.fvmrc" || -f "$root/.fvm/fvm_config.json" ) ]]; then
-    if command -v fvm >/dev/null 2>&1; then
-      jobs_flutter_sdk_command fvm dart "$@"
-      return $?
-    fi
-    print -u2 "✖ 检测到 FVM 项目，但找不到 fvm 命令。请先安装 fvm。"
-    return 127
-  fi
-
-  local external_dart=""
-  external_dart="$(jobs_flutter_find_external_command dart 2>/dev/null || true)"
-  if [[ -n "$external_dart" ]]; then
-    jobs_flutter_sdk_command "$external_dart" "$@"
-    return $?
-  fi
-
-  print -u2 "✖ dart: command not found（未安装系统 Flutter，且当前目录不在 FVM 项目内）"
-  return 127
+  local -a flutter_sdk_command=()
+  local -x PATH="$PATH"
+  jobs_flutter_prepare_sdk dart || return $?
+  jobs_flutter_sdk_command "${flutter_sdk_command[@]}" "$@"
 }
 
-# 🔥 fvm 修复（与 Dart 内核匹配）🔥
 jobs_flutter_fixfvm_impl() {
-  echo "🔍 修复 fvm 与 Dart SDK 的内核版本不匹配..."
-  dart pub global deactivate fvm || true
-  rm -rf ~/.pub-cache/bin/fvm* ~/.pub-cache/global_packages/fvm
-  dart pub global activate fvm
-  hash -r
-  echo "✅ fvm 已重新安装并与当前 Dart SDK 匹配"
+  local fvm_bin=''
+  jobs_flutter_ensure_fvm || return $?
+  printf '✔ FVM 可用：%s\n' "$fvm_bin"
 }
 
-# 🔥 版本检查 🔥
+# 版本诊断报告本机现状，缺项时不触发包安装或 SDK 修复。
 jobs_flutter_check1_impl() {
-  echo "================ Dart =================="
-  which dart; dart --version 2>/dev/null; echo
-  echo "================ FVM ==================="
-  which fvm; fvm --version 2>/dev/null; echo
-  echo "================ Flutter ==============="
-  if whence -v flutter | grep -q "shell function"; then
-    echo "📍 flutter 是 shell function，函数体："
-    functions flutter
-    echo "📍 可执行路径（忽略函数）："; whence -p flutter || echo "（仅有函数）"
-  else
-    echo "📍 flutter 路径："; whence -p flutter
-  fi
-  echo "🔖 flutter --version:"; jobs_flutter_flutter_impl --version
+  local root='' tool candidate result=0
+  root="$(jobs_flutter_project_root)" || root=''
+  for tool in dart fvm flutter; do
+    printf '\n================ %s ================\n' "$tool"
+    candidate=''
+    if [[ "$tool" != fvm && -n "$root" ]]; then
+      candidate="$root/.fvm/flutter_sdk/bin/$tool"
+      if [[ -f "$root/.fvm/flutter_sdk/bin/internal/engine.version" && ! -x "$root/.fvm/flutter_sdk/bin/cache/dart-sdk/bin/dart" ]]; then
+        print -u2 -r -- "✖ $tool：项目 SDK 组件尚未准备。"
+        result=1
+        continue
+      fi
+    else
+      candidate="$(jobs_flutter_find_external_command "$tool")"
+    fi
+    if [[ -n "$candidate" && -x "$candidate" ]]; then
+      print -r -- "$candidate"
+      "$candidate" --version </dev/null || result=1
+    else
+      print -u2 -r -- "✖ $tool：未找到可用候选。"
+      result=1
+    fi
+  done
+  return "$result"
 }
 
 # 🔥 快捷命令 🔥
@@ -634,88 +1089,37 @@ jobs_flutter_check_impl() {
   local dir; dir="$(jobs_flutter_get_project_dir "${1:-}")" || return 1
   cd "$dir" || return 1
 
-  echo; java -version; echo
-  echo "JAVA_HOME=$JAVA_HOME"; echo
-
-  jobs_flutter_sdk_command fvm use 3.24.5 --force
+  print -r -- "JAVA_HOME=${JAVA_HOME:-未设置}"
+  if ! java -version; then
+    print -u2 -r -- '⚠ Java 当前不可用，继续诊断 Flutter 和平台工具链。'
+  fi
   jobs_flutter_flutter_impl doctor -v
 }
 
-# 🔥 JDK17 锁定到项目（c）🔥
-# 复用同一项目目录解析与自检。
+# c 锁定当前已有或已补齐的 JDK 17，再执行项目体检。
 jobs_flutter_c_impl() {
-  local project_dir; project_dir="$(jobs_flutter_get_project_dir "${1:-}")" || return 1
-  local want_major="17"
-
-  cd "$project_dir" || { echo "❌ cd 失败：$project_dir"; return 1; }
-  command -v jenv >/dev/null 2>&1 || { echo "❌ 未检测到 jenv（brew install jenv）"; return 1; }
-  [[ -e ~/.jenv/shims/.jenv-shim ]] && rm -f ~/.jenv/shims/.jenv-shim
-  jobs_flutter_try_run jenv 'eval "$(jenv init -)"'
-  jobs_flutter_try_run jenv 'jenv enable-plugin export >/dev/null 2>&1'
-
-  local jdk_home
-  jdk_home="$((/usr/libexec/java_home -v "$want_major") 2>/dev/null)"
-  [[ -n "$jdk_home" && -d "$jdk_home" ]] || { echo "❌ 未找到本机 JDK $want_major。建议：brew install --cask temurin17"; return 1; }
-
-  if ! jenv versions --bare | grep -Eq "^$want_major(\.|$)"; then
-    jobs_flutter_try_run jenv "jenv add \"$jdk_home\"" || return 1
-    jobs_flutter_try_run jenv "jenv rehash"
+  local project_dir jenv_bin jdk_home jdk_label
+  project_dir="$(jobs_flutter_get_project_dir "${1:-}")" || return 1
+  cd "$project_dir" || return 1
+  jobs_flutter_ensure_jdk17 || return $?
+  jdk_home="$JAVA_HOME"
+  if ! jenv_bin="$(jobs_flutter_find_external_command jenv healthy)"; then
+    jobs_flutter_install_brew_tool --formula jenv || return $?
+    jenv_bin="$(jobs_flutter_find_external_command jenv healthy)" || return $?
   fi
-  local jdk_label
-  jdk_label="$(jenv versions --bare | awk -v m="$want_major" '$0 ~ "^"m"(\\.|$)" {print; exit}')"
-  [[ -n "$jdk_label" ]] || jdk_label="$(jenv versions --bare | awk '/17/{print; exit}')"
-  [[ -n "$jdk_label" ]] || { echo "❌ 无法解析 JDK$want_major 标签（jenv versions 看看）"; return 1; }
-
-  jobs_flutter_try_run jenv "jenv local \"$jdk_label\""  || return 1
-  jobs_flutter_try_run jenv "jenv shell \"$jdk_label\""  || return 1
-  jobs_flutter_try_run jenv "jenv rehash"
-
-  echo "✅ 已锁定 JDK：$jdk_label"
-  echo "✅ JAVA_HOME：${JAVA_HOME:-<未导出>}"
-  command -v java >/dev/null 2>&1 && java -version
-
-  typeset -f jobs_flutter_check_impl >/dev/null && jobs_flutter_check_impl "$project_dir"
-}
-
-# 🔥 解析真实 Flutter 执行器（避免函数误判）🔥
-jobs_flutter_resolve_flutter_exec() {
-  if [[ -x .fvm/flutter_sdk/bin/flutter ]]; then
-    echo ".fvm/flutter_sdk/bin/flutter" ".fvm/flutter_sdk/bin/flutter"; return 0
+  local jenv_setup
+  jenv_setup="$("$jenv_bin" init -)" || return $?
+  eval "$jenv_setup" || return $?
+  "$jenv_bin" enable-plugin export >/dev/null || return $?
+  jdk_label="$("$jenv_bin" versions --bare | /usr/bin/awk '/^17(\.|$)/ {print; exit}')"
+  if [[ -z "$jdk_label" ]]; then
+    "$jenv_bin" add "$jdk_home" || return $?
+    jdk_label="$("$jenv_bin" versions --bare | /usr/bin/awk '/^17(\.|$)/ {print; exit}')"
   fi
-  if command -v fvm >/dev/null 2>&1; then
-    local fpath; fpath="$(fvm which flutter 2>/dev/null || true)"
-    if [[ -n "$fpath" && -x "$fpath" ]]; then
-      echo "fvm" "fvm flutter"; return 0
-    fi
-    echo "fvm" "fvm flutter"; return 0
-  fi
-  local sysbin; sysbin="$(jobs_flutter_find_external_command flutter 2>/dev/null || true)"
-  if [[ -n "$sysbin" && -x "$sysbin" ]]; then
-    echo "$sysbin" "$sysbin"; return 0
-  fi
-  return 1
-}
-
-jobs_flutter_ensure_flutter_available() {
-  local cmd prefix
-  if read -r cmd prefix < <(jobs_flutter_resolve_flutter_exec); then
-    echo "🛠️  使用 Flutter 执行器：$prefix"
-    echo "$cmd" "$prefix"; return 0
-  fi
-  echo "⚠️  未找到 Flutter，尝试修复 FVM..."
-  if command -v dart >/dev/null 2>&1; then
-    if typeset -f jobs_flutter_fixfvm_impl >/dev/null; then jobs_flutter_fixfvm_impl || true
-    else
-      dart pub global deactivate fvm >/dev/null 2>&1 || true
-      dart pub global activate  fvm >/dev/null 2>&1 || true
-      hash -r
-    fi
-  fi
-  if read -r cmd prefix < <(jobs_flutter_resolve_flutter_exec); then
-    echo "🛠️  修复成功：$prefix"
-    echo "$cmd" "$prefix"; return 0
-  fi
-  echo "❌ 仍不可用：请确保 .fvm/flutter_sdk 或 fvm 或系统 flutter 可用"; return 1
+  [[ -n "$jdk_label" ]] || { print -u2 -r -- '✖ jenv 无法识别 JDK 17。'; return 1; }
+  "$jenv_bin" local "$jdk_label" || return $?
+  "$jenv_bin" rehash || return $?
+  jobs_flutter_check_impl "$project_dir"
 }
 
 
@@ -744,13 +1148,13 @@ jobs_flutter_buildCheck_impl() {
   fi
   echo "📍 项目：$project_path"
 
-  local _cmd _prefix
-  if ! read -r _cmd _prefix < <(jobs_flutter_ensure_flutter_available); then return 1; fi
-
   if (( auto == 0 )); then
-    read -r "?$(jobs_prompt_render "是否执行清理和依赖安装 (回车=执行，任意字符=跳过): ")" ans
+    read -r "?$(jobs_prompt_render "是否准备 Flutter 并执行清理和依赖安装 (回车=执行，任意字符=跳过): ")" ans || return 130
     [[ -n "$ans" ]] && { echo "⏩ 用户选择跳过"; return 0; }
   fi
+  (( do_clean || do_get || do_doctor )) || return 0
+  local -a flutter_sdk_command=()
+  jobs_flutter_prepare_sdk flutter || return $?
 
   local need_get=1
   if (( skip_lock_check == 0 && force_get == 0 )); then
@@ -761,13 +1165,15 @@ jobs_flutter_buildCheck_impl() {
   (( force_get )) && need_get=1
 
   if (( do_clean )); then
-    echo "🧹 清理：$_prefix clean"; jobs_flutter_try_run "$_cmd" "$_prefix clean"
+    echo "🧹 清理：Flutter clean"
+    jobs_flutter_sdk_command "${flutter_sdk_command[@]}" clean || return $?
   else
     echo "⏭️  跳过 clean"
   fi
   if (( do_get )); then
     if (( need_get )); then
-      echo "📦 依赖：$_prefix pub get"; jobs_flutter_try_run "$_cmd" "$_prefix pub get"
+      echo "📦 安装 Flutter 依赖"
+      jobs_flutter_sdk_command "${flutter_sdk_command[@]}" pub get || return $?
     else
       echo "ℹ️  依赖未变化（pubspec.lock 新于 pubspec.yaml），跳过 pub get（--force-get 可强制）"
     fi
@@ -775,7 +1181,8 @@ jobs_flutter_buildCheck_impl() {
     echo "⏭️  跳过 pub get"
   fi
   if (( do_doctor )); then
-    echo "🩺 体检：$_prefix doctor -v"; jobs_flutter_try_run "$_cmd" "$_prefix doctor -v"
+    echo "🩺 体检：Flutter doctor -v"
+    jobs_flutter_sdk_command "${flutter_sdk_command[@]}" doctor -v || return $?
   else
     echo "⏭️  跳过 doctor"
   fi
@@ -799,140 +1206,118 @@ jobs_flutter_get_project_dir_interactive() {
   printf "%s\n" "$project_path"
 }
 
-# 🔥 APK / IPA 构建（保持你的逻辑）🔥
-jobs_flutter_set_flutter_cmd() {
-  export PATH="$HOME/.pub-cache/bin:$PATH"
-  if command -v fvm >/dev/null 2>&1; then
-    flutter_cmd=(jobs_flutter_sdk_command fvm flutter)
-  else
-    local external_flutter=""
-    external_flutter="$(jobs_flutter_find_external_command flutter 2>/dev/null || true)"
-    if [[ -n "$external_flutter" ]]; then
-      flutter_cmd=(jobs_flutter_sdk_command "$external_flutter")
-    else
-      flutter_cmd=(jobs_flutter_flutter_impl)
-    fi
-  fi
-  echo "[INFO] flutter_cmd = ${flutter_cmd[*]}"
-}
-
-jobs_flutter_read_project_flutter_version() {
-  local v=""
-  if [[ -f .fvm/version ]]; then
-    v="$(tr -d '\r' < .fvm/version | tr -d '[:space:]')"; [[ -n "$v" ]] && echo "$v" && return 0
-  fi
-  if [[ -f .fvmrc ]]; then
-    if command -v jq >/dev/null 2>&1 && head -c1 .fvmrc | grep -q '{'; then
-      v="$(jq -r '.flutter // .flutterSdkVersion // empty' .fvmrc 2>/dev/null | tr -d '[:space:]')"
-      [[ -n "$v" ]] && echo "$v" && return 0
-    fi
-    v="$(sed -E 's/^[[:space:]]+|[[:space:]]+$//g' .fvmrc | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
-    [[ -n "$v" ]] && echo "$v" && return 0
-  fi
-  if [[ -f .fvm/fvm_config.json ]] && command -v jq >/dev/null 2>&1; then
-    v="$(jq -r '.flutter // .flutterSdkVersion // empty' .fvm/fvm_config.json 2>/dev/null | tr -d '[:space:]')"
-    [[ -n "$v" ]] && echo "$v" && return 0
-  fi
-  # 版本发现只读可信本地metadata，不能为显示版本触发SDK自举。
-  if [[ -f .fvm/flutter_sdk/bin/cache/flutter.version.json ]] && command -v jq >/dev/null 2>&1; then
-    v="$(jq -r '.frameworkVersion // empty' .fvm/flutter_sdk/bin/cache/flutter.version.json 2>/dev/null)"
-  elif [[ -f .fvm/flutter_sdk/version ]]; then
-    v="$(<.fvm/flutter_sdk/version)"
-  elif [[ -d .fvm/flutter_sdk/.git || -f .fvm/flutter_sdk/.git ]]; then
-    v="$(env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR git --no-optional-locks -c core.fsmonitor=false -C .fvm/flutter_sdk describe --tags --exact-match HEAD 2>/dev/null || true)"
-  fi
-  if [[ "$v" =~ '^v?[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.+-]+)?$' ]]; then
-    print -r -- "$v"
+# 使用可运行的 JDK 17；只在当前操作需要时补齐系统 JDK。
+jobs_flutter_find_jdk17() {
+  local candidate='' version=''
+  for candidate in "${JAVA_HOME:-}" "$(/usr/libexec/java_home -F -v 17 2>/dev/null)"; do
+    [[ -n "$candidate" && -x "$candidate/bin/java" && -x "$candidate/bin/javac" ]] || continue
+    version="$(LC_ALL=C "$candidate/bin/java" -version 2>&1)" || continue
+    [[ "$version" =~ 'version "17(\.|\"|\-)' ]] || continue
+    "$candidate/bin/javac" -version >/dev/null 2>&1 || continue
+    print -r -- "$candidate"
     return 0
-  fi
+  done
   return 1
 }
 
-jobs_flutter_ensure_fvm_and_flutter_version_before_build() {
-  if ! command -v fvm >/dev/null 2>&1; then
-    echo "[INFO] 未检测到 fvm，准备安装"
-    if ! command -v dart >/dev/null 2>&1; then echo "[ERROR] 未检测到 dart"; return 1; fi
-    dart pub global deactivate fvm >/dev/null 2>&1 || true
-    dart pub global activate  fvm || { echo "[ERROR] fvm 安装失败"; return 1; }
-    echo "[OK] fvm 安装成功"
-  else
-    dart pub global activate fvm >/dev/null 2>&1 || true
-    echo "[INFO] fvm 已就绪"
+jobs_flutter_ensure_jdk17() {
+  local jdk_home
+  if ! jdk_home="$(jobs_flutter_find_jdk17)"; then
+    jobs_flutter_install_brew_tool --cask 'temurin@17' || return $?
+    jdk_home="$(jobs_flutter_find_jdk17)" || {
+      print -u2 -r -- '✖ Temurin 安装后 JDK 17 运行复检失败。'
+      return 1
+    }
   fi
-
-  jobs_flutter_set_flutter_cmd
-
-  local desired_version=""
-  if desired_version="$(jobs_flutter_read_project_flutter_version)"; then
-    echo "[INFO] 项目已绑定 Flutter 版本：$desired_version"
-  else
-    echo "[INFO] 项目未绑定 Flutter 版本，尝试获取 stable 列表"
-    local versions latest pick
-    versions="$(jobs_flutter_sdk_versions \
-      | jq -r '.releases[] | select(.channel=="stable") | .version' | sort -V | uniq | tac)"
-    [[ -n "$versions" ]] || { echo "[ERROR] Flutter发布清单未提供有效stable版本，未写项目配置"; return 1; }
-    latest="$(echo "$versions" | head -n1)"
-    if command -v fzf >/dev/null 2>&1; then
-      pick="$(echo "$versions" | fzf --prompt='选择 Flutter 版本：' --height=50% --border --ansi)"
-      desired_version="$(echo "$pick" | grep -Eo '^[0-9]+\.[0-9]+\.[0-9]+$')"
-    fi
-    desired_version="${desired_version:-$latest}"
-    printf '{ "flutter": "%s" }\n' "$desired_version" > .fvmrc
-    mkdir -p .fvm
-    printf '{ "flutter": "%s", "flutterSdkVersion": "%s" }\n' "$desired_version" "$desired_version" > .fvm/fvm_config.json
-    printf '%s\n' "$desired_version" > .fvm/version
-    echo "[OK] 已写入 .fvmrc / .fvm/fvm_config.json / .fvm/version：$desired_version"
-  fi
-
-  echo "[INFO] 安装 Flutter $desired_version"
-  jobs_flutter_sdk_command fvm install "$desired_version" || { echo "[ERROR] fvm install 失败"; return 1; }
-  jobs_flutter_sdk_command fvm use "$desired_version" --force || { echo "[ERROR] fvm use 失败"; return 1; }
-  jobs_flutter_set_flutter_cmd
-  echo "[OK] Flutter $desired_version 就绪"
+  export JAVA_HOME="$jdk_home"
+  export PATH="$JAVA_HOME/bin:$PATH"
+  print -r -- "✔ JAVA_HOME=$JAVA_HOME"
 }
 
-jobs_flutter_ensure_jdk17() {
-  if ! /usr/libexec/java_home -v 17 >/dev/null 2>&1; then
-    echo "[ERROR] 系统未安装 JDK 17（建议：brew install --cask temurin17）" >&2
-    return 1
+jobs_flutter_android_manager() {
+  emulate -L zsh
+  setopt NULL_GLOB
+  local sdk_root="$1" brew_bin='' brew_prefix='' candidate
+  if brew_bin="$(jobs_brew_find)"; then
+    brew_prefix="$("$brew_bin" --prefix)" || brew_prefix=''
   fi
-  jenv add "$(/usr/libexec/java_home -v 17)" >/dev/null 2>&1 || true
-  jenv rehash
-  local pick_17; pick_17="$(jenv versions --bare | grep -E '(^|[[:space:]])(.*17(\.|$).*)' | head -n1 || true)"
-  [[ -z "${pick_17:-}" ]] && { echo "[ERROR] jenv 中未发现 JDK 17" >&2; return 1; }
-  jenv shell "$pick_17"
-  export JENV_VERSION="$pick_17"
-  export JAVA_HOME="$(jenv prefix)"
-  export PATH="$JAVA_HOME/bin:$PATH"
-  echo "$pick_17" > .java-version
-  echo "JENV_VERSION=$JENV_VERSION"
-  echo "JAVA_HOME=$JAVA_HOME"
-  java -version
+  for candidate in "$sdk_root/cmdline-tools/latest/bin/sdkmanager" "$sdk_root"/cmdline-tools/*/bin/sdkmanager \
+      "${(@f)$(whence -pa sdkmanager 2>/dev/null)}" \
+      "${brew_prefix:+$brew_prefix/share/android-commandlinetools/cmdline-tools/latest/bin/sdkmanager}"; do
+    [[ -n "$candidate" && -x "$candidate" ]] || continue
+    "$candidate" "--sdk_root=$sdk_root" --version </dev/null >/dev/null 2>&1 || continue
+    print -r -- "$candidate"
+    return 0
+  done
+  return 1
+}
+
+jobs_flutter_prepare_android_sdk() {
+  local sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" manager=''
+  if [[ -z "$sdk_root" && -r "$HOME/.flutter_settings" ]]; then
+    sdk_root="$(/usr/bin/plutil -extract android-sdk raw -o - "$HOME/.flutter_settings" 2>/dev/null)" || sdk_root=''
+  fi
+  sdk_root="${sdk_root:-$HOME/Library/Android/sdk}"
+  [[ "$sdk_root" == /* ]] || { print -u2 -r -- "✖ Android SDK 必须指定绝对路径：$sdk_root"; return 1; }
+  if ! manager="$(jobs_flutter_android_manager "$sdk_root")"; then
+    jobs_flutter_install_brew_tool --cask android-commandlinetools || return $?
+    manager="$(jobs_flutter_android_manager "$sdk_root")" || {
+      print -u2 -r -- "✖ sdkmanager 安装后未通过版本复检：$sdk_root"
+      return 1
+    }
+  fi
+  /bin/mkdir -p -- "$sdk_root" || return $?
+  # sdkmanager 负责展示并检查 Google 许可；Gradle 会下载项目要求的 Android API 和 Build Tools。
+  "$manager" "--sdk_root=$sdk_root" --licenses || return $?
+  if ! "$sdk_root/platform-tools/adb" version >/dev/null 2>&1; then
+    "$manager" "--sdk_root=$sdk_root" 'platform-tools' || return $?
+    "$sdk_root/platform-tools/adb" version || return $?
+  fi
+  export ANDROID_HOME="$sdk_root" ANDROID_SDK_ROOT="$sdk_root"
 }
 
 jobs_flutter_apk_impl() {
   local project_path; project_path="$(jobs_flutter_get_project_dir_interactive "$PWD")" || return 1
   echo "[OK] 已确认 Flutter 项目目录: $project_path"
   cd "$project_path" || return 1
-  typeset -f jobs_flutter_buildCheck_impl >/dev/null && jobs_flutter_buildCheck_impl -y || return $?
-  jobs_flutter_ensure_fvm_and_flutter_version_before_build || return $?
   jobs_flutter_ensure_jdk17 || return $?
+  jobs_flutter_prepare_android_sdk || return $?
+  jobs_flutter_buildCheck_impl -y || return $?
+  local -a flutter_sdk_command=()
+  jobs_flutter_prepare_sdk flutter || return $?
   if [[ -f "plugins/htprotect/pubspec.yaml" ]]; then
     echo "[INFO] 执行子插件依赖更新: plugins/htprotect"
-    (cd plugins/htprotect && "${flutter_cmd[@]}" pub get) || return $?
+    (cd plugins/htprotect && jobs_flutter_sdk_command "${flutter_sdk_command[@]}" pub get) || return $?
   else
     echo "[WARN] 未找到 plugins/htprotect/pubspec.yaml，跳过 pub get"
   fi
   echo "[INFO] 开始构建 APK（release）..."
-  "${flutter_cmd[@]}" build apk --release || return $?
+  jobs_flutter_sdk_command "${flutter_sdk_command[@]}" build apk --release || return $?
   echo "[INFO] 打开输出目录: ./build/app/outputs/"; open "./build/app/outputs/"
 }
 
 jobs_flutter_ipa_impl() {
-  typeset -f jobs_flutter_buildCheck_impl >/dev/null && jobs_flutter_buildCheck_impl -y || return $?
   local project_path; project_path="$(jobs_flutter_get_project_dir_interactive "$PWD")" || return 1
   echo "✅ 已确认 Flutter 项目目录: $project_path"
   cd "$project_path" || return 1
+  local session_lib="${${(%):-%x}:A:h:h}/【MacOS】jobs_session_lib.zsh/【MacOS】jobs_session_lib.zsh"
+  [[ -r "$session_lib" ]] || { print -u2 -r -- "✖ 缺少随包 Xcode 环境工具：$session_lib"; return 1; }
+  source "$session_lib" || return $?
+  jobs_session_prepare_xcode_ios iphoneos || return $?
+  if [[ -f ios/Podfile ]]; then
+    local candidate
+    for candidate in "$HOME"/.gem/ruby/*/bin(N) "${XDG_DATA_HOME:-$HOME/.local/share}"/gem/ruby/*/bin(N); do
+      path+=("$candidate")
+    done
+    if ! jobs_flutter_find_external_command pod healthy >/dev/null; then
+      jobs_flutter_install_brew_tool --formula cocoapods || return $?
+      jobs_flutter_find_external_command pod healthy >/dev/null || {
+        print -u2 -r -- '✖ CocoaPods 安装后未通过版本复检。'
+        return 1
+      }
+    fi
+  fi
+  jobs_flutter_buildCheck_impl -y || return $?
   echo "🚀 开始构建 iOS（release）..."
   jobs_flutter_flutter_impl build ipa --release || return $?
   echo "📂 打开输出目录: ./build/ios/ipa/"; open "./build/ios/ipa/"

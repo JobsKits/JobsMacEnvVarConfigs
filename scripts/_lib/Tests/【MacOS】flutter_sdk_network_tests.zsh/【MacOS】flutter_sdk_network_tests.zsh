@@ -536,7 +536,7 @@ fixture() {
   TEST_ADAPTER="$TEST_CASE/Scripts/【MacOS】FlutterSDK命令适配.sh/【MacOS】FlutterSDK命令适配.sh"
   : > "$TEST_TRACE"
   export JOBS_FLUTTER_ROUTE_LOG="$TEST_CASE/sdk.log" MOCK_BUSINESS_STATUS=0 MOCK_INITIAL_STATUS=0 MOCK_METADATA_FAIL_ONCE=0 MOCK_METADATA_FATAL=0 MOCK_DART_PREFIX_MISSING=0 MOCK_FVM_RUNTIME_STATUS=0 MOCK_CHECK_LOG_OFFSET=0
-  unset JOBS_FLUTTER_ROUTE_SDK_ROOT JOBS_FLUTTER_ROUTE_VERSION FLUTTER_PREBUILT_ENGINE_VERSION
+  unset JOBS_FLUTTER_ROUTE_SDK_ROOT JOBS_FLUTTER_ROUTE_VERSION FLUTTER_PREBUILT_ENGINE_VERSION FLUTTER_TOOL_ARGS
   /bin/cat > "$TEST_CASE/Scripts/【MacOS】FlutterSDK网络选路.zsh/【MacOS】FlutterSDK网络选路.zsh" <<'NETWORK'
 #!/bin/zsh
 if [[ "$ZSH_EVAL_CONTEXT" != toplevel ]]; then
@@ -589,6 +589,9 @@ CURL
   /bin/cat > "$TEST_CASE/sdk/bin/flutter" <<'FLUTTER'
 #!/bin/zsh
 print -r -- "flutter|${(j:|:)@}" >> "$TEST_TRACE"
+if [[ "${MOCK_QUERY_OUTPUT:-0}" == 1 && "$*" == '--version --machine' ]]; then
+  print -r -- '{"frameworkVersion":"3.38.4"}'
+fi
 [[ "$1" != --version ]] || exit "$MOCK_INITIAL_STATUS"
 if [[ "$1" == run && "$2" == --stdin ]]; then IFS= read -r line; print -r -- "stdin|$line" >> "$TEST_TRACE"; fi
 exit "$MOCK_BUSINESS_STATUS"
@@ -645,6 +648,98 @@ BREW
 assert_has() { (( TEST_ASSERTIONS++ )); /usr/bin/grep -Fxq -- "$1" "$TEST_TRACE"; }
 assert_count() { (( TEST_ASSERTIONS++ )); [[ "$(/usr/bin/grep -Fxc -- "$1" "$TEST_TRACE")" == "$2" ]]; }
 assert_equal() { (( TEST_ASSERTIONS++ )); [[ "$1" == "$2" ]]; }
+# 构造可核对 Git 提交、Dart engine 和工具快照的本地 SDK 缓存。
+fixture_warm_flutter() {
+  local sdk="$TEST_CASE/sdk"
+  local tool_dir="$sdk/packages/flutter_tools"
+  local revision=''
+  local -a fixture_git=(/usr/bin/env -i PATH=/usr/bin:/bin HOME="$TEST_CASE" GIT_CONFIG_NOSYSTEM=1
+    /usr/bin/git -C "$sdk" -c init.templateDir= -c core.hooksPath=/dev/null)
+  "${fixture_git[@]}" init -q || return 1
+  "${fixture_git[@]}" add -f bin/internal/engine.version || return 1
+  "${fixture_git[@]}" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm 'Fixture SDK' || return 1
+  revision="$("${fixture_git[@]}" rev-parse HEAD)" || return 1
+  /bin/mkdir -p "$tool_dir" || return 1
+  : > "$sdk/bin/internal/shared.sh"
+  /bin/cp "$sdk/bin/dart" "$sdk/bin/cache/dart-sdk/bin/dart" || return 1
+  /bin/cp "$sdk/bin/internal/engine.version" "$sdk/bin/cache/engine-dart-sdk.stamp" || return 1
+  print -r -- 'name: flutter_tools' > "$tool_dir/pubspec.yaml"
+  print -r -- 'packages: {}' > "$tool_dir/pubspec.lock"
+  print -r -- snapshot > "$sdk/bin/cache/flutter_tools.snapshot"
+  print -r -- "$revision:${FLUTTER_TOOL_ARGS:-}" > "$sdk/bin/cache/flutter_tools.stamp"
+}
+# 保持原生 JSON 与退出码，并确认版本查询只执行一次。
+test_warm_flutter_version() {
+  local output='' result=0
+  fixture_warm_flutter || return 1
+  export MOCK_QUERY_OUTPUT=1 MOCK_INITIAL_STATUS=17
+  /bin/ln -s "$TEST_CASE/sdk/bin/flutter" "$TEST_CASE/bin/flutter" || return 1
+  output="$(/bin/sh "$TEST_ADAPTER" "$TEST_CASE/bin/flutter" --version --machine)" || result=$?
+  assert_equal "$result" 17 &&
+    assert_equal "$output" '{"frameworkVersion":"3.38.4"}' &&
+    assert_count 'flutter|--version|--machine' 1 &&
+    assert_count 'flutter|--version' 0 &&
+    ! /usr/bin/grep -q '^route|' "$TEST_TRACE"
+}
+# 单独 -v、全局帮助及无参数继续使用 Flutter 原生行为。
+test_warm_flutter_help() {
+  local flutter="$TEST_CASE/sdk/bin/flutter"
+  fixture_warm_flutter || return 1
+  /bin/sh "$TEST_ADAPTER" "$flutter" -v || return 1
+  /bin/sh "$TEST_ADAPTER" "$flutter" --help -v || return 1
+  /bin/sh "$TEST_ADAPTER" "$flutter" || return 1
+  assert_count 'flutter|-v' 1 &&
+    assert_count 'flutter|--help|-v' 1 &&
+    assert_count 'flutter|' 1 &&
+    assert_count 'flutter|--version' 0 &&
+    ! /usr/bin/grep -q '^route|' "$TEST_TRACE"
+}
+# FVM 仍检查自身运行时并解析项目版本，健康的目标 SDK 可直接查询。
+test_warm_fvm_flutter_version() {
+  local result=0
+  fixture_warm_flutter || return 1
+  /bin/rmdir "$TEST_CASE/cache/3.38.4" || return 1
+  /bin/ln -s "$TEST_CASE/sdk" "$TEST_CASE/cache/3.38.4" || return 1
+  print -r -- '{"flutter":"3.38.4"}' > "$TEST_CASE/project/.fvmrc"
+  builtin cd "$TEST_CASE/project" || return 1
+  export MOCK_INITIAL_STATUS=17
+  /bin/sh "$TEST_ADAPTER" "$TEST_CASE/bin/fvm" flutter --version --machine || result=$?
+  assert_equal "$result" 17 &&
+    assert_has runtime-gate &&
+    assert_has fvm-context &&
+    assert_count 'fvm|flutter|--version|--machine' 1 &&
+    assert_count 'fvm|install|3.38.4' 0 &&
+    ! /usr/bin/grep -q '^route|' "$TEST_TRACE"
+}
+# 工具快照的编译参数变化时，版本查询仍由 SDK 准备流程接管。
+test_stale_flutter_version() {
+  local flutter="$TEST_CASE/sdk/bin/flutter"
+  fixture_warm_flutter || return 1
+  FLUTTER_TOOL_ARGS=--fixture-flag /bin/sh "$TEST_ADAPTER" "$flutter" --version --machine || return 1
+  assert_has 'route|--run|dart||1' &&
+    assert_count 'flutter|--version|--machine' 1
+}
+# 冷 SDK 先补齐，准备失败时不输出之后的原生帮助。
+test_cold_flutter_help() {
+  local result=0
+  export MOCK_INITIAL_STATUS=143
+  /bin/sh "$TEST_ADAPTER" "$TEST_CASE/sdk/bin/flutter" -v || result=$?
+  assert_equal "$result" 143 &&
+    assert_has 'route|--run|dart||1' &&
+    assert_count 'flutter|--version' 1 &&
+    assert_count 'flutter|-v' 0
+}
+# 带 doctor 子命令时，-v 作为业务参数保留，业务仍只调用一次。
+test_warm_flutter_business() {
+  local result=0
+  fixture_warm_flutter || return 1
+  export MOCK_BUSINESS_STATUS=7
+  /bin/sh "$TEST_ADAPTER" "$TEST_CASE/sdk/bin/flutter" -v doctor || result=$?
+  assert_equal "$result" 7 &&
+    assert_has 'route|--once|dart||0' &&
+    assert_count 'flutter|-v|doctor' 1
+}
+# 验证业务参数和退出码原样传递，构建只执行一次。
 test_business_once() {
   export MOCK_BUSINESS_STATUS=7
   local result=0
@@ -750,15 +845,15 @@ test_symlink_sdk() {
   /bin/sh "$TEST_ADAPTER" "$TEST_CASE/bin/flutter" analyze || return 1
   assert_has 'flutter|--version' && assert_has 'flutter|analyze'
 }
-test_library_source_and_metadata() {
+# 加载库与向上定位已有 FVM 工程时均不运行 SDK。
+test_library_source_and_project_root() {
   local before="${HTTPS_PROXY-unset}"
   source "$LIB_ROOT/【MacOS】jobs_flutter_lib.zsh/【MacOS】jobs_flutter_lib.zsh" || return 1
-  assert_count 'flutter|--version' 0 && assert_equal "${HTTPS_PROXY-unset}" "$before" || return 1
-  /bin/mkdir -p "$TEST_CASE/project/.fvm"
-  /bin/ln -s "$TEST_CASE/sdk" "$TEST_CASE/project/.fvm/flutter_sdk"
-  print -r -- 3.38.4 > "$TEST_CASE/sdk/version"
-  builtin cd "$TEST_CASE/project" || return 1
-  assert_equal "$(jobs_flutter_read_project_flutter_version)" 3.38.4 && assert_count 'flutter|--version' 0
+  assert_equal "${HTTPS_PROXY-unset}" "$before" && [[ ! -s "$TEST_TRACE" ]] || return 1
+  /bin/mkdir -p "$TEST_CASE/project/.fvm" "$TEST_CASE/project/lib/src" || return 1
+  /bin/ln -s "$TEST_CASE/sdk" "$TEST_CASE/project/.fvm/flutter_sdk" || return 1
+  builtin cd "$TEST_CASE/project/lib/src" || return 1
+  assert_equal "$(jobs_flutter_project_root)" "$TEST_CASE/project" && [[ ! -s "$TEST_TRACE" ]]
 }
 test_official_archive_sha() {
   export MOCK_ARCHIVE_PAYLOAD="$TEST_CASE/payload" JOBS_FLUTTER_ROUTE_CURL="$TEST_CASE/bin/curl"
@@ -910,7 +1005,8 @@ show_sdk_test_intro() {
 # 按既有顺序执行全部假网络和 SDK 用例，不进入真实安装。
 run_sdk_network_cases() {
   local test
-  for test in test_business_once test_initial_failure test_precache_platform test_upgrade_public_interface test_stdin_preserved test_fvm_install_args test_fvm_use_once test_warm_fvm_use test_custom_engine_warm_use test_fvm_dart test_direct_dart test_fvm_releases test_brew_original_url test_brew_metadata_retry test_brew_metadata_returns_to_ip_fallback test_brew_provider_config test_brew_metadata_fatal test_brew_once_failure test_symlink_sdk test_library_source_and_metadata test_official_archive_sha test_official_archive_rejects_corruption test_dart_brew_actual_supplier test_dart_brew_requires_native_binary test_channel_preserves_ref_and_arguments test_fvm_package_prerequisite test_channel_current_sdk_failure_blocks_git_and_channel test_append_log_does_not_inherit_replaced_flag test_fvm_runtime_before_context test_fvm_runtime_cancel_stops_context test_install_flutter_scope test_install_flutter_cancel test_install_cancel_stops_remaining_items test_update_brew_network_retry test_update_brew_local_error; do
+  for test in test_warm_flutter_version test_warm_flutter_help test_warm_fvm_flutter_version test_stale_flutter_version test_cold_flutter_help test_warm_flutter_business \
+    test_business_once test_initial_failure test_precache_platform test_upgrade_public_interface test_stdin_preserved test_fvm_install_args test_fvm_use_once test_warm_fvm_use test_custom_engine_warm_use test_fvm_dart test_direct_dart test_fvm_releases test_brew_original_url test_brew_metadata_retry test_brew_metadata_returns_to_ip_fallback test_brew_provider_config test_brew_metadata_fatal test_brew_once_failure test_symlink_sdk test_library_source_and_project_root test_official_archive_sha test_official_archive_rejects_corruption test_dart_brew_actual_supplier test_dart_brew_requires_native_binary test_channel_preserves_ref_and_arguments test_fvm_package_prerequisite test_channel_current_sdk_failure_blocks_git_and_channel test_append_log_does_not_inherit_replaced_flag test_fvm_runtime_before_context test_fvm_runtime_cancel_stops_context test_install_flutter_scope test_install_flutter_cancel test_install_cancel_stops_remaining_items test_update_brew_network_retry test_update_brew_local_error; do
     run_test "$test"
   done
 }
@@ -922,7 +1018,7 @@ finish_sdk_network_cases() {
 # 测试入口只编排说明、用例和结果。
 main() {
   show_sdk_test_intro # 声明只有临时替身。
-  run_sdk_network_cases # 保持35个用例顺序与隔离。
+  run_sdk_network_cases # 按固定顺序逐项创建隔离夹具。
   finish_sdk_network_cases # 按实际断言返回成功或失败。
 }
 main "$@"

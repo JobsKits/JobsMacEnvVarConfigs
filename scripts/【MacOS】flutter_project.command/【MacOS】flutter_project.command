@@ -23,12 +23,16 @@ _jobs_flutter_project_lib_loaded="false"
 flutter() {
   jobs_flutter_flutter_impl "$@"
 }
-# 🔥 dart() 重载（优先 FVM，跟随项目锚定版本）🔥
-dart() {
+# jdart 跟随项目锁定的 FVM 版本。
+jdart() {
   jobs_flutter_dart_impl "$@"
 }
 # 初始化脚本运行环境，并集中承载原有的顶层执行逻辑。
 initialize_script_module() {
+  local legacy_dart_source="${functions_source[dart]-}"
+  if [[ -n "$legacy_dart_source" && "${legacy_dart_source:A}" == "${${(%):-%x}:A}" ]]; then
+    unfunction dart
+  fi
   for _jobs_flutter_project_lib in "${_jobs_flutter_project_lib_candidates[@]}"; do
     if [[ -f "$_jobs_flutter_project_lib" ]]; then
       source "$_jobs_flutter_project_lib"

@@ -10,7 +10,7 @@
 
 ## 一、功能 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-进入默认 Flutter 项目，锁定 JDK 17，并执行项目清理 / 检查流程。
+进入 Flutter 项目，按需准备 JDK 17 和 jenv，在项目中绑定可用的 JDK 17，再运行项目环境检查。
 
 项目路径依次使用显式参数、已有 `JOBS_FLUTTER_PROJECT_DIR`、当前目录向上最近的 `pubspec.yaml` 所在目录；配置或参数失效时停止，无工程时提示检查位置。支持相对路径及 `~/`，路径按字面值处理，不执行其中的 Shell 表达式。
 

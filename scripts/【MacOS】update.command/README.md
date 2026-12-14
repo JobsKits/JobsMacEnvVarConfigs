@@ -31,8 +31,10 @@
 
 ---
 
-> **Python 环境预检**：实际调用 [**Python**](https://www.python.org/) 前使用本文件内嵌的环境预检函数，通过 [**Homebrew**](https://brew.sh/) 管理运行时；Python 预检不依赖外置环境库，完整更新入口还需携带文末说明的 `_lib/` SDK 网络资源。执行 Python 项时更新本体及公式索引，复用本轮已经成功的结果，不重复执行裸 `brew update`；索引失败则停止依赖它的升级。只在指定公式 `python@3.13` 缺失、损坏或版本不满足 `3.11+` 时自动安装或修复并复检，健康运行时直接复用，不逐次询问。预检不执行全局 `brew upgrade`。
+> **Python 环境预检**。实际调用 [**Python**](https://www.python.org/) 前使用本文件内嵌的预检函数，通过 [**Homebrew**](https://brew.sh/) 管理运行时。完整更新入口还需携带文末说明的 `_lib/` SDK 网络资源。预检共用本轮公式索引结果，先实际验证并复用满足 `3.11+` 的 Homebrew Python。需要准备时才按公式目录选取兼容的正式版本，定向安装或修复并复检。
 > 无参数 `update` 默认自动维护必要运行时，不借用系统 Python 绕过检查；缺失 Homebrew 时报告未完成，由安装入口配置安装路径，不在更新中询问路径或自动换路。
+>
+> 经 [`list` 的“环境更新”入口](../【MacOS】list.command/README.md)确认后，默认流程所需的 Homebrew 缺失时由当前位置选择、安装并复检。更新 npm 包时若当前 Node.js／npm 不可用，会尝试复用已具备该目标包的其它健康工具链。未安装的目标包留给安装菜单。
 ## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 <font id=前言>前言</font></span><!-- jobs-toc:heading-end -->
 
 - 脚本入口使用 macOS 原生 Shell；其中的解析、转换或服务功能需要下述已验证的 Python 运行时。
@@ -142,13 +144,13 @@ update --help
   - 通过 `--sdk_root` 定向安装两个最高正式包，复用已经健康的目标修订。平台复检 `android.jar` 和修订，Build Tools 复检修订、`aapt2` 和 `apksigner`。已安装的其它平台、Build Tools、NDK、模拟器镜像与工程版本绑定继续保留。
   - 等待时限沿用 `JOBS_ANDROID_SDK_TIMEOUT`，也覆盖目录查询。目录远端结果不完整时结束该项。任一包安装或复检失败会记录未完成，另一包和后续维护项目继续执行。
 - [**Node.js**](https://nodejs.org/) / [**Corepack**](https://nodejs.org/api/corepack.html) / [**npm**](https://www.npmjs.com/) / [**pnpm**](https://pnpm.io/)
-  - 对应更新：兼容 [**nvm**](https://github.com/nvm-sh/nvm) LTS 维护，启用 `corepack`，升级 `npm`
+  - 兼容 [**nvm**](https://github.com/nvm-sh/nvm) LTS 维护，启用 `corepack`，按当前 Node.js 解析兼容的 `npm` 版本。
 - `npm` 全局包：[**quicktype**](https://quicktype.io/)
   - 对应更新：检测已安装后执行 `npm update -g quicktype`；目标包目录可写时使用当前用户，历史遗留的 root 所有目录进入统一提权策略
 - `npm` 全局包：[**OpenCLI**](https://www.npmjs.com/package/@jackwener/opencli)
-  - 对应更新：确认 [**Node.js**](https://nodejs.org/) 版本不低于 21，检测已安装后执行 `npm install -g @jackwener/opencli@latest`；按目标包目录权限动态选择当前用户或统一提权策略，并提示 `opencli doctor`
+  - 通过现有 Node.js 检查后执行 `npm install -g --engine-strict @jackwener/opencli`，解析兼容版本。提权策略由当前包目录权限决定，完成后提示 `opencli doctor`。
 - `npm` 全局包：[**CodeGraph**](https://github.com/colbymchenry/codegraph)
-  - 对应更新：检测已安装后执行 `npm install -g @colbymchenry/codegraph@latest`，输出版本，并执行 `codegraph install --yes` 刷新 Agent 配置
+  - 检测已安装后执行 `npm install -g --engine-strict @colbymchenry/codegraph`，输出版本并执行 `codegraph install --yes` 刷新 Agent 配置。
 - [**Ruby**](https://www.ruby-lang.org/) / [**RubyGems**](https://rubygems.org/) / [**rbenv**](https://github.com/rbenv/rbenv)
   - 对应更新：刷新 `rbenv` 初始化配置并 rehash。Homebrew / 系统 Ruby 的 RubyGems 本体由原包管理器维护，不执行 `gem update --system`；其它自管 Ruby 先检查实际目标权限。
   - Gem 权限与运行时：扩展检查、Gem 环境读取及升级使用同一个已选定的 Ruby，通过该运行时直接执行 RubyGems，不依赖 PATH 中另一个 `gem` 的 shebang。检查安装目录、插件及 bin 等实际写入位置。共享目录不完整可写时，只在用户 Gem 目录位于当前 HOME 内、可写且当前 Ruby 确认可加载时执行 `gem update --user-install`；更新后复检搜索路径，用户 bin 仅追加到本次进程 PATH，已有命令保持原来源优先。失败明确返回，不自动 sudo 或改所有权。参见 [RubyGems 安装说明](https://guides.rubygems.org/gem-installation-and-loading/)。
@@ -234,7 +236,7 @@ readonly -a BREW_FORMULAE=(
   pnpm
   python
   python3
-  python-tk@3.14
+  python-tk
   pyinstaller
   pyside
   cocoapods
@@ -278,7 +280,7 @@ readonly -a BREW_FORMULAE=(
 | [**pnpm**](https://pnpm.io/) | Node.js 包管理器 |
 | [**python**](https://www.python.org/) | Python 运行环境 |
 | [**python3**](https://www.python.org/) | Python 3 运行环境 |
-| `python-tk@3.14` | Python Tk 运行组件 |
+| `python-tk` | Python Tk 运行组件。按 Homebrew 当前 Python 公式派生对应版本，已有旧版 Tk 的环境可补齐新 ABI 并保留旧版。 |
 | [**pyinstaller**](https://pyinstaller.org/) | Python 应用打包工具 |
 | [**pyside**](https://formulae.brew.sh/formula/pyside) | Qt 官方 Python 绑定；代码中使用 `PySide6` 导入 |
 | [**cocoapods**](https://cocoapods.org/) | iOS 依赖管理工具 |
@@ -370,10 +372,10 @@ readonly -a BREW_FORMULAE=(
 
 ### <span id="jobs-toc-heading-10" data-jobs-toc="v2">5.1、CodeGraph 升级说明 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-[**CodeGraph**](https://github.com/colbymchenry/codegraph) 通过 `npm` 安装时，升级方式采用覆盖安装到最新版本：
+[**CodeGraph**](https://github.com/colbymchenry/codegraph) 通过 `npm` 安装时，升级会解析符合当前 Node.js 要求的版本。
 
 ```zsh
-npm install -g @colbymchenry/codegraph@latest
+npm install -g --engine-strict @colbymchenry/codegraph
 codegraph --version
 codegraph install --yes
 ```
@@ -423,12 +425,12 @@ codegraph index --force
 GIT_TERMINAL_PROMPT=0 git \
   -c http.lowSpeedLimit=1 \
   -c http.lowSpeedTime=15 \
-  ls-remote \
+  ls-remote --exit-code \
   https://github.com/andreamazz/AMPopTip.git \
-  refs/tags/4.12.0
+  HEAD
 ```
 
-返回引用只验证 Git 握手与 tag 查询，不能保证整个源码包传输成功。该命令继续超时时，应先打通终端 Git 的网络 / 代理再运行 `pod install`；不靠删除锁文件、修改第三方 podspec 或升级 CocoaPods 掩盖连接失败。CDN 探测的 `curl 35` 表示 TLS 握手阶段失败，日志本身不足以判断是证书、代理还是网络设备导致。
+返回 `HEAD` 对象 ID 说明远端 Git 引用可达，源码包传输仍需实际验证。该命令继续超时时，应先打通终端 Git 的网络 / 代理再运行 `pod install`。CDN 探测的 `curl 35` 表示 TLS 握手阶段失败，具体原因以对应 TLS 诊断为准。
 
 隔离回归通过假 `curl` / `git` / `pod` / `brew` / `gem` 验证选源、定向刷新与超时，不运行真实安装或升级。从脚本目录执行：
 
@@ -472,8 +474,8 @@ brew upgrade / brew upgrade --cask
 xattr -dr com.apple.quarantine $APPLICATIONS_DIR/GitHub-Store.app
 codesign --verify --strict $FLUTTER_ROOT/bin/cache/dart-sdk/bin/dart
 xattr -dr com.apple.quarantine $FLUTTER_ROOT
-gem update / npm install -g npm@latest
-npm install -g @colbymchenry/codegraph@latest
+gem update / npm install -g --engine-strict npm
+npm install -g --engine-strict @colbymchenry/codegraph
 codegraph install --yes
 dart pub cache repair  # 前台终端选择修复时执行
 ```

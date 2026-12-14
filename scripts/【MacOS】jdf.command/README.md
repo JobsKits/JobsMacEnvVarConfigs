@@ -1,4 +1,4 @@
-# `【MacOS】df.command`
+# `【MacOS】jdf.command`
 
 ![Jobs出品，必属精品](https://picsum.photos/1500/400)
 
@@ -26,11 +26,11 @@
 
 - 采用 Shell 脚本的原因：Shell 来自 [**macOS**](https://www.apple.com/macos/) 原生系统底层，虽然写法相对繁琐冗杂，但执行效率高，并且不需要额外介入 [**Ruby**](https://www.ruby-lang.org)、[**Python**](https://www.python.org) 等第三方运行环境，因此具备更好的移植性。
 
-`【MacOS】df.command` 是 JobsMacEnv 的局域网目录共享入口。
+`jdf` 是 JobsMacEnv 的局域网目录共享命令。
 
 它会把一个本地目录交给 [**dufs**](https://github.com/sigoden/dufs) 提供文件服务，再自动写入 [**Caddy**](https://caddyserver.com/) 的 `Caddyfile`，让同一局域网里的其它电脑 / 手机可以直接用浏览器访问。默认使用 Caddy 的 `80` 端口，所以浏览器地址不用带端口。
 
-> 注意：`df` 会和 macOS 原生 `$SYSTEM_BIN_DIR/df` 磁盘空间命令重名。需要查看磁盘空间时，请用 `$SYSTEM_BIN_DIR/df -h`。
+运行系统命令 `df -h` 可查看磁盘空间。
 
 当前入口内嵌完整的 [**Homebrew**](https://brew.sh/) 健康发现、必要安装及 `shellenv` 激活函数，可单独复制脚本运行，不依赖外置环境模块。健康环境直接复用；必须安装管理器时输入精确大写 `YES` 选择系统目录，其他输入选择用户目录；安装或复检失败立即停止。原软件安装确认保持“回车跳过，任意字符执行”，不升级无关公式。
 
@@ -46,54 +46,56 @@
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、运行方式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
+共享启动前，按 `←` 逐页修改目录、外部及内部端口、短域名和访问权限。用参数直接指定的页面按实际交互顺序跳过。
+
 - 最推荐的交互式运行：
 
   ```shell
-  df
+  jdf
   ```
 
-  直接输入 `df` 后会询问要开放的目录；直接回车就使用当前终端所在目录。
+  直接输入 `jdf` 后会询问要开放的目录；直接回车就使用当前终端所在目录。
 
 - 直接开放当前目录：
 
   ```shell
-  df .
+  jdf .
   ```
 
 - 直接开放指定目录：
 
   ```shell
-  df ../../../../JobsDocs
+  jdf ../../../../JobsDocs
   ```
 
 - 少问问题，全部使用默认值：
 
   ```shell
-  df --yes
+  jdf --yes
   ```
 
 - 指定短域名前缀，脚本会自动补 `.test`：
 
   ```shell
-  df --domain jobsdocs
+  jdf --domain jobsdocs
   ```
 
 - 指定 Caddy 对外端口：
 
   ```shell
-  df --external-port 8099
+  jdf --external-port 8099
   ```
 
 - 不自动写入本机 hosts：
 
   ```shell
-  df --no-hosts
+  jdf --no-hosts
   ```
 
 - 需要上传 / 删除 / 编辑时才启用写模式：
 
   ```shell
-  df --rw --auth 'admin:123456@/:rw'
+  jdf --rw --auth 'admin:123456@/:rw'
   ```
 
 ## <span id="jobs-toc-heading-4" data-jobs-toc="v2">三、交互流程 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -101,7 +103,7 @@
 直接输入：
 
 ```shell
-df
+jdf
 ```
 
 脚本会依次做这些事：
@@ -142,13 +144,13 @@ df
 
 ## <span id="jobs-toc-heading-5" data-jobs-toc="v2">四、执行前检查 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-脚本会自动检查：
+确认有效目录与访问配置后，脚本按需检查并补齐共享依赖：
 
 | 工具 | 用途 | 缺失时 |
 | --- | --- | --- |
-| [**Homebrew**](https://brew.sh/) | 安装 / 检测依赖 | 提示先安装 |
-| [**dufs**](https://github.com/sigoden/dufs) | 本地文件服务 | 询问是否 `brew install dufs` |
-| [**Caddy**](https://caddyserver.com/) | 局域网入口 / 反向代理 | 询问是否 `brew install caddy` |
+| [**Homebrew**](https://brew.sh/) | 安装或修复依赖 | 需要准备 dufs 或 Caddy 时才进入 Homebrew 安装流程 |
+| [**dufs**](https://github.com/sigoden/dufs) | 本地文件服务 | 自动安装或修复，复检实际命令 |
+| [**Caddy**](https://caddyserver.com/) | 局域网入口 / 反向代理 | 自动安装或修复，复检实际命令 |
 
 默认端口：
 
@@ -180,7 +182,7 @@ df
 
 ```mermaid
 flowchart TD
-  A[输入 df] --> B[显示内置自述]
+  A[输入 jdf] --> B[显示内置自述]
   B --> C[检查 dufs / caddy]
   C --> D[询问要开放的本地目录]
   D --> E[询问端口 / 本地短域名 / 权限]
@@ -209,7 +211,7 @@ flowchart TD
 
 | 日志 | 路径 |
 | --- | --- |
-| 主脚本日志 | `$TMPDIR/df.log` |
+| 主脚本日志 | 短命令使用 `/tmp/jdf.log`，直接运行脚本使用 `/tmp/【MacOS】jdf.log` |
 | dufs 日志 | `$TMPDIR/df.dufs.5010.log` |
 | Caddy 校验日志 | `$TMPDIR/df.caddy.validate.log` |
 
@@ -218,12 +220,12 @@ flowchart TD
 | 问题 | 处理 |
 | --- | --- |
 | 其它电脑打不开 | 确认在同一 Wi-Fi / 局域网；检查 Mac 防火墙；确认终端还开着 |
-| 想看磁盘空间 | 使用 `$SYSTEM_BIN_DIR/df -h` |
-| 想换端口 | 执行 `df --external-port 8099` |
+| 想看磁盘空间 | 使用 `df -h` |
+| 想换端口 | 执行 `jdf --external-port 8099` |
 | 本机短域名打不开 | 新版脚本会自动写入本机 `$SYSTEM_CONFIG_DIR/hosts` 并做自测；默认访问 `http://短域名`，不要带 `https://` |
 | 手机短域名打不开 | 手机不能被 Mac 自动写 hosts；优先用 `http://Mac本地主机名.local` 或 `http://192.168.x.x`，自定义短域名要配路由器 / 局域网 DNS |
-| 想保留 Caddy 配置 | 执行 `df --keep-caddy` |
-| 想停止共享 | 回到运行 `df` 的终端窗口，按回车 |
+| 想保留 Caddy 配置 | 执行 `jdf --keep-caddy` |
+| 想停止共享 | 回到运行 `jdf` 的终端窗口，按回车 |
 
 **终端配色保护：** 独立运行时，在支持完整保存与恢复配色的交互终端中临时使用黑底白字及统一强调色；正常结束、失败或可捕获中断后恢复进入前的配色，不修改终端全局偏好或 Shell 启动配置。不支持完整保护、无交互终端、`NO_COLOR`、既有纯文本模式和 Sourcetree 场景不切换配色，并沿用纯文本输出约定。强制终止（如 `kill -9`）无法由脚本自身保证恢复，请使用运行时显示的独立恢复入口。
 

@@ -38,6 +38,8 @@
 
 ## 二、<span id="usage">运行与键盘操作</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
+选择保存目录时可按 `←` 返回录制确认。使用 `--yes` 跳过的确认页不参与回退。
+
 在本目录运行，或直接双击入口：
 
 ```zsh

@@ -528,7 +528,8 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -537,12 +538,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -951,7 +967,7 @@ show_script_intro_and_wait() {
   print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
   print -r -- '脚本名称：【MacOS】i.command' | jobs_intro_style title
   print -r -- '核心用途：打开 Xcode 27 Device Hub 或旧版 iOS Simulator。' | jobs_intro_style body
-  print -r -- '影响范围：仅启动应用；不安装组件、不修改项目或全局开发目录。' | jobs_intro_style body
+  print -r -- '影响范围：检查 Xcode、iOS 组件和 Runtime，按需准备并复检后启动。Apple 授权或许可由本人确认。' | jobs_intro_style body
   print -r -- '定位顺序：DEVELOPER_DIR → xcode-select → 常见 Xcode 安装目录。' | jobs_intro_style body
   print -r -- '日志位置：系统临时目录中的 i.log。' | jobs_intro_style body
   print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
@@ -975,7 +991,7 @@ jobs_i_main() {
   jobs_i_source_lib "【MacOS】jobs_session_lib.zsh/【MacOS】jobs_session_lib.zsh" || return 1
   [[ "${JOBS_MAC_ENV_SOURCE_MODE:-}" == "1" ]] && return 0
   : > "$LOG_FILE" || return 1
-  i "$@" 2>&1 | tee -a "$LOG_FILE"
+  i "$@" | tee -a "$LOG_FILE"
 }
 # 编排一次自述确认和模拟器启动。
 main() {

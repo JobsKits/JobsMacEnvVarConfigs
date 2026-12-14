@@ -2,7 +2,7 @@
 # 脚本自述：
 # - 脚本名称：【MacOS】trs.command
 # - 核心用途：执行“trs”对应的自动化任务。
-# - 影响范围：可能修改当前项目、用户环境或脚本指定的目标。
+# - 影响范围：按需获取和构建原生翻译 CLI；语言选择需要的 fzf 缺失时通过 Homebrew 补齐。
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 
 # >>> Jobs terminal style protection v1 >>>
@@ -528,7 +528,8 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -537,12 +538,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -1320,6 +1336,9 @@ CURRENT_OTHER_CODE="${DEFAULT_OTHER_CODE}"
 CURRENT_OTHER_NAME="${DEFAULT_OTHER_NAME}"
 CURRENT_DIRECTION="${DEFAULT_DIRECTION}"
 TRANSLATE_BIN=""
+FZF_BIN=""
+SWIFT_BIN=""
+GIT_BIN=""
 LAST_TRANSLATE_OUTPUT=""
 LAST_TRANSLATE_FROM=""
 LAST_TRANSLATE_TO=""
@@ -1344,18 +1363,6 @@ log_error() { printf "%b\n" "${COLOR_RED}[ERROR]${COLOR_RESET} $*"; }
 pause() {
   jobs_prompt_output printf "%b" "${COLOR_CYAN}按回车继续...${COLOR_RESET}"
   read -r _
-}
-# 收集并校验用户输入，决定后续执行路径。
-prompt_required_run() {
-  local message="$1"
-  jobs_prompt_output printf "%b" "${COLOR_YELLOW}${message}${COLOR_RESET}\n按回车跳过；输入任意字符后回车执行；输入 q 后回车退出翻译："
-  local answer=""
-  IFS= read -r answer
-  [[ -n "${answer}" && "${answer:l}" != "q" ]]
-}
-# 封装 command_exists 对应的独立处理逻辑。
-command_exists() {
-  command -v "$1" >/dev/null 2>&1
 }
 # 封装 version_major 对应的独立处理逻辑。
 version_major() {
@@ -1383,127 +1390,126 @@ check_macos_version() {
     log_warn "如果你已经有可用的 translate 命令，脚本仍会尝试调用；否则无法保证可用。"
   fi
 }
-# 检查当前运行条件是否满足后续流程要求。
-ensure_homebrew() {
-  if JOBS_HOMEBREW_BIN="$(jobs_brew_find)"; then
-    jobs_brew_activate || return 1
+# 验证菜单实际需要的过滤能力，跳过 PATH 上损坏的同名文件。
+find_fzf_bin() {
+  local candidate prefix selection
+  local -a candidates=("${(@f)$(whence -pa fzf)}")
+  for prefix in "${JOBS_HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local "${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}"; do
+    [[ -n "$prefix" ]] || continue
+    candidates+=("$prefix/bin/fzf" "$prefix/opt/fzf/bin/fzf")
+  done
+  for candidate in "${candidates[@]}"; do
+    [[ -x "$candidate" ]] && "$candidate" --version >/dev/null 2>&1 || continue
+    selection="$(print -r -- jobs-translation | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= "$candidate" --filter=jobs-translation)" || continue
+    [[ "$selection" == jobs-translation ]] || continue
+    FZF_BIN="$candidate"
     return 0
-  fi
-  log_warn "未检测到健康 Homebrew。"
-  if ! prompt_required_run "缺少 Homebrew，是否现在自动安装？"; then
-    return 1
-  fi
-  jobs_brew_install_or_exit
-  jobs_brew_candidate_ok "$JOBS_HOMEBREW_BIN" || return 1
-  log_ok "Homebrew 安装完成"
+  done
+  return 1
 }
-# 检查当前运行条件是否满足后续流程要求。
+
 ensure_fzf() {
-  if command_exists fzf; then
-    return 0
+  local action=install
+  find_fzf_bin && return 0
+  jobs_brew_install_or_exit || return $?
+  find_fzf_bin && return 0
+  if HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" list --formula fzf >/dev/null 2>&1; then
+    action=reinstall
   fi
-
-  log_warn "未检测到 fzf。"
-  if ! ensure_homebrew; then
-    log_error "fzf 未安装，且 Homebrew 不可用。请先安装 fzf。"
-    exit 1
-  fi
-
-  if prompt_required_run "缺少 fzf，是否现在通过 Homebrew 安装？"; then
-    brew install fzf
-  else
-    log_error "fzf 是必需依赖，已退出。"
-    exit 1
-  fi
-
-  if ! command_exists fzf; then
-    log_error "fzf 安装后仍不可用，请检查 PATH。"
-    exit 1
-  fi
+  log_info "fzf 未就绪，执行 brew $action --formula fzf。"
+  HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
+    "$JOBS_HOMEBREW_BIN" "$action" --formula fzf || return $?
+  rehash
+  find_fzf_bin && return 0
+  log_error "fzf 安装或修复后复检失败。"
+  return 1
 }
-# 解析并返回后续流程需要的目标信息。
+
+translate_bin_healthy() {
+  local candidate="$1" usage
+  [[ -x "$candidate" ]] || return 1
+  usage="$("$candidate" --help </dev/null 2>/dev/null)" || return 1
+  if [[ "$usage" == *'translate (default)'* ]]; then
+    usage="$("$candidate" translate --help </dev/null 2>/dev/null)" || return 1
+  fi
+  [[ "$usage" == *--from* && "$usage" == *--to* ]]
+}
+
 find_translate_bin() {
-  local found=""
-  found="$(command -v translate 2>/dev/null || true)"
-  if [[ -n "${found}" ]]; then
-    TRANSLATE_BIN="${found}"
+  local candidate
+  for candidate in "${(@f)$(whence -pa translate)}" "$BIN_HOME/translate"; do
+    translate_bin_healthy "$candidate" || continue
+    TRANSLATE_BIN="$candidate"
     return 0
-  fi
-
-  if [[ -x "${BIN_HOME}/translate" ]]; then
-    TRANSLATE_BIN="${BIN_HOME}/translate"
-    return 0
-  fi
-
+  done
   return 1
 }
-# 检查当前运行条件是否满足后续流程要求。
+
+find_apple_build_tools() {
+  SWIFT_BIN="$(/usr/bin/xcrun --find swift 2>/dev/null)" || return 1
+  GIT_BIN="$(/usr/bin/xcrun --find git 2>/dev/null)" || return 1
+  "$SWIFT_BIN" --version >/dev/null 2>&1 && "$GIT_BIN" --version >/dev/null 2>&1 || return 1
+  local sdk_version
+  sdk_version="$(/usr/bin/xcrun --sdk macosx --show-sdk-version 2>/dev/null)" || return 1
+  [[ "${sdk_version%%.*}" == <-> ]] && (( ${sdk_version%%.*} >= 26 ))
+}
+
 ensure_swift_toolchain() {
-  if command_exists swift; then
-    return 0
+  find_apple_build_tools && return 0
+  if [[ -n "${DEVELOPER_DIR:-}" ]] || /usr/bin/xcode-select -p >/dev/null 2>&1; then
+    log_error "当前 Apple 开发者工具缺少可运行的 Swift / Git 或 macOS 26 SDK。请在 Xcode 或系统软件更新中补齐所选工具链。"
+    return 1
+  fi
+  log_info '需要通过 Apple 安装 Command Line Tools。请完成系统安装对话框，脚本会复检并自动继续；Ctrl+C 可取消。'
+  /usr/bin/xcode-select --install || return $?
+  until /usr/bin/xcode-select -p >/dev/null 2>&1; do
+    /bin/sleep 3 || return $?
+  done
+  find_apple_build_tools || {
+    log_error 'Apple 工具链安装后仍缺少可运行的 Swift / Git 或 macOS 26 SDK。'
+    return 1
+  }
+}
+
+build_translate_cli() {
+  local system_version candidate stage
+  system_version="$(/usr/bin/sw_vers -productVersion)" || return $?
+  if [[ "${system_version%%.*}" != <-> ]] || (( ${system_version%%.*} < 26 )); then
+    log_error '当前系统不支持构建 macOS 26 原生翻译 CLI。'
+    return 1
+  fi
+  ensure_swift_toolchain || return $?
+  mkdir -p -- "$APP_HOME" "$BIN_HOME" || return $?
+
+  if [[ ! -d "$TRANSLATE_REPO/.git" ]]; then
+    if [[ -e "$TRANSLATE_REPO" || -L "$TRANSLATE_REPO" ]]; then
+      log_error "翻译工具源码目标已存在且无法确认归属，保留：$TRANSLATE_REPO"
+      return 1
+    fi
+    log_info "获取 translate-cli：$TRANSLATE_GIT_URL"
+    "$GIT_BIN" clone "$TRANSLATE_GIT_URL" "$TRANSLATE_REPO" || return $?
   fi
 
-  log_error "未检测到 Swift 工具链。请先安装 Xcode 或 Command Line Tools。"
-  log_info "可尝试执行：xcode-select --install"
+  log_info '构建 translate-cli。'
+  "$SWIFT_BIN" build --package-path "$TRANSLATE_REPO" -c release || return $?
+  for candidate in "$TRANSLATE_REPO/.build/release/translate" "$TRANSLATE_REPO/.build/release/translate-cli"; do
+    translate_bin_healthy "$candidate" || continue
+    stage="$(mktemp "$BIN_HOME/.translate.XXXXXXXX")" || return $?
+    if cp -- "$candidate" "$stage" && chmod +x -- "$stage" &&
+       translate_bin_healthy "$stage" && mv -f -- "$stage" "$BIN_HOME/translate"; then
+      log_ok "translate 已就绪：$BIN_HOME/translate"
+      return 0
+    fi
+    /bin/rm -f -- "$stage"
+    break
+  done
+  log_error 'translate-cli 构建或安装后未通过运行检查。'
   return 1
 }
-# 封装 build_translate_cli 对应的独立处理逻辑。
-build_translate_cli() {
-  ensure_swift_toolchain || return 1
 
-  if ! command_exists git; then
-    log_error "未检测到 git，无法拉取 translate-cli。"
-    return 1
-  fi
-
-  mkdir -p "${APP_HOME}" "${BIN_HOME}"
-
-  if [[ -d "${TRANSLATE_REPO}/.git" ]]; then
-    log_info "更新 translate-cli：${TRANSLATE_REPO}"
-    git -C "${TRANSLATE_REPO}" pull --ff-only
-  else
-    rm -rf "${TRANSLATE_REPO}"
-    log_info "拉取 translate-cli：${TRANSLATE_GIT_URL}"
-    git clone "${TRANSLATE_GIT_URL}" "${TRANSLATE_REPO}"
-  fi
-
-  log_info "构建 translate-cli"
-  swift build --package-path "${TRANSLATE_REPO}" -c release
-
-  local candidate_1="${TRANSLATE_REPO}/.build/release/translate"
-  local candidate_2="${TRANSLATE_REPO}/.build/release/translate-cli"
-
-  if [[ -x "${candidate_1}" ]]; then
-    cp "${candidate_1}" "${BIN_HOME}/translate"
-  elif [[ -x "${candidate_2}" ]]; then
-    cp "${candidate_2}" "${BIN_HOME}/translate"
-  else
-    log_error "构建完成，但未找到 translate 可执行文件。"
-    return 1
-  fi
-
-  chmod +x "${BIN_HOME}/translate"
-  TRANSLATE_BIN="${BIN_HOME}/translate"
-  log_ok "translate 已安装：${TRANSLATE_BIN}"
-}
-# 检查当前运行条件是否满足后续流程要求。
 ensure_translate_cli() {
-  if find_translate_bin; then
-    return 0
-  fi
-
-  log_warn "未检测到 translate 命令。"
-  log_info "该命令用于调用 macOS 原生 Translation Service。"
-
-  if prompt_required_run "缺少 translate，是否现在自动拉取并构建 scriptingosx/translate-cli？"; then
-    build_translate_cli || {
-      log_error "translate-cli 构建失败。"
-      exit 1
-    }
-  else
-    log_error "translate 是必需依赖，已退出。"
-    exit 1
-  fi
+  find_translate_bin && return 0
+  build_translate_cli && find_translate_bin
 }
 # 封装 load_config 对应的独立处理逻辑。
 load_config() {
@@ -1574,7 +1580,7 @@ select_language() {
   ensure_fzf || return 1
   local selected="" picker_result=0
   selected="$(language_rows |
-    FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= fzf --height=80% --border \
+    FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= "$FZF_BIN" --height=80% --border \
       --prompt='选择对方语言 > ' --no-multi --expect=left \
       --header='回车确认，← 返回设置，Esc 取消设置并返回翻译')" || picker_result=$?
   [[ "${selected%%$'\n'*}" == left ]] && return 10
@@ -1817,7 +1823,7 @@ settings_menu() {
     choice="$(printf "%s\n" \
       "返回翻译" "切换方向" "切换对方语言" \
       "打开 Translation Languages 设置" "查看帮助" "退出翻译" |
-      FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= fzf --height=60% --border \
+      FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= "$FZF_BIN" --height=60% --border \
         --prompt='设置 > ' --no-multi --expect=left --sync \
         --bind="start:pos($menu_cursor)" \
         --header='回车确认，← / Esc 返回翻译')" || picker_result=$?
@@ -1902,7 +1908,7 @@ show_script_intro_and_wait() {
   print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
   print -r -- '脚本名称：【MacOS】trs.command' | jobs_intro_style title
   print -r -- '核心用途：执行“trs”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
+  print -r -- '影响范围：按需获取和构建原生翻译 CLI；语言选择需要的 fzf 缺失时通过 Homebrew 补齐。' | jobs_intro_style body
   print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
   print -r -- '============================================================================' | jobs_intro_style title
   if [[ ! -t 0 ]]; then

@@ -64,7 +64,7 @@ codemap "./项目 A" "./项目 B"
 
 4、使用 macOS 原生 `plutil` 解析官方 JSON 状态，不为读状态额外安装运行时。当前接口按 CodeGraph `1.6.2` 核验。
 
-缺少健康 CodeGraph 时停止，并指向 [独立安装器](../../../../JobsCommand@iOS/配置相关/【MacOS】⚙️安装代码地图CodeGraph.command/README.md)。安装器负责先体检 [**Homebrew**](https://brew.sh/) 及实际依赖，再安装工具；`codemap` 不执行隐式安装、修复或升级。
+从 [`list` 的“代码地图”入口](../【MacOS】list.command/README.md)进入并确认后，CodeGraph 缺失或损坏时优先复用健康的 Node.js 20 或以上版本及同一套 npm。确需补齐时，按 [**Homebrew**](https://brew.sh/) 稳定版本元数据选公式，安装后复检。[**CodeGraph**](https://www.npmjs.com/package/%40colbymchenry/codegraph) 的 npm 安装按包的引擎声明检查，CLI 使用自带运行时。脚本在 `~/.local/share/jobs-codegraph` 中复检实际安装的 CLI，通过后才建图。直接运行 `codemap` 使用现有 CLI，依赖未就绪时可从菜单准备，或使用 [独立安装器](../../../../JobsCommand@iOS/【MacOS】配置相关/【MacOS】⚙️安装代码地图CodeGraph.command/README.md)。
 
 ## 三、<span id="build-behavior">构建行为与产物</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
@@ -77,7 +77,7 @@ codemap "./项目 A" "./项目 B"
 
 输出位置固定为目标下的 `.codegraph`。已有目录先读取官方初始化状态；只有状态属于当前目标时才执行完整重建，不能把空目录或自动找到的父项目地图误认为本项目已初始化。源码内容不由本脚本改写。首次初始化会在 `.codegraph` 内创建索引及内部 `.gitignore`，不改项目根目录的 `.gitignore`、`AGENTS.md` 或 MCP 配置。
 
-每次调用局部设置 `CODEGRAPH_DIR=.codegraph`、关闭遥测、禁止发行版 shim 自动下载平台组件及运行时编译缓存，并在构建时移除继承的 `CODEGRAPH_NO_WATCH`，避免 macOS 下首次初始化自动进入 Git hooks 回退安装；不修改用户的全局环境变量。缺少平台组件时应通过独立安装器修复。该构建入口不启动常驻监听服务。
+每次调用局部设置 `CODEGRAPH_DIR=.codegraph`、关闭遥测、禁止发行版 shim 自动下载平台组件及运行时编译缓存，并在构建时移除继承的 `CODEGRAPH_NO_WATCH`，避免 macOS 下首次初始化自动进入 Git hooks 回退安装；不修改用户的全局环境变量。菜单安装官方 npm 包时会一并准备当前平台的可选依赖。该构建入口不启动常驻监听服务。
 
 只有官方 JSON 同时满足 `initialized=true`、项目路径与目标一致、索引位置为目标下的 `.codegraph`、`lastIndexed` 非空及 `index.state=complete`，且目录实际存在，才会报告构建成功。状态无法解析、子进程失败或产物不完整均算失败。多个目标中单个构建失败后仍处理其余目标，最终只要有失败就返回非零状态。
 
@@ -91,7 +91,7 @@ codemap "./项目 A" "./项目 B"
 
 日志写入系统临时目录中的 `codemap.log`，每次确认运行后重新初始化。终端和日志同步保留目标路径、实际命令、CodeGraph 输出、官方 JSON、失败原因及汇总；非彩色终端输出纯文本。
 
-- 提示依赖不可用：运行[独立安装器](../../../../JobsCommand@iOS/配置相关/【MacOS】⚙️安装代码地图CodeGraph.command/README.md)，按健康体检结果修复。
+- 提示依赖不可用时，从 `list` 进入“代码地图”，按原流程准备依赖。若已在菜单入口失败，检查日志中报告的安装、认证或权限错误。
 - 提示路径不存在：确认拖入的是目录；手工输入含空格路径时使用引号；多个目录分别作为参数传入。
 - 提示索引未完成：查看日志中的 CodeGraph 错误，排查目录权限和工具状态后重新运行同一个目标。
 - 单个目标失败：其余目标仍会处理；终端退出码非零，不能把部分成功当成全部完成。

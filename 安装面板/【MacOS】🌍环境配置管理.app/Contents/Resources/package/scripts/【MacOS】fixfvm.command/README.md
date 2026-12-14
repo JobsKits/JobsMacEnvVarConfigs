@@ -10,7 +10,7 @@
 
 ## 一、功能 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-重装 Dart pub 全局 `fvm`，修复 FVM 与 Dart SDK 内核版本不匹配的问题。
+健康的 FVM 可直接复用。Pub 管理的 FVM 无法运行时尝试由当前 Dart 修复，缺少可用管理器时通过 Homebrew 准备。完成后重新检查版本。
 
 该脚本适合 `.command` 双击运行，也可以在终端中执行。启动后的说明展示、依赖检查和核心流程都写在脚本内部。
 

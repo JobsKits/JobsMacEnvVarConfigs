@@ -14,7 +14,11 @@
 
 `jrecord` 映射到[窗口录屏完整包](../【MacOS】jrecord.command/README.md)。从源码目录或部署目录加载本模块时，优先定位本模块相邻的完整包，再查用户运行目录；调用参数和退出码原样透传。原生 `Core/` 必须随包保留，`~/.local/bin/jrecord` 使用转发器。
 
+`jshot` 映射到网页整页截图。命令优先定位相邻脚本包，运行后可粘贴浏览器地址（含 `file:///`）、输入或拖入本地文件，再选保存位置。目标留空或格式无效时会重复询问，保存位置回车默认使用系统桌面。[jshot 使用说明](../【MacOS】jshot.command/README.md)
+
 `orc`、`orC`、`oRc`、`oRC`、`Orc`、`OrC`、`ORc`、`ORC` 均映射到[离线 OCR 包](../【MacOS】orc.command/README.md)，参数与退出码原样透传。source 只定义函数，不安装 [**Indra OCR**](https://pypi.org/project/indra-ocr/) 或下载模型；第一次实际识别才按业务入口确认并准备。
+
+`tunnel` 映射到[内网穿透包](../【MacOS】tunnel.command/README.md)。加载模块时只注册入口，从交互界面确认开始共享后才会启动映射。
 
 该文件主要作为 JobsMacEnv 的 shell 函数模块 / 入口注册模块使用，通常由 shell 配置或上层脚本 `source` 加载。
 
@@ -37,6 +41,7 @@ m5c
 jsplit
 jmerge
 jrecord
+jshot
 flat
 trs
 orc / orC / oRc / oRC / Orc / OrC / ORc / ORC
@@ -44,11 +49,13 @@ gif
 simios
 pods
 clean
-df
+jdf
+tunnel
 cor
 decode
 ts
 download
+jcode
 codemap
 to
 mp4

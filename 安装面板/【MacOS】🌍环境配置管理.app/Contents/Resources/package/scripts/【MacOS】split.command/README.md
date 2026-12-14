@@ -25,6 +25,8 @@
 
 ## 二、运行与操作 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
+分卷上限按 `←` 返回目标，自定义值按 `←` 返回上限列表，自定义确认按 `←` 返回输入。
+
 从本目录运行，也可双击脚本：
 
 ```shell

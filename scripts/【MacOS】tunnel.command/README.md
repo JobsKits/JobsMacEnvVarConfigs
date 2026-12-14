@@ -23,14 +23,9 @@
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、准备与启动 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-- 首次使用时安装 [**ngrok**](https://ngrok.com/download/mac-os)，并在自己的账户中获取 Authtoken，按官方命令配置。已配置过可直接使用。
-
-  ```zsh
-  brew install --cask ngrok
-  ngrok config add-authtoken '<你的 Authtoken>'
-  ```
-
-- 在 macOS 图形登录会话中打开终端，从 JobsMacEnv 的 `list` 选择“内网穿透”，或运行 `tunnel`。直接从源码运行时，在本目录执行 `./【MacOS】tunnel.command`。开启共享时需要 `jq`，系统缺少时运行 `brew install jq`。
+- 在 macOS 图形登录会话中打开终端，从 JobsMacEnv 的 `list` 选择“内网穿透”，或运行 `tunnel`。直接从源码运行时，在本目录执行 `./【MacOS】tunnel.command`。
+- 选择“开启共享”时会检查 [**ngrok**](https://ngrok.com/download/mac-os) 和 `jq` 能否运行，通过检查的直接复用，缺失或损坏的由 [**Homebrew**](https://brew.sh/) 自动安装或修复。复检通过后继续配置共享。“查看共享”和“结束共享”不触发工具安装。
+- 首次使用时，在终端提示处粘贴自己账号的 Authtoken，输入不会回显，直接回车可返回。由 ngrok 保存账号配置，已有可用配置直接复用，已有配置检查失败时提示对应路径。[获取 Authtoken](https://dashboard.ngrok.com/get-started/your-authtoken)
 - 选择“开启共享”，再选择“本地 HTTP(S) 服务”或“文件夹”。输入 `3000` 会映射回环地址的 3000 端口，也可输入 `http://demo.local:3000` 一类源站地址。源站地址只填协议、主机和可选端口，本地域名会用于转发请求的 `Host`。
 - 可从 Finder 拖入目标文件夹，ngrok 使用内置文件服务提供目录访问。子目录和隐藏文件一并公开。系统根目录、用户主目录及含符号链接的目录会被拒绝。
 - 编号范围为 `1` 至 `99`，留空选最小的空闲编号。确认目标和地址后启动，将终端显示的公网 HTTPS 地址发给访问者。

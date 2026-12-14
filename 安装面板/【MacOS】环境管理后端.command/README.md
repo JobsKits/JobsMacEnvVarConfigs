@@ -29,7 +29,7 @@
 | 组件 | 内容 |
 | --- | --- |
 | `env-core` | 从 `sync_env.txt` 生成环境变量、PATH、别名；部署基础方法、启动层和轻量 `.zshrc` 模板 |
-| `shell-behavior` | 交互式启动目录、Git 行为、路径拖入处理 |
+| `shell-behavior` | 交互式启动目录、`jgit` Git 增强入口、路径拖入处理 |
 | `user-mounts` | 按序加载自定义模块 |
 | `local-custom` | 加载运行时初始化与短命令函数 |
 | `shell-entry` | 将受控加载块追加到用户 `.zshrc`，保留原有正文和末尾字节；已有完整 Jobs 入口不重复加载 |
@@ -38,6 +38,7 @@
 | `cmd-gemrepair` | 部署 Gem 原生扩展修复器，终端短命令为 `repair_gem_extensions` |
 | `cmd-markdown-toc` | 部署全局 Markdown 目录过滤器管理器，终端短命令为 `jmarkdown-toc`；不自动配置 Git |
 | `cmd-to` | 同时注册 `to` 和各媒体格式入口，格式名作为参数传给同一脚本 |
+| `cmd-df`、`cmd-code` | 分别安装 `jdf` 和 `jcode`，组件 ID 保持原值以识别已有收据。升级时由收据恢复原件，确认由旧终端安装器生成的入口先备份再停用。 |
 | `cmd-orc` | 部署 [**Indra OCR**](https://pypi.org/project/indra-ocr/) 完整包及终端入口；全部大小写函数统一调用，依赖与模型由业务入口按需准备 |
 | `cmd-jshot` | 源码后端部署[网页整页截图](../../scripts/【MacOS】jshot.command/README.md)脚本包及 `jshot` 入口；实际截图时再准备依赖 |
 | `cmd-tunnel` | 部署[内网穿透脚本及 `tunnel` 入口](../../scripts/【MacOS】tunnel.command/README.md)。共享在终端显式开启。若已有活动共享，先在 `tunnel` 中按编号结束，再卸载入口 |

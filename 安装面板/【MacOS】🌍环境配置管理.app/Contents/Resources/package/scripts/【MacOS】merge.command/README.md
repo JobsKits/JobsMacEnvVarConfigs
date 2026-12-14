@@ -27,6 +27,8 @@ SHA-256 复制一致性不等于来源认证；没有可信原文件摘要时，
 
 ## 二、运行与操作 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
+选分卷组时按 `←` 返回目录，执行确认按 `←` 返回分卷组。
+
 从本目录运行，也可双击脚本：
 
 ```shell

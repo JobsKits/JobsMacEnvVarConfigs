@@ -29,7 +29,7 @@ simios [参数...]
 
 ## 三、交互规则 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-普通安装 / 更新 / 升级动作采用“回车跳过，输入任意字符后回车执行”。必须修复项会先说明原因，再让你继续。核心下载命令为 `xcodebuild -downloadPlatform iOS -verbose`。
+缺少完整 Xcode 时打开 Mac App Store，等待本人完成授权和安装。Apple 许可由本人确认，首次启动组件和缺失的 iOS Runtime 按需准备，使用 `simctl` 复检。已有可用 Runtime 时，回车复用，输入任意字符后回车可选更新。
 
 ## 四、结构约定 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
@@ -52,7 +52,7 @@ flowchart TD
     D --> E
     F[展示已有 iOS Runtime]
     E --> F
-    G[由用户决定是否下载 iOS Simulator Runtime]
+    G[自动补齐缺失 Runtime，或选择是否更新]
     F --> G
     H([输出最终状态])
     G --> H
@@ -60,10 +60,10 @@ flowchart TD
 
 ## 六、日志文件 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-运行日志默认写入 `$TMPDIR`，文件名通常来自脚本名去掉扩展名：
+下载日志默认写入用户 Library 日志目录。
 
 ```shell
-$TMPDIR/simios.log
+$HOME/Library/Logs/simios/simios-YYYYMMDD-HHMMSS.log
 ```
 
 <a id="🔚" href="#前言" style="font-size:17px; color:green; font-weight:bold;">我是有底线的➤点我回到首页</a>

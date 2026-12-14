@@ -528,7 +528,8 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -537,12 +538,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -829,6 +845,61 @@ jobs_prompt_format() {
   '
 }
 # read 的命令替换会使 stdout 成为管道，按输入与提示所在 stderr 判断终端。
+# 把终端左键作为导航动作，已输入的内容不能落入执行确认。
+# 退页后等当前按键队列安静，再显示上一页，避免旧回车确认新页面。
+jobs_config_drain_input() {
+    [[ -t 0 || -t 2 ]] || return 0
+    local pending_key='' started=$SECONDS
+    while IFS= read -r -s -k 1 -t 0.15 pending_key 2>/dev/null; do
+        [[ "$pending_key" != $'\003' && "$pending_key" != $'\004' ]] || return 130
+        (( SECONDS - started < 2 )) || return 130
+    done
+    return 0
+}
+
+# 终端的普通、应用光标和带修饰键的左方向键共用返回动作。
+jobs_config_bind_left() {
+    local keymap="$1" widget="$2" modifier
+    bindkey -M "$keymap" $'\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\eOD' "$widget" &&
+        bindkey -M "$keymap" $'\e\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\e\eOD' "$widget" || return 1
+    for modifier in {2..8}; do
+        bindkey -M "$keymap" $'\e[1;'"$modifier"D "$widget" || return 1
+    done
+}
+
+jobs_config_back_widget() {
+  config_back_requested=1
+  BUFFER=""
+  zle accept-line
+}
+
+jobs_read_config_answer() {
+  local prompt="${1//\%/%%}" keymap=jobs-config-answer
+  local config_back_requested=0 result_code=0 KEYTIMEOUT=30
+  if [[ ! -t 0 ]]; then
+    IFS= read -r "answer?$1"
+    return $?
+  fi
+  if jobs_prompt_color_ready; then
+    prompt=$'%{\033[1;31m%}'"$prompt"$'%{\033[0m%}'
+  fi
+  zle -N jobs_config_back_widget || return 1
+  bindkey -N "$keymap" emacs || return 1
+  jobs_config_bind_left "$keymap" jobs_config_back_widget &&
+    bindkey -M "$keymap" '^I' self-insert &&
+    vared -e -M "$keymap" -m "$keymap" -p "$prompt" answer || result_code=$?
+  bindkey -D "$keymap"
+  zle -D jobs_config_back_widget
+  if (( config_back_requested )); then
+    jobs_config_drain_input || return $?
+    return 10
+  fi
+  [[ "$answer" != *$'\e'* ]] || return 130
+  return "$result_code"
+}
+
 jobs_prompt_render() {
   local jobs_prompt_color=0
   if [ -t 0 ] && [ -t 2 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
@@ -1308,36 +1379,13 @@ jobs_python_mark_confirmed() {
   fi
   return 0
 }
-# 在业务自述之后确认本次 Homebrew 更新及 Python 环境准备。
-jobs_python_confirm_prepare() {
-  emulate -L zsh
-  local answer=""
-  _jobs_python_has_authorization && return 0
-  _jobs_python_note "${1:-Python 环境预检：更新 Homebrew；Python 不满足业务版本时经确认安装或修复。}"
-  if [[ ! -t 0 || ! -t 2 || "${IS_SOURCETREE_RUNTIME:-0}" == 1 || "${DRY_RUN:-0}" == 1 ]]; then
-    _jobs_python_note "✖ 环境准备需要终端确认；当前未更新或安装任何环境。"
-    return 1
-  fi
-  print -u2 -n -r -- "$(jobs_prompt_render '➤ 按回车准备环境；任意非空输入（含空格）取消：')"
-  if ! IFS= read -r answer || [[ -n "$answer" ]]; then
-    _jobs_python_note '✖ 已取消环境准备。'
-    return 1
-  fi
-  jobs_python_mark_confirmed
-}
-# 对缺失依赖和已有虚拟环境修复使用统一的必需动作确认。
+# 仅先前通过的同进程确认授权当前引擎的必要修复。
 _jobs_python_confirm_required() {
-  emulate -L zsh
-  local answer=""
   if ! _jobs_python_has_authorization; then
-    _jobs_python_note "✖ $1；需要在终端确认后重试，未执行安装或修复。"
+    _jobs_python_note "✖ $1；当前入口未授权依赖准备。"
     return 1
   fi
-  print -u2 -n -r -- "$(jobs_prompt_render "➤ $1；直接回车执行，任意非空输入（含空格）取消：")"
-  if ! IFS= read -r answer || [[ -n "$answer" ]]; then
-    _jobs_python_note '✖ 已取消，停止当前流程。'
-    return 1
-  fi
+  _jobs_python_note "ℹ $1"
 }
 # 校验版本参数，避免把调用参数作为公式或命令选项解释。
 _jobs_python_validate_arguments() {
@@ -1403,6 +1451,7 @@ try:
     target = Path(sys.argv[3]).resolve()
     executable = Path(sys.executable).resolve()
     if sys.argv[4] == "venv":
+        import pip
         if Path(sys.prefix).resolve() != target or sys.prefix == sys.base_prefix:
             sys.exit(4)
     else:
@@ -1486,85 +1535,85 @@ _jobs_python_find_formula_python() {
   done
   return "$probe_code"
 }
-# 在当前进程一次更新 Homebrew；失败不进入 Python 安装或业务。
-_jobs_python_update_brew_once() {
-  emulate -L zsh
-  local brew_key="${JOBS_HOMEBREW_BIN:A}" token="$(_jobs_python_process_token)"
-  _jobs_python_has_authorization || return 1
-  if [[ "${parameters[_JOBS_PYTHON_UPDATED_BREWS]:-}" != association* ||
-        "${parameters[_JOBS_PYTHON_UPDATED_BREWS]:-}" == *export* ]]; then
-    unset _JOBS_PYTHON_UPDATED_BREWS
-    typeset -gA +x _JOBS_PYTHON_UPDATED_BREWS
+# 将 Homebrew 限定在本次确实缺少 Python 的路径。
+_jobs_python_prepare_brew() {
+  _jobs_python_load_brew_helpers || return 1
+  if JOBS_HOMEBREW_BIN="$(jobs_brew_find)"; then
+    jobs_brew_activate
+  else
+    _jobs_python_confirm_required '准备安装本轮缺少的 Homebrew。' || return $?
+    jobs_brew_install_or_exit
   fi
-  [[ "${_JOBS_PYTHON_UPDATED_BREWS[$brew_key]:-}" != "$token" ]] || return 0
-  _jobs_python_note "ℹ 更新 Homebrew 本体及公式索引：$JOBS_HOMEBREW_BIN update"
-  if ! HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" update; then
-    _jobs_python_note '✖ Homebrew 更新失败，停止 Python 准备；未升级其它公式。'
-    return 1
-  fi
-  jobs_brew_activate || { _jobs_python_note '✖ Homebrew 更新后激活或健康复检失败。'; return 1; }
-  _JOBS_PYTHON_UPDATED_BREWS[$brew_key]="$token"
 }
-# 全新 Mac 缺少 CLT 时只请求系统安装一次，完成对话框后由用户重新运行。
-_jobs_python_require_clt_for_install() {
+# 从 Homebrew 目录选择声明兼容、仍可安装的正式公式。
+_jobs_select_brew_runtime_formula() {
   emulate -L zsh
-  local developer_directory git_command token="$(_jobs_python_process_token)"
-  [[ "$(/usr/bin/uname -s)" == Darwin ]] || return 0
-  developer_directory="$(/usr/bin/xcode-select -p 2>/dev/null)" || developer_directory=""
-  git_command="$(command -v git 2>/dev/null)"
-  if [[ -n "$developer_directory" && -d "$developer_directory" && -n "$git_command" ]] &&
-     "$git_command" --version >/dev/null 2>&1; then
-    return 0
-  fi
-  if [[ "${parameters[_JOBS_PYTHON_CLT_REQUESTED_PROCESS]:-}" != *export* &&
-        "${_JOBS_PYTHON_CLT_REQUESTED_PROCESS:-}" == "$token" ]]; then
-    _jobs_python_note '✖ 已请求 Command Line Tools 安装；请完成系统对话框后重新运行脚本。'
-    return 1
-  fi
-  _jobs_python_confirm_required '缺少可用 Git / Command Line Tools，将打开 Apple 系统安装对话框' || return 1
-  typeset -g +x _JOBS_PYTHON_CLT_REQUESTED_PROCESS="$token"
-  if ! /usr/bin/xcode-select --install; then
-    _jobs_python_note '✖ 无法发起 Command Line Tools 安装；请先在系统中安装或修复开发者工具。'
-    return 1
-  fi
-  _jobs_python_note 'ℹ 已请求系统安装；请完成 Command Line Tools 对话框后重新运行，本次不继续安装 Homebrew。'
+  local family="$1" minimum="$2" maximum="$3" catalog formula metadata
+  local -a formulas
+  formulas=("$family")
+  catalog="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" formulae)" || return 1
+  for formula in "${(@f)catalog}"; do
+    if [[ "$formula" =~ "^${family}@[0-9]+(\.[0-9]+)?$" ]]; then
+      formulas+=("$formula")
+    fi
+  done
+  metadata="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" info --json=v2 --formula "${formulas[@]}")" || return 1
+  print -r -- "$metadata" | /usr/bin/osascript -l JavaScript -e '
+    ObjC.import("Foundation");
+    function compare(left, right) {
+      const a = left.split(".").map(Number);
+      const b = right.split(".").map(Number);
+      for (let i = 0; i < 3; i++) {
+        const difference = (a[i] || 0) - (b[i] || 0);
+        if (difference) return difference;
+      }
+      return 0;
+    }
+    function run(args) {
+      const [family, minimum, maximum] = args;
+      const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+      const text = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
+      const allowed = new RegExp("^" + family + "(@[0-9]+(\\.[0-9]+)?)?$");
+      const choices = JSON.parse(text).formulae.filter(formula => {
+        const stable = formula.versions && formula.versions.stable;
+        return allowed.test(formula.name) && formula.full_name === formula.name &&
+          !formula.disabled && !formula.deprecated &&
+          typeof stable === "string" && /^\d+\.\d+\.\d+$/.test(stable) &&
+          compare(stable, minimum) >= 0 && (!maximum || compare(stable, maximum) < 0);
+      });
+      choices.sort((a, b) => compare(b.versions.stable, a.versions.stable));
+      if (!choices.length) throw Error("No compatible stable Homebrew formula: " + family);
+      return choices[0].name;
+    }
+  ' "$family" "$minimum" "$maximum"
+}
+# 优先复用 Homebrew 的当前 Python 或其它已装的兼容公式。
+_jobs_python_find_installed_formula() {
+  emulate -L zsh
+  local minimum="$1" maximum="$2" installed formula result=0
+  installed="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" list --formula -1 2>/dev/null)" || installed=''
+  for formula in python "${(@f)installed}"; do
+    [[ "$formula" =~ '^python(@[0-9]+\.[0-9]+)?$' ]] || continue
+    result=0
+    _jobs_python_find_formula_python "$minimum" "$formula" "$maximum" || result=$?
+    (( result != 0 )) || return 0
+    (( result != 4 )) || return 4
+  done
   return 1
 }
-# 准备必经的 Homebrew 通道，缺失时复用内置安装路径选择。
-_jobs_python_prepare_brew() {
-  emulate -L zsh
-  local installed=""
-  _jobs_python_load_brew_helpers || return 1
-  if ! JOBS_HOMEBREW_BIN="$(jobs_brew_find)"; then
-    if ! _jobs_python_has_authorization; then
-      _jobs_python_note '✖ 缺少健康 Homebrew；请在终端确认环境准备，未执行安装。'
-      return 1
-    fi
-    _jobs_python_require_clt_for_install || return 1
-    jobs_brew_choose_installation || return 1
-    case "${JOBS_HOMEBREW_INSTALL_MODE:-}" in
-      system) jobs_brew_install_system || return $? ;;
-      user) jobs_brew_install_user || return $? ;;
-      *) _jobs_python_note '✖ Homebrew 安装路径选择无效，停止。'; return 1 ;;
-    esac
-    installed=installed
-  fi
-  jobs_brew_activate "$installed" || { _jobs_python_note '✖ Homebrew 激活或健康检查失败。'; return 1; }
-  if _jobs_python_has_authorization; then
-    _jobs_python_update_brew_once || return 1
-  else
-    _jobs_python_note 'ℹ 当前未获得终端确认，仅只读检查已有 Homebrew / Python，不更新或安装。'
-  fi
-}
-# 更新 Homebrew 后只处理业务指定的 Python 公式，并立即复检。
+# 解析兼容的 Python 公式，定向准备后立即复检。
 jobs_python_ensure() {
   emulate -L zsh
-  local minimum="${1:-}" formula="${2:-python@3.13}" maximum="${3:-}"
+  local minimum="${1:-}" formula="${2:-python}" maximum="${3:-}"
   local probe_code=0 action=install installed_versions=""
   unset JOBS_PYTHON_BIN
   _jobs_python_validate_arguments "$minimum" "$formula" "$maximum" || return 1
   _jobs_python_prepare_brew || return 1
-  _jobs_python_find_formula_python "$minimum" "$formula" "$maximum" || probe_code=$?
+  if [[ "$formula" == python ]]; then
+    _jobs_python_find_installed_formula "$minimum" "$maximum" || probe_code=$?
+  else
+    _jobs_python_find_formula_python "$minimum" "$formula" "$maximum" || probe_code=$?
+  fi
   (( probe_code != 0 )) || return 0
   if ! _jobs_python_has_authorization; then
     _jobs_python_note "✖ $formula 不满足 Python $minimum${maximum:+ 至小于 $maximum}；无交互确认，停止。"
@@ -1573,6 +1622,19 @@ jobs_python_ensure() {
   if (( probe_code == 4 )); then
     _jobs_python_note '✖ Python 或公式路径归属异常，停止；不覆盖外部解释器。'
     return 1
+  fi
+  if [[ "$formula" == python ]]; then
+    formula="$(_jobs_select_brew_runtime_formula python "$minimum" "$maximum")" || {
+      _jobs_python_note "✖ 无法解析兼容的 Homebrew Python $minimum${maximum:+ 至小于 $maximum}。"
+      return 1
+    }
+    probe_code=0
+    _jobs_python_find_formula_python "$minimum" "$formula" "$maximum" || probe_code=$?
+    (( probe_code != 0 )) || return 0
+    if (( probe_code == 4 )); then
+      _jobs_python_note '✖ Python 或公式路径归属异常，停止；不覆盖外部解释器。'
+      return 1
+    fi
   fi
   if (( probe_code == 5 )); then
     _jobs_python_note "✖ $formula 的 Python 版本高于业务允许范围（须小于 $maximum）；停止，不尝试无效升级。"
@@ -1668,18 +1730,30 @@ jobs_python_prepare_venv() {
 }
 # <<< Jobs embedded Python runtime <<<
 
-# 编排本文件内嵌的环境自检，保留当前入口的确认和版本要求。
-jobs_envtts_python_preflight() {
-  case "${1:-interactive}" in
-    confirmed) jobs_python_mark_confirmed ;;
-    readonly) ;;
-    *)
-      if [[ -t 0 && -t 2 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]]; then
-        jobs_python_confirm_prepare || return 1
+# 先复用已有虚拟环境，确定缺失后才向上准备 Python。
+tts_prepare_venv() {
+  local supplied="$1" minimum=3.10 maximum=3.13 candidate tree minor found=0
+  local -a names=(python3)
+  supplied="$(_jobs_python_validate_venv_path "$supplied")" || return $?
+  if ! _jobs_python_probe "$supplied/bin/python" "$minimum" "$maximum" "$supplied" venv >/dev/null 2>&1; then
+    _jobs_python_confirm_required "检查 $supplied 所需的兼容 Python。" || return $?
+    for (( minor = ${maximum#*.} - 1; minor >= ${minimum#*.}; minor-- )); do
+      names+=("python${minimum%.*}.$minor")
+    done
+    for candidate in "${(@f)$(whence -pa "${names[@]}")}"; do
+      tree="${candidate:A:h}"
+      if _jobs_python_probe "$candidate" "$minimum" "$maximum" "$tree" runtime >/dev/null 2>&1; then
+        typeset -gx JOBS_PYTHON_BIN="$candidate"
+        typeset -g +x _JOBS_PYTHON_SELECTED_PROCESS="$(_jobs_python_process_token)"
+        typeset -g +x _JOBS_PYTHON_SELECTED_BIN="$candidate"
+        typeset -g +x _JOBS_PYTHON_SELECTED_TREE="$tree"
+        found=1
+        break
       fi
-      ;;
-  esac
-  jobs_python_ensure 3.10 python@3.12 3.13
+    done
+    (( found )) || jobs_python_ensure "$minimum" "" "$maximum" || return $?
+  fi
+  jobs_python_prepare_venv "$supplied" "$minimum" "$maximum"
 }
 
 jobs_intro_style() {
@@ -1777,66 +1851,43 @@ bold_echo()      { log "\033[1m$1\033[0m"; }
 # 按当前输出级别记录终端信息，并同步写入脚本日志。
 underline_echo() { log "\033[4m$1\033[0m"; }
 # ---------- 通用交互 ----------
-# 解析并返回后续流程需要的目标信息。
+# 验证引擎选择器的过滤能力，跳过损坏路径。
 find_fzf_bin() {
-  if command -v fzf >/dev/null 2>&1; then
-    command -v fzf
+  local candidate selection prefix
+  local -a candidates=("${FZF_BIN:-}" "${(@f)$(whence -pa fzf)}")
+  for prefix in "${JOBS_HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local "${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}"; do
+    [[ -n "$prefix" ]] || continue
+    candidates+=("$prefix/bin/fzf" "$prefix/opt/fzf/bin/fzf")
+  done
+  for candidate in "${candidates[@]}"; do
+    [[ -x "$candidate" ]] && "$candidate" --version >/dev/null 2>&1 || continue
+    selection="$(print -r -- jobs-tts | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= "$candidate" --filter=jobs-tts)" || continue
+    [[ "$selection" == jobs-tts ]] || continue
+    FZF_BIN="$candidate"
     return 0
-  fi
-
-  local brew_prefix=""
-  if command -v brew >/dev/null 2>&1; then
-    brew_prefix="$(brew --prefix 2>/dev/null || true)"
-    if [[ -n "$brew_prefix" && -x "$brew_prefix/bin/fzf" ]]; then
-      print -r -- "$brew_prefix/bin/fzf"
-      return 0
-    fi
-  fi
-
+  done
   return 1
 }
-# 检查当前运行条件是否满足后续流程要求。
+
 ensure_fzf_for_engine_menu() {
-  if FZF_BIN="$(find_fzf_bin 2>/dev/null)"; then
-    return 0
+  local action=install
+  find_fzf_bin && return 0
+  _jobs_python_confirm_required 'fzf 未就绪，准备本轮 TTS 引擎选择器。' || return $?
+  _jobs_python_prepare_brew || return $?
+  find_fzf_bin && return 0
+  if HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" list --formula fzf >/dev/null 2>&1; then
+    action=reinstall
   fi
-
-  warn_echo "未检测到 fzf，TTS 引擎选择菜单需要 fzf。"
-  if command -v brew >/dev/null 2>&1; then
-    if ask_enter_to_run "是否自动执行 brew install fzf"; then
-      brew install fzf || return 1
-      FZF_BIN="$(find_fzf_bin 2>/dev/null)" || return 1
-      return 0
-    fi
-  else
-    warn_echo "当前未检测到 Homebrew，无法自动安装 fzf。"
-  fi
-
-  return 1
-}
-# 收集并校验用户输入，决定后续执行路径。
-select_tts_engine_text_fallback() {
-  local answer=""
-  echo ""
-  highlight_echo "====================== 请选择 TTS 引擎 ======================" 
-  log "1) MOSS-TTS-Nano    优势：CPU 友好、中文/中英混读、长文本；劣势：音质/表现力弱于 VoxCPM2"
-  log "2) VoxCPM2          优势：30 语言、48kHz、声音设计/克隆；劣势：2B 大模型，首次下载大，CPU 慢"
-  log "3) Supertonic       优势：轻量稳定、启动快、英文/日韩；劣势：无官方中文，中文走 macOS say"
-  log "q) 退出"
-  highlight_echo "============================================================"
-  read -r "?$(jobs_prompt_render "请输入序号，默认 1：")" answer
-  case "$answer" in
-    ""|1|moss|MOSS|moss-tts|moss-tts-nano) TTS_SELECTED_ENGINE="moss"; return 0 ;;
-    2|voxcpm|VoxCPM|VoxCPM2|vox|VOX) TTS_SELECTED_ENGINE="voxcpm"; return 0 ;;
-    3|supertonic|Supertonic|st|ST) TTS_SELECTED_ENGINE="supertonic"; return 0 ;;
-    q|Q|quit|exit) return 1 ;;
-    *) warn_echo "未知选择，默认使用 MOSS-TTS-Nano。"; TTS_SELECTED_ENGINE="moss"; return 0 ;;
-  esac
+  HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
+    "$JOBS_HOMEBREW_BIN" "$action" --formula fzf || return $?
+  rehash
+  find_fzf_bin
 }
 # 收集并校验用户输入，决定后续执行路径。
 select_tts_engine() {
   local selected=""
   local selected_engine=""
+  local selector_status=0
 
   if [[ -n "${TTS_ENGINE:-}" ]]; then
     case "$TTS_ENGINE" in
@@ -1846,8 +1897,17 @@ select_tts_engine() {
     esac
   fi
 
-  if ensure_fzf_for_engine_menu; then
-    selected="$(cat <<'ENGINE_MENU_EOF' | "$FZF_BIN" \
+  ensure_fzf_for_engine_menu || selector_status=$?
+  case "$selector_status" in
+    0) ;;
+    129|130|143) return "$selector_status" ;;
+    *)
+      error_echo 'fzf 选择器未通过复检，无法选择朗读引擎。'
+      return "$selector_status"
+      ;;
+  esac
+  engine_menu_shown=1
+  selected="$(cat <<'ENGINE_MENU_EOF' | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= "$FZF_BIN" \
       --delimiter=$'\t' \
       --with-nth=2,3 \
       --prompt='TTS Engine > ' \
@@ -1861,14 +1921,21 @@ voxcpm	VoxCPM2	优势：30 语言、48kHz、声音设计/克隆；劣势：2B �
 supertonic	Supertonic	优势：轻量稳定、启动快、英文/日韩；劣势：无官方中文，中文走 macOS say
 ENGINE_MENU_EOF
 )"
-    [[ -z "$selected" ]] && return 1
-    selected_engine="${selected%%$'\t'*}"
-    case "$selected_engine" in
-      moss|voxcpm|supertonic) TTS_SELECTED_ENGINE="$selected_engine"; return 0 ;;
-    esac
+  [[ -n "$selected" ]] || return 130
+  selected_engine="${selected%%$'\t'*}"
+  case "$selected_engine" in
+    moss|voxcpm|supertonic) TTS_SELECTED_ENGINE="$selected_engine" ;;
+    *) return 1 ;;
+  esac
+}
+# 引擎由参数固定时直接保留原输入；交互选择时可回到引擎页。
+confirm_tts_engine() {
+  local answer=""
+  if (( engine_menu_shown )); then
+    jobs_read_config_answer '👉 按回车进入朗读；← 返回引擎选择；Ctrl+C 取消：'
+  else
+    jobs_list_intro_read -r "?$(jobs_prompt_render '👉 按回车进入朗读；按 Ctrl+C 取消：')" _
   fi
-
-  select_tts_engine_text_fallback
 }
 # 封装 print_engine_banner 对应的独立处理逻辑。
 print_engine_banner() {
@@ -1915,14 +1982,7 @@ show_readme_and_wait() {
   gray_echo "日志：${LOG_FILE}" | jobs_intro_style body
   highlight_echo "=======================================================================" | jobs_intro_style title
   echo "" | jobs_intro_style body
-  jobs_list_intro_read -r "?$(jobs_prompt_render "👉 按回车进入朗读；按 Ctrl+C 取消：")" _
-}
-# 收集并校验用户输入，决定后续执行路径。
-ask_enter_to_run() {
-  local message="$1"
-  local answer=""
-  read -r "?$(jobs_prompt_render "${message}（直接回车执行；输入任意字符后回车跳过）：")" answer
-  [[ -z "$answer" ]]
+  confirm_tts_engine
 }
 # 封装 strip_outer_quotes 对应的独立处理逻辑。
 strip_outer_quotes() {
@@ -1943,79 +2003,44 @@ python_bin() {
 supertonic_bin() {
   print -r -- "${SUPERTONIC_VENV_DIR}/bin/supertonic"
 }
-# 封装 require_command 对应的独立处理逻辑。
-require_command() {
-  local cmd="$1"
-  local tip="$2"
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    error_echo "未找到命令：${cmd}"
-    err_echo "$tip"
-    return 1
+# 在已验证的虚拟环境内安装软件包；损坏且有安装记录时执行实际重装。
+tts_pip_install() {
+  local py="$1" distribution="$2" requirement="$3"
+  local -a options=()
+  if "$py" -I -m pip show "$distribution" >/dev/null 2>&1; then
+    options=(--force-reinstall)
   fi
-  success_echo "已检测到 ${cmd}：$(command -v "$cmd")"
+  "$py" -I -m pip install "${options[@]}" "$requirement" >> "$LOG_FILE" 2>&1
 }
-# ---------- 环境检查 ----------
-install_or_repair_environment() {
-  jobs_envtts_python_preflight || return 1
-  jobs_python_prepare_venv "$SUPERTONIC_VENV_DIR" 3.10 3.13 || return 1
 
-  mkdir -p "$(dirname "$SUPERTONIC_VENV_DIR")"
-
-  local py="$(python_bin)"
-  if [[ ! -x "$py" ]]; then
-    error_echo "虚拟环境 Python 不可执行：${py}"
-    return 1
-  fi
-
-  note_echo "开始安装 / 补齐 supertonic[serve] 依赖。"
-  "$py" -m pip install --upgrade pip >> "$LOG_FILE" 2>&1 || return 1
-  "$py" -m pip install 'supertonic[serve]' >> "$LOG_FILE" 2>&1 || return 1
-  success_echo "Supertonic 依赖已安装 / 补齐。"
+supertonic_healthy() {
+  local py="$(python_bin)" st="$(supertonic_bin)"
+  [[ -x "$st" ]] && "$py" -I -c 'import supertonic' >/dev/null 2>&1 &&
+    "$st" serve --help </dev/null >/dev/null 2>&1
 }
-# 检查当前运行条件是否满足后续流程要求。
+
 ensure_environment() {
-  jobs_envtts_python_preflight || return 1
-  jobs_python_prepare_venv "$SUPERTONIC_VENV_DIR" 3.10 3.13 || return 1
-  require_command "curl" "macOS 通常自带 curl，如果缺失请检查系统环境。" || return 1
-
-  local py="$(python_bin)"
-  local st="$(supertonic_bin)"
-
-  if [[ ! -x "$py" || ! -x "$st" ]]; then
-    warn_echo "未检测到可用的 Supertonic 虚拟环境：${SUPERTONIC_VENV_DIR}"
-    gray_echo "当前脚本默认读取：~/Desktop/supertonic-venv"
-    gray_echo "如果虚拟环境不在默认位置，可以这样指定："
-    gray_echo "SUPERTONIC_VENV_DIR=/你的/venv/路径 ${SCRIPT_PATH}"
-    echo ""
-    if ask_enter_to_run "是否自动创建 / 修复虚拟环境并安装 supertonic[serve]"; then
-      install_or_repair_environment || {
-        error_echo "环境创建 / 修复失败。日志：${LOG_FILE}"
-        return 1
-      }
-    else
-      error_echo "已跳过安装，无法继续朗读。"
+  /usr/bin/curl --version >/dev/null 2>&1 || {
+    error_echo '系统 curl 无法运行，不能调用本地 Supertonic 服务。'
+    return 1
+  }
+  tts_prepare_venv "$SUPERTONIC_VENV_DIR" || return $?
+  if ! supertonic_healthy; then
+    note_echo '正在补齐 Supertonic 服务依赖。'
+    tts_pip_install "$(python_bin)" supertonic 'supertonic[serve]' || {
+      error_echo "Supertonic 准备失败。日志：$LOG_FILE"
       return 1
-    fi
-  fi
-
-  "$py" - <<'PY' >/dev/null 2>&1
-import supertonic
-PY
-  if [[ $? -ne 0 ]]; then
-    warn_echo "虚拟环境存在，但无法 import supertonic。"
-    if ask_enter_to_run "是否自动重新安装 / 补齐 supertonic[serve]"; then
-      install_or_repair_environment || return 1
-    else
-      error_echo "已跳过修复，无法继续朗读。"
+    }
+    supertonic_healthy || {
+      error_echo "Supertonic 安装后运行检查失败。日志：$LOG_FILE"
       return 1
-    fi
+    }
   fi
-
-  success_echo "Supertonic 虚拟环境可用：${SUPERTONIC_VENV_DIR}"
+  success_echo "Supertonic 虚拟环境可用：$SUPERTONIC_VENV_DIR"
 }
 # ---------- 服务管理 ----------
 is_server_alive() {
-  curl -fsS "${SERVER_URL}/docs" >/dev/null 2>&1
+  /usr/bin/curl -fsS "${SERVER_URL}/docs" >/dev/null 2>&1
 }
 # 封装 start_server_if_needed 对应的独立处理逻辑。
 start_server_if_needed() {
@@ -2232,7 +2257,7 @@ speak_text() {
 
   note_echo "正在生成语音：voice=${SUPERTONIC_VOICE} lang=${lang} steps=${SUPERTONIC_STEPS} speed=${SUPERTONIC_SPEED}"
 
-  curl -fsS -X POST "${SERVER_URL}/v1/tts" \
+  /usr/bin/curl -fsS -X POST "${SERVER_URL}/v1/tts" \
     -H 'content-type: application/json' \
     -d "$payload" \
     -o "$output_file" >> "$LOG_FILE" 2>&1
@@ -2260,74 +2285,69 @@ moss_python_bin() {
 moss_cli_bin() {
   print -r -- "${MOSS_TTS_NANO_VENV_DIR}/bin/moss-tts-nano"
 }
-# 封装 moss_install_or_repair_environment 对应的独立处理逻辑。
-moss_install_or_repair_environment() {
-  jobs_envtts_python_preflight || return 1
-  jobs_python_prepare_venv "$MOSS_TTS_NANO_VENV_DIR" 3.10 3.13 || return 1
-  if ! command -v git >/dev/null 2>&1; then
-    error_echo "未找到 git，无法拉取 MOSS-TTS-Nano 仓库。"
-    err_echo "请先安装 git，例如：brew install git"
-    return 1
+# 已有仓库可直接复用，仅克隆路径需要 Git。
+moss_prepare_git() {
+  local candidate
+  for candidate in "${(@f)$(whence -pa git)}" "$(/usr/bin/xcrun --find git 2>/dev/null)"; do
+    if [[ -x "$candidate" ]] && "$candidate" --version >/dev/null 2>&1; then
+      MOSS_GIT_BIN="$candidate"
+      return 0
+    fi
+  done
+
+  _jobs_python_prepare_brew || return $?
+  local action=install
+  if HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" list --formula git >/dev/null 2>&1; then
+    action=reinstall
   fi
+  HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
+    "$JOBS_HOMEBREW_BIN" "$action" --formula git || return $?
+  rehash
+  MOSS_GIT_BIN="$JOBS_HOMEBREW_PREFIX/bin/git"
+  [[ -x "$MOSS_GIT_BIN" ]] && "$MOSS_GIT_BIN" --version >/dev/null 2>&1
+}
 
-  mkdir -p "$(dirname "$MOSS_TTS_NANO_HOME")" "$(dirname "$MOSS_TTS_NANO_VENV_DIR")"
-
-  if [[ ! -d "$MOSS_TTS_NANO_HOME/.git" ]]; then
-    if [[ -e "$MOSS_TTS_NANO_HOME" ]]; then
-      error_echo "目标目录已存在但不是 git 仓库：${MOSS_TTS_NANO_HOME}"
-      err_echo "请删除 / 改名后重试，或设置 MOSS_TTS_NANO_HOME 指向正确仓库。"
+moss_install_or_repair_environment() {
+  local py="$(moss_python_bin)" MOSS_GIT_BIN=''
+  if [[ ! -f "$MOSS_TTS_NANO_HOME/pyproject.toml" ]]; then
+    if [[ -e "$MOSS_TTS_NANO_HOME" || -L "$MOSS_TTS_NANO_HOME" ]]; then
+      error_echo "已有目录缺少 MOSS-TTS-Nano 项目配置，保留：$MOSS_TTS_NANO_HOME"
       return 1
     fi
-    note_echo "开始克隆 MOSS-TTS-Nano：${MOSS_TTS_NANO_HOME}"
-    git clone "$MOSS_TTS_NANO_REPO_URL" "$MOSS_TTS_NANO_HOME" >> "$LOG_FILE" 2>&1 || return 1
-  else
-    note_echo "检测到 MOSS-TTS-Nano 仓库，执行 git pull 同步。"
-    (cd "$MOSS_TTS_NANO_HOME" && git pull --ff-only) >> "$LOG_FILE" 2>&1 || warn_echo "git pull 失败，继续使用本地已有版本。"
+    moss_prepare_git || return $?
+    mkdir -p -- "${MOSS_TTS_NANO_HOME:h}" || return $?
+    note_echo "开始克隆 MOSS-TTS-Nano：$MOSS_TTS_NANO_HOME"
+    "$MOSS_GIT_BIN" clone "$MOSS_TTS_NANO_REPO_URL" "$MOSS_TTS_NANO_HOME" >> "$LOG_FILE" 2>&1 || return $?
   fi
-
-  local py="$(moss_python_bin)"
-  if [[ ! -x "$py" ]]; then
-    error_echo "MOSS-TTS-Nano 虚拟环境 Python 不可执行：${py}"
-    return 1
-  fi
-
-  note_echo "开始安装 / 补齐 MOSS-TTS-Nano 依赖。"
-  "$py" -m pip install --upgrade pip >> "$LOG_FILE" 2>&1 || return 1
-
+  note_echo "正在补齐 MOSS-TTS-Nano 的 Python 依赖。"
   if [[ -f "$MOSS_TTS_NANO_HOME/requirements.txt" ]]; then
-    (cd "$MOSS_TTS_NANO_HOME" && "$py" -m pip install -r requirements.txt) >> "$LOG_FILE" 2>&1 || {
-      error_echo "MOSS-TTS-Nano requirements 安装失败。"
-      warn_echo "常见原因：WeTextProcessing / pynini 在非 conda 环境安装失败。"
-      err_echo "可按官方建议手动处理 pynini 后重试，日志：${LOG_FILE}"
+    "$py" -I -m pip install -r "$MOSS_TTS_NANO_HOME/requirements.txt" >> "$LOG_FILE" 2>&1 || {
+      error_echo "MOSS-TTS-Nano 依赖安装失败。若日志显示 pynini 缺少兼容构建，请核对所选环境的架构与上游支持。日志：$LOG_FILE"
       return 1
     }
   fi
-
-  (cd "$MOSS_TTS_NANO_HOME" && "$py" -m pip install -e .) >> "$LOG_FILE" 2>&1 || return 1
-  success_echo "MOSS-TTS-Nano 依赖已安装 / 补齐。"
+  "$py" -I -m pip install --editable "$MOSS_TTS_NANO_HOME" >> "$LOG_FILE" 2>&1
 }
-# 封装 moss_ensure_environment 对应的独立处理逻辑。
-moss_ensure_environment() {
-  jobs_envtts_python_preflight || return 1
-  jobs_python_prepare_venv "$MOSS_TTS_NANO_VENV_DIR" 3.10 3.13 || return 1
-  local cli="$(moss_cli_bin)"
 
-  if [[ ! -x "$cli" || ! -d "$MOSS_TTS_NANO_HOME" ]]; then
-    warn_echo "未检测到可用的 MOSS-TTS-Nano 环境。"
-    gray_echo "默认仓库目录：${MOSS_TTS_NANO_HOME}"
-    gray_echo "默认虚拟环境：${MOSS_TTS_NANO_VENV_DIR}"
-    if [[ "$MOSS_TTS_NANO_SKIP_INSTALL" == "1" ]]; then
-      error_echo "已设置 MOSS_TTS_NANO_SKIP_INSTALL=1，跳过自动安装。"
+moss_environment_healthy() {
+  local cli="$(moss_cli_bin)"
+  [[ -d "$MOSS_TTS_NANO_HOME" && -x "$cli" ]] && "$cli" --help </dev/null >/dev/null 2>&1
+}
+
+moss_ensure_environment() {
+  if [[ "$MOSS_TTS_NANO_SKIP_INSTALL" == 1 ]]; then
+    moss_environment_healthy || {
+      error_echo 'MOSS-TTS-Nano 不可用，MOSS_TTS_NANO_SKIP_INSTALL=1 已禁用自动准备。'
       return 1
-    fi
-    if ask_enter_to_run "是否自动克隆 / 创建虚拟环境 / 安装 MOSS-TTS-Nano"; then
-      moss_install_or_repair_environment || {
-        error_echo "MOSS-TTS-Nano 环境创建 / 修复失败。日志：${LOG_FILE}"
+    }
+  else
+    tts_prepare_venv "$MOSS_TTS_NANO_VENV_DIR" || return $?
+    if ! moss_environment_healthy; then
+      moss_install_or_repair_environment || return $?
+      moss_environment_healthy || {
+        error_echo "MOSS-TTS-Nano 安装后运行检查失败。日志：$LOG_FILE"
         return 1
       }
-    else
-      error_echo "已跳过安装，无法继续使用 MOSS-TTS-Nano。"
-      return 1
     fi
   fi
 
@@ -2447,7 +2467,7 @@ moss_show_readme_and_wait() {
   gray_echo "日志：${LOG_FILE}" | jobs_intro_style body
   highlight_echo "==========================================================================" | jobs_intro_style title
   echo "" | jobs_intro_style body
-  jobs_list_intro_read -r "?$(jobs_prompt_render "👉 按回车进入朗读；按 Ctrl+C 取消：")" _
+  confirm_tts_engine
 }
 # 封装 moss_show_runtime_config 对应的独立处理逻辑。
 moss_show_runtime_config() {
@@ -2533,8 +2553,6 @@ moss_main() {
     return $?
   fi
 
-  # 展示脚本说明并等待用户确认影响范围。
-  moss_show_readme_and_wait
   # 检查当前步骤所需的环境、路径或输入条件。
   moss_ensure_environment || exit 1
   # 执行当前流程中的独立业务步骤：moss_interactive_loop。
@@ -2548,77 +2566,35 @@ voxcpm_python_bin() {
 voxcpm_cli_bin() {
   print -r -- "${VOXCPM_VENV_DIR}/bin/voxcpm"
 }
-# 封装 voxcpm_install_or_repair_environment 对应的独立处理逻辑。
-voxcpm_install_or_repair_environment() {
-  jobs_envtts_python_preflight || return 1
-  jobs_python_prepare_venv "$VOXCPM_VENV_DIR" 3.10 3.13 || return 1
-
-  mkdir -p "$(dirname "$VOXCPM_VENV_DIR")"
-
-  local py="$(voxcpm_python_bin)"
-  if [[ ! -x "$py" ]]; then
-    error_echo "VoxCPM 虚拟环境 Python 不可执行：${py}"
-    return 1
-  fi
-
-  if [[ -n "$VOXCPM_HF_ENDPOINT" ]]; then
-    export HF_ENDPOINT="$VOXCPM_HF_ENDPOINT"
-  fi
-
-  note_echo "开始安装 / 补齐 VoxCPM 依赖。"
-  "$py" -m pip install --upgrade pip >> "$LOG_FILE" 2>&1 || return 1
-  "$py" -m pip install voxcpm >> "$LOG_FILE" 2>&1 || return 1
-
-  "$py" - <<'VOXCPM_IMPORT_EOF' >> "$LOG_FILE" 2>&1
-from voxcpm import VoxCPM
-print("VoxCPM is ready")
-VOXCPM_IMPORT_EOF
-  if [[ $? -ne 0 ]]; then
-    error_echo "VoxCPM 安装后仍无法 import。日志：${LOG_FILE}"
-    return 1
-  fi
-
-  success_echo "VoxCPM 依赖已安装 / 补齐。"
+voxcpm_environment_healthy() {
+  local cli="$(voxcpm_cli_bin)" py="$(voxcpm_python_bin)"
+  [[ -x "$cli" ]] && "$py" -I -c 'from voxcpm import VoxCPM' </dev/null >/dev/null 2>&1
 }
-# 封装 voxcpm_ensure_environment 对应的独立处理逻辑。
-voxcpm_ensure_environment() {
-  jobs_envtts_python_preflight || return 1
-  jobs_python_prepare_venv "$VOXCPM_VENV_DIR" 3.10 3.13 || return 1
-  local cli="$(voxcpm_cli_bin)"
-  local py="$(voxcpm_python_bin)"
 
-  if [[ ! -x "$py" || ! -x "$cli" ]]; then
-    warn_echo "未检测到可用的 VoxCPM 环境。"
-    gray_echo "默认虚拟环境：${VOXCPM_VENV_DIR}"
-    if [[ "$VOXCPM_SKIP_INSTALL" == "1" ]]; then
-      error_echo "已设置 VOXCPM_SKIP_INSTALL=1，跳过自动安装。"
+voxcpm_ensure_environment() {
+  if [[ "$VOXCPM_SKIP_INSTALL" == 1 ]]; then
+    voxcpm_environment_healthy || {
+      error_echo 'VoxCPM 不可用，VOXCPM_SKIP_INSTALL=1 已禁用自动准备。'
       return 1
-    fi
-    if ask_enter_to_run "是否自动创建 / 修复 VoxCPM 环境并安装 voxcpm"; then
-      voxcpm_install_or_repair_environment || {
-        error_echo "VoxCPM 环境创建 / 修复失败。日志：${LOG_FILE}"
+    }
+  else
+    tts_prepare_venv "$VOXCPM_VENV_DIR" || return $?
+    if ! voxcpm_environment_healthy; then
+      if [[ -n "$VOXCPM_HF_ENDPOINT" ]]; then
+        export HF_ENDPOINT="$VOXCPM_HF_ENDPOINT"
+      fi
+      note_echo '正在补齐 VoxCPM 的 Python 依赖。'
+      tts_pip_install "$(voxcpm_python_bin)" voxcpm voxcpm || {
+        error_echo "VoxCPM 准备失败。日志：$LOG_FILE"
         return 1
       }
-    else
-      error_echo "已跳过安装，无法继续朗读。"
-      return 1
+      voxcpm_environment_healthy || {
+        error_echo "VoxCPM 安装后导入检查失败。日志：$LOG_FILE"
+        return 1
+      }
     fi
   fi
-
-  "$py" - <<'VOXCPM_CHECK_EOF' >/dev/null 2>&1
-from voxcpm import VoxCPM
-VOXCPM_CHECK_EOF
-  if [[ $? -ne 0 ]]; then
-    warn_echo "虚拟环境存在，但无法 import voxcpm。"
-    if ask_enter_to_run "是否自动重新安装 / 补齐 voxcpm"; then
-      voxcpm_install_or_repair_environment || return 1
-    else
-      error_echo "已跳过修复，无法继续朗读。"
-      return 1
-    fi
-  fi
-
-  success_echo "VoxCPM 虚拟环境可用：${VOXCPM_VENV_DIR}"
+  success_echo "VoxCPM 虚拟环境可用：$VOXCPM_VENV_DIR"
 }
 # 封装 voxcpm_speak_text 对应的独立处理逻辑。
 voxcpm_speak_text() {
@@ -2727,7 +2703,7 @@ voxcpm_show_readme_and_wait() {
   gray_echo "日志：${LOG_FILE}" | jobs_intro_style body
   highlight_echo "=======================================================================" | jobs_intro_style title
   echo "" | jobs_intro_style body
-  jobs_list_intro_read -r "?$(jobs_prompt_render "👉 按回车进入朗读；按 Ctrl+C 取消：")" _
+  confirm_tts_engine
 }
 # 封装 voxcpm_show_runtime_config 对应的独立处理逻辑。
 voxcpm_show_runtime_config() {
@@ -2872,8 +2848,6 @@ voxcpm_main() {
     return $?
   fi
 
-  # 展示脚本说明并等待用户确认影响范围。
-  voxcpm_show_readme_and_wait
   # 检查当前步骤所需的环境、路径或输入条件。
   voxcpm_ensure_environment || exit 1
   # 执行当前流程中的独立业务步骤：voxcpm_interactive_loop。
@@ -3019,8 +2993,6 @@ supertonic_main() {
     return $?
   fi
 
-  # 展示脚本说明并等待用户确认影响范围。
-  show_readme_and_wait
   # 检查当前步骤所需的环境、路径或输入条件。
   ensure_environment || exit 1
   # 执行当前流程中的独立业务步骤：start_server_if_needed。
@@ -3031,7 +3003,6 @@ supertonic_main() {
 # 封装 parse_engine_args 对应的独立处理逻辑。
 parse_engine_args() {
   local next_is_engine="false"
-  local cleaned=()
   local arg=""
 
   for arg in "$@"; do
@@ -3058,17 +3029,17 @@ parse_engine_args() {
         TTS_ENGINE="supertonic"
         ;;
       *)
-        cleaned+=("$arg")
+        args+=("$arg")
         ;;
     esac
   done
 
-  printf '%s\n' "${cleaned[@]}"
+  return 0
 }
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
   print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- "Python 环境：确认后更新 Homebrew；缺失时选择安装路径，Python 不满足要求才修复。" | jobs_intro_style body
+  print -r -- "依赖准备：选择引擎后复用健康的 Python 环境，只有确实缺失时才补齐对应运行时和包。" | jobs_intro_style body
   print -r -- '脚本名称：【MacOS】tts.command' | jobs_intro_style title
   print -r -- '核心用途：执行“tts”对应的自动化任务。' | jobs_intro_style body
   print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
@@ -3082,61 +3053,31 @@ show_script_intro_and_wait() {
 }
 # 执行入口下沉后的完整业务流程和控制逻辑。
 run_main_business_flow() {
-  jobs_envtts_python_preflight || return 1 # 三个语音引擎共用兼容的 Homebrew Python。
-  # 初始化当前流程后续步骤需要使用的变量。
-  local parsed=""
-  # 初始化当前流程后续步骤需要使用的变量。
-  local engine=""
-  # 初始化当前流程后续步骤需要使用的变量。
-  local args=()
+  local engine_menu_shown=0 result_code=0
+  local -a args=()
+  parse_engine_args "$@" || return $?
 
-  # 初始化当前流程后续步骤需要使用的变量。
-  parsed="$(parse_engine_args "$@")"
-  # 根据当前条件选择对应的执行分支。
-  if [[ -n "$parsed" ]]; then
-    # 循环处理用户输入或当前批次中的全部目标。
-    while IFS= read -r item; do
-      # 执行当前流程中的独立业务步骤：处理当前语句。
-      [[ -n "$item" ]] && args+=("$item")
-    done <<< "$parsed"
-  fi
+  while true; do
+    select_tts_engine || return $?
+    print_engine_banner "$TTS_SELECTED_ENGINE"
+    (( ${#args[@]} == 0 )) || break
+    result_code=0
+    case "$TTS_SELECTED_ENGINE" in
+      moss) moss_show_readme_and_wait || result_code=$? ;;
+      voxcpm) voxcpm_show_readme_and_wait || result_code=$? ;;
+      supertonic) show_readme_and_wait || result_code=$? ;;
+      *) return 1 ;;
+    esac
+    (( result_code == 10 )) && continue
+    (( result_code == 0 )) || return "$result_code"
+    break
+  done
 
-  # 根据当前条件选择对应的执行分支。
-  if ! select_tts_engine; then
-    # 执行当前流程中的独立业务步骤：info_echo。
-    info_echo "已取消 TTS 引擎选择。"
-    # 执行当前流程中的独立业务步骤：return。
-    return 0
-  fi
-  # 初始化当前流程后续步骤需要使用的变量。
-  engine="$TTS_SELECTED_ENGINE"
-  # 执行当前流程中的独立业务步骤：print_engine_banner。
-  print_engine_banner "$engine"
-
-  # 根据当前条件选择对应的执行分支。
-  case "$engine" in
-    # 执行当前流程中的独立业务步骤：moss。
-    moss)
-      # 执行当前流程中的独立业务步骤：moss_main。
-      moss_main "${args[@]}"
-      ;;
-    # 执行当前流程中的独立业务步骤：voxcpm。
-    voxcpm)
-      # 执行当前流程中的独立业务步骤：voxcpm_main。
-      voxcpm_main "${args[@]}"
-      ;;
-    # 执行当前流程中的独立业务步骤：supertonic。
-    supertonic)
-      # 执行当前流程中的独立业务步骤：supertonic_main。
-      supertonic_main "${args[@]}"
-      ;;
-    # 执行当前流程中的独立业务步骤：处理当前语句。
-    *)
-      # 执行当前流程中的独立业务步骤：error_echo。
-      error_echo "未知 TTS 引擎：${engine}"
-      # 执行当前流程中的独立业务步骤：return。
-      return 1
-      ;;
+  case "$TTS_SELECTED_ENGINE" in
+    moss) moss_main "${args[@]}" ;;
+    voxcpm) voxcpm_main "${args[@]}" ;;
+    supertonic) supertonic_main "${args[@]}" ;;
+    *) return 1 ;;
   esac
 }
 # 编排脚本的高层业务流程。
@@ -3145,16 +3086,9 @@ initialize_script_runtime() {
   setopt NO_NOMATCH
   : > "$LOG_FILE"
 }
-# 编排脚本的高层业务流程。
-# 入口失败在阶段内终止；source 业务继续使用可返回的预检函数。
-jobs_envtts_python_prepare_runtime() {
-  jobs_envtts_python_preflight confirmed || exit 1
-}
-
-
 main() {
   show_script_intro_and_wait || return $? # 先展示用途并确认环境准备。
-  jobs_envtts_python_prepare_runtime # 当前进程统一选择兼容运行时。
+  jobs_python_mark_confirmed # 授权已确认的引擎按需准备依赖。
   initialize_script_runtime # 初始化 Shell 选项、日志、依赖和入口运行状态。
   run_main_business_flow "$@" # 执行入口下沉后的完整业务流程。
 }

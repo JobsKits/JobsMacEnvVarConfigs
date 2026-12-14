@@ -8,8 +8,8 @@
 
 > 说明：终端启动时不会打印本 README 全文，只会打印脚本内部维护的简要自述。本 README 用于展开说明、后续维护和排查。
 
-> **Python 环境预检**：实际调用 [**Python**](https://www.python.org/) 前使用本文件内嵌的环境预检函数，通过 [**Homebrew**](https://brew.sh/) 管理运行时；脚本可单文件复制运行，不需要旁边的支持目录。终端自述确认后执行 `brew update` 更新本体及公式索引；只在指定公式 `python@3.12` 缺失、损坏或版本不满足 `3.10–3.12`（排除 `3.13+`） 时安装或修复，健康运行时直接复用。缺失 Homebrew 时强提示选安装路径：精确大写 `YES` 选系统标准目录，其它输入或回车选用户目录；失败停止，不自动换路。必需安装或修复直接回车执行，任意非空输入（含空格）取消。预检不执行全局 `brew upgrade`。
-> 三个语音引擎均使用兼容的 Homebrew Python 3.12；已有虚拟环境先检查版本与健康状态，旧环境需修复时完整改名备份后重建，再补齐对应引擎依赖。
+> **Python 环境预检**。选定引擎后复用其健康的虚拟环境。需要创建或修复时，先复用已安装的 [**Python**](https://www.python.org/) 3.10～3.12。缺少兼容解释器时，根据 [**Homebrew**](https://brew.sh/) 的稳定版本元数据选公式，安装后复检。首次安装 Homebrew 时，精确大写 `YES` 选择系统标准目录，其它输入或回车选择用户目录。
+> 旧虚拟环境需修复时完整改名备份后重建，再补齐对应引擎依赖。
 
 ## <span id="前言">🔥 前言</span>
 
@@ -26,7 +26,7 @@ fzf 选择 TTS 引擎
 
 也就是说，在 `list` 菜单里选择 `tts`，或者终端里直接输入 `tts`，都会先弹出一个 `fzf` 菜单。菜单行里已经写明每个 TTS 的优势和劣势，方便按场景选择。
 
-如果 `fzf` 不存在，脚本会尝试提示使用 `brew install fzf` 安装；仍不可用时会回退到普通文本选择菜单。
+`fzf` 缺失或损坏时会自动安装或修复，复检成功后进入选择页。
 
 ---
 
@@ -43,6 +43,8 @@ fzf 选择 TTS 引擎
 ---
 
 ## 二、通过 `list` 菜单运行 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
+
+交互选择引擎后，可在进入朗读前按 `←` 返回引擎选择。已通过参数指定引擎时直接进入该引擎。
 
 安装 / 同步 `【MacOS】🌍JobsMacEnvVarConfigs` 后执行：
 
@@ -115,7 +117,7 @@ MOSS_TTS_NANO_EXECUTION_PROVIDER=cpu
 MOSS_TTS_NANO_PROMPT_SPEECH=~/Desktop/MOSS-TTS-Nano/assets/audio/zh_1.wav
 ```
 
-首次选择 MOSS-TTS-Nano 时，如果环境不存在，脚本会询问是否自动执行：
+首次选择 MOSS-TTS-Nano 并确认后，环境缺失时自动执行：
 
 ```text
 克隆 OpenMOSS/MOSS-TTS-Nano
@@ -124,7 +126,7 @@ pip install -r requirements.txt
 pip install -e .
 ```
 
-直接按回车执行，输入任意字符后回车跳过。
+安装后验证命令。上游 `pynini` 等原生依赖需要提供与当前系统和架构兼容的构建。
 
 ### 4.2 MOSS 交互命令 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
@@ -165,7 +167,7 @@ VOXCPM_DEVICE=auto
 VOXCPM_NO_OPTIMIZE=1
 ```
 
-首次选择 VoxCPM2 时，如果环境不存在，脚本会询问是否自动执行：
+首次选择 VoxCPM2 并确认后，环境缺失时自动执行：
 
 ```text
 创建 Python venv
@@ -287,7 +289,7 @@ $TMPDIR/tts.server.log
 
 | 问题 | 处理 |
 | --- | --- |
-| `fzf` 不存在 | 按提示 `brew install fzf`，或使用文本 fallback |
+| `fzf` 不存在 | 自动补齐并实际筛选复检。安装失败时显示具体错误 |
 | MOSS-TTS-Nano 安装失败 | 多数是 `pynini` / `WeTextProcessing`，优先看 `$TMPDIR/tts.log` |
 | VoxCPM2 首次很慢 | 首次会下载模型；Hugging Face 慢时用 `:hf-mirror on` |
 | VoxCPM2 CPU 很慢 | Apple Silicon 用 `:device mps`；NVIDIA 用 `:device cuda` |

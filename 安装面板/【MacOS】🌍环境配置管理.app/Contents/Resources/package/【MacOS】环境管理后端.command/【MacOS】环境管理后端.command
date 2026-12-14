@@ -90,11 +90,11 @@ env_add_component() {
   DESCRIPTIONS[$1]="$3"
 }
 env_add_command() {
-  local command_id="cmd-$1"
-  env_add_component "$command_id" "$1 · $3" "$4；自动补齐配置、Shell 入口及公共脚本支持"
+  local command_id="cmd-$1" command_name="${5:-$1}"
+  env_add_component "$command_id" "$command_name · $3" "$4；自动补齐配置、Shell 入口及公共脚本支持"
   COMMAND_IDS+=("$command_id")
   COMMAND_FILES[$command_id]="$2"
-  COMMAND_ALIASES[$command_id]="$1"
+  COMMAND_ALIASES[$command_id]="$command_name"
 }
 # 命令与源脚本一一对应，媒体格式别名集中归 to 组件。
 env_build_catalog() {
@@ -113,20 +113,22 @@ env_build_catalog() {
   env_add_command orc 【MacOS】orc.command '离线文字识别' '部署 Indra OCR 入口；八种大小写函数统一调用，依赖与模型按业务入口准备'
   env_add_command gif 【MacOS】gif.command 'GIF 工具' '部署 GIF 转换工具'
   env_add_command jrecord 【MacOS】jrecord.command '独立窗口录屏' '保留完整 Core 原生源码；安装阶段不申请权限或开始录屏'
+  env_add_command jshot 【MacOS】jshot.command '网页整页截图' '输入网址并保存整页 PNG，默认输出到系统桌面'
   env_add_command tts 【MacOS】tts.command '本地语音合成' '部署本地 TTS 入口；模型按业务入口处理'
   env_add_command simios 【MacOS】simios.command 'iOS 模拟器' '部署 iOS 模拟器工具'
   env_add_command pods 【MacOS】pods.command 'CocoaPods 自检' '部署 Pod 编译与 podspec lint 工具'
   env_add_command clean 【MacOS】clean.command '系统清理' '仅部署清理入口；安装和卸载均不执行清理'
   env_add_command clr 【MacOS】clr.command 'Chrome 下载记录' '仅部署清理下载记录工具；不删除下载文件'
   env_add_command dq 【MacOS】dq.command '应用隔离属性' '仅部署隔离属性管理入口；不修改安全设置'
-  env_add_command df 【MacOS】df.command '局域网文件服务' '部署 dufs / Caddy 入口；安装阶段不启动服务'
+  env_add_command df 【MacOS】jdf.command '局域网文件服务' '部署 dufs / Caddy 入口；安装阶段不启动服务' jdf
+  env_add_command tunnel 【MacOS】tunnel.command '内网穿透' '部署公网临时共享入口，打开命令后可按编号管理共享'
   env_add_command cor 【MacOS】cor.command '颜色转换' '部署 HEX / RGB / RGBA 转换工具'
   env_add_command decode 【MacOS】decode.command 'URL 解码' '部署交互式 URL 解码工具'
   env_add_command ts 【MacOS】ts.command '时间戳转换' '部署时间戳转换工具'
   env_add_command download 【MacOS】download.command '媒体下载' '部署媒体下载入口；安装阶段不下载媒体'
   env_add_command to 【MacOS】to.command '媒体格式转换' '同时注册 mp4/mov/webm/mkv/avi/m4v/mp3/m4a/aac/wav/flac/ogg/opus'
   COMMAND_ALIASES[cmd-to]='to mp4 mov webm mkv avi m4v mp3 m4a aac wav flac ogg opus'
-  env_add_command code 【MacOS】code.command 'VS Code' '部署编辑器快捷入口'
+  env_add_command code 【MacOS】jcode.command 'VS Code' '部署编辑器快捷入口' jcode
   env_add_command codemap 【MacOS】codemap.command '代码地图' '部署 CodeGraph 命令入口；不安装引擎或初始化索引'
   env_add_command frun 【MacOS】frun.command 'Flutter Demo 独立运行' '输入或拖入 Dart main；部署阶段不启动 Flutter 或升级 SDK'
   env_add_command install 【MacOS】install.command '依赖安装菜单' '部署开发依赖安装器；安装此组件不执行依赖安装'
@@ -244,6 +246,12 @@ env_component_status() {
   if [[ -L "$STATE_ROOT" || -L "$receipt" ]]; then print -r -- unknown; return 0; fi
   if [[ -d "$receipt" ]]; then
     [[ -f "$receipt/complete" ]] || { print -r -- unknown; return 0; }
+    case "$component" in
+      cmd-df|cmd-code)
+        record="$(env_record_path "$component" "bin/${COMMAND_ALIASES[$component]}")" || return 1
+        [[ -d "$record" ]] || { print -r -- unknown; return 0; }
+        ;;
+    esac
     for record in "$receipt"/*(N/); do
       (( count += 1 ))
       [[ ! -L "$record" && -f "$record/relative" && -f "$record/after" ]] || { print -r -- unknown; return 0; }
@@ -533,6 +541,33 @@ env_install_file() {
   /bin/mv -f "$candidate" "$target" || return 1
   [[ "$(env_fingerprint "$target")" == "$expected" ]] || return 1
 }
+# 新短命令写入后退役同一组件过去部署的冲突入口，优先按收据恢复原件。
+env_retire_renamed_command() {
+  local component="$1" name="${1#cmd-}" record='' old='' package='' backup='' expected_forwarder=''
+  case "$component" in cmd-df|cmd-code) ;; *) return 0 ;; esac
+  record="$(env_record_path "$component" "bin/$name")" || return 1
+  if [[ -d "$record" ]]; then
+    env_uninstall_record "$component" "$record" || return $?
+  fi
+  old="$BIN_ROOT/$name"
+  [[ -e "$old" || -L "$old" ]] || return 0
+  package="$ENV_ROOT/Scripts/【MacOS】$name.command/【MacOS】$name.command"
+  expected_forwarder=$'#!/bin/zsh\n# JobsMacEnv 分项管理转发器；真实业务在完整脚本包内执行。\n'
+  expected_forwarder+='exec /bin/zsh "$HOME/.JobsMacEnv/Scripts/【MacOS】'"$name"'.command/【MacOS】'"$name"'.command" "$@"'
+  if [[ -f "$old" && ! -L "$old" ]] &&
+    { [[ -f "$package" && ! -L "$package" ]] && /usr/bin/cmp -s "$package" "$old" ||
+      printf '%s\n' "$expected_forwarder" | /usr/bin/cmp -s - "$old"; }; then
+    env_validate_target "$old" || return $?
+    backup="$STATE_ROOT/history/$RUN_ID/$component/legacy-$name"
+    /bin/mkdir -p "${backup:h}" || return 1
+    /bin/cp -p "$old" "$backup" || return 1
+    /usr/bin/cmp -s "$old" "$backup" || return 3
+    /bin/unlink "$old" || return 1
+    env_log "已退役旧短命令：$old；备份：$backup"
+  else
+    env_log "旧短命令归属无法核对，已保留：$old"
+  fi
+}
 env_install_components() {
   local component="" relative="" count=0
   for component in "${EXPANDED[@]}"; do
@@ -551,6 +586,10 @@ env_install_components() {
       (( count += 1 ))
     done
     (( count > 0 )) || { env_error "组件没有负载：$component"; return 1; }
+    if ! env_retire_renamed_command "$component"; then
+      env_event "$component" failed '旧命令迁移未完成，已保留核对所需的收据。'
+      return 3
+    fi
     print -r -- "$RUN_ID" > "$STATE_ROOT/receipts/$component/complete" || return 1
     env_log "✔ 已安装：${LABELS[$component]}（$count 个文件）"
     env_event "$component" success "已安装 $count 个文件"

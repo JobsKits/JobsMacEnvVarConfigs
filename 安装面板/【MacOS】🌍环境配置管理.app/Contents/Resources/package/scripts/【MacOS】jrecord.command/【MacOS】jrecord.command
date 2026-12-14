@@ -1713,7 +1713,7 @@ choose_window() {
         [[ "${JOBS_RECORD_WINDOW_ROWS:-}" == "$rows_signature" ]] || JOBS_RECORD_WINDOW_QUERY=''
         JOBS_RECORD_WINDOW_ROWS="$rows_signature"
         result="$(printf '%s\n' "${rows[@]}" | /usr/bin/env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE -u FZF_DEFAULT_COMMAND "$FZF_BIN" --sync --print-query --query="${JOBS_RECORD_WINDOW_QUERY:-}" --no-multi \
-            --delimiter=$'\t' --with-nth=2.. --expect=left --height=80% --info=hidden \
+            --delimiter=$'\t' --with-nth=2.. --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --height=80% --info=hidden \
             --bind='up:up,down:down,tab:down,shift-tab:up' --header="$menu_header" --prompt='选择录制窗口 > ')"
         rc=$?
         if [[ "$result" == *$'\n'* ]]; then
@@ -1723,7 +1723,11 @@ choose_window() {
             JOBS_RECORD_WINDOW_QUERY="$result"
             result=''
         fi
-        [[ "$result" != left && "$result" != left$'\n'* ]] || return 20
+        local pressed_key="${result%%$'\n'*}"
+        if [[ "$pressed_key" == left || "$pressed_key" == *-left ]]; then
+            jobs_config_drain_input || return $?
+            return 20
+        fi
         (( rc == 0 )) || { (( rc == 1 || rc == 130 )) && return 130; return "$rc"; }
         line="${${(@f)result}[-1]}"
         (( ${rows[(Ie)$line]} )) || return 1
@@ -1756,7 +1760,7 @@ read_frame_rate_escape() {
                 sequence+="$key"
                 if [[ "$key" == [@-~] ]]; then
                     case "$sequence" in
-                        '[D'|'OD') REPLY=back ;;
+                        '[D'|'OD'|'[1;'[2-8]D) REPLY=back ;;
                         '[200~') REPLY=paste-start ;;
                         '[201~') REPLY=paste-end ;;
                         *) REPLY=ignore ;;
@@ -1835,6 +1839,7 @@ read_numeric_frame_rate() {
                         continue ;;
                     back)
                         (( ! paste_active )) || { paste_invalid=1; continue; }
+                        jobs_config_drain_input || return $?
                         return 20 ;;
                     cancel) return 130 ;;
                     ignore)
@@ -1906,7 +1911,7 @@ choose_frame_rate() {
         [[ "${JOBS_RECORD_FPS_ROWS:-}" == "$rows_signature" ]] || JOBS_RECORD_FPS_QUERY=''
         JOBS_RECORD_FPS_ROWS="$rows_signature"
         result="$(printf '%s\n' "${rows[@]}" | /usr/bin/env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE -u FZF_DEFAULT_COMMAND "$FZF_BIN" --sync --print-query --query="${JOBS_RECORD_FPS_QUERY:-}" --no-multi \
-            --delimiter=$'\t' --with-nth=2.. --expect=left --height=70% --info=hidden \
+            --delimiter=$'\t' --with-nth=2.. --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --height=70% --info=hidden \
             --bind='up:up,down:down,tab:down,shift-tab:up' --header="当前：$FPS FPS；↑/↓ 或 Tab 选择，回车设值；← 返回录制配置；Esc 取消本轮" --prompt='帧率设置 > ')"
         rc=$?
         if [[ "$result" == *$'\n'* ]]; then
@@ -1916,7 +1921,11 @@ choose_frame_rate() {
             JOBS_RECORD_FPS_QUERY="$result"
             result=''
         fi
-        [[ "$result" != left && "$result" != left$'\n'* ]] || return 20
+        local pressed_key="${result%%$'\n'*}"
+        if [[ "$pressed_key" == left || "$pressed_key" == *-left ]]; then
+            jobs_config_drain_input || return $?
+            return 20
+        fi
         (( rc == 0 )) || { (( rc == 1 || rc == 130 )) && return 130; return "$rc"; }
         line="${${(@f)result}[-1]}"
         (( ${rows[(Ie)$line]} )) || return 1
@@ -1953,7 +1962,7 @@ choose_audio_mode() {
     [[ "${JOBS_RECORD_AUDIO_ROWS:-}" == "$rows_signature" ]] || JOBS_RECORD_AUDIO_QUERY=''
     JOBS_RECORD_AUDIO_ROWS="$rows_signature"
     result="$(printf '%s\n' "${rows[@]}" | /usr/bin/env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE -u FZF_DEFAULT_COMMAND "$FZF_BIN" --sync --print-query --query="${JOBS_RECORD_AUDIO_QUERY:-}" --no-multi \
-        --delimiter=$'\t' --with-nth=2.. --expect=left --height=65% --info=hidden \
+        --delimiter=$'\t' --with-nth=2.. --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --height=65% --info=hidden \
         --bind='up:up,down:down,tab:down,shift-tab:up' --header="当前：$current_label；系统声音可能包含同应用其它窗口；← 返回录制配置；Esc 取消本轮" --prompt='声音设置 > ')"
     rc=$?
     if [[ "$result" == *$'\n'* ]]; then
@@ -1963,7 +1972,11 @@ choose_audio_mode() {
         JOBS_RECORD_AUDIO_QUERY="$result"
         result=''
     fi
-    [[ "$result" != left && "$result" != left$'\n'* ]] || return 20
+    local pressed_key="${result%%$'\n'*}"
+    if [[ "$pressed_key" == left || "$pressed_key" == *-left ]]; then
+        jobs_config_drain_input || return $?
+        return 20
+    fi
     (( rc == 0 )) || { (( rc == 1 || rc == 130 )) && return 130; return "$rc"; }
     line="${${(@f)result}[-1]}"
     (( ${rows[(Ie)$line]} )) || return 1
@@ -1987,7 +2000,7 @@ confirm_recording() {
         JOBS_RECORD_CONFIRM_ROWS="$rows_signature"
         result="$(printf '%s\n' "${rows[@]}" | \
             /usr/bin/env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE -u FZF_DEFAULT_COMMAND "$FZF_BIN" --sync --print-query --query="${JOBS_RECORD_CONFIRM_QUERY:-}" --no-multi --delimiter=$'\t' --with-nth=2.. \
-            --expect=left --height=70% --bind='up:up,down:down,tab:down,shift-tab:up' \
+            --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --height=70% --bind='up:up,down:down,tab:down,shift-tab:up' \
             --header="目标：$TARGET_LABEL | 声音：$audio_label | 帧率：$FPS FPS | ← 返回窗口选择；Esc 取消本轮" --prompt='确认录制 > ')"
         rc=$?
         if [[ "$result" == *$'\n'* ]]; then
@@ -1997,7 +2010,11 @@ confirm_recording() {
             JOBS_RECORD_CONFIRM_QUERY="$result"
             result=''
         fi
-        [[ "$result" != left && "$result" != left$'\n'* ]] || return 20
+        local pressed_key="${result%%$'\n'*}"
+        if [[ "$pressed_key" == left || "$pressed_key" == *-left ]]; then
+            jobs_config_drain_input || return $?
+            return 20
+        fi
         (( rc == 0 )) || { (( rc == 1 || rc == 130 )) && return 130; return "$rc"; }
         line="${${(@f)result}[-1]}"
         (( ${rows[(Ie)$line]} )) || return 1
@@ -2044,6 +2061,61 @@ normalize_output_directory() {
     REPLY="${candidate:A}"
 }
 # 采集前取得有效保存目录；默认桌面，输入结束或中断不开始录制。
+# 把终端左键作为导航动作，已输入的内容不能落入执行确认。
+# 退页后等当前按键队列安静，再显示上一页，避免旧回车确认新页面。
+jobs_config_drain_input() {
+    [[ -t 0 || -t 2 ]] || return 0
+    local pending_key='' started=$SECONDS
+    while IFS= read -r -s -k 1 -t 0.15 pending_key 2>/dev/null; do
+        [[ "$pending_key" != $'\003' && "$pending_key" != $'\004' ]] || return 130
+        (( SECONDS - started < 2 )) || return 130
+    done
+    return 0
+}
+
+# 终端的普通、应用光标和带修饰键的左方向键共用返回动作。
+jobs_config_bind_left() {
+    local keymap="$1" widget="$2" modifier
+    bindkey -M "$keymap" $'\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\eOD' "$widget" &&
+        bindkey -M "$keymap" $'\e\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\e\eOD' "$widget" || return 1
+    for modifier in {2..8}; do
+        bindkey -M "$keymap" $'\e[1;'"$modifier"D "$widget" || return 1
+    done
+}
+
+jobs_config_back_widget() {
+  config_back_requested=1
+  BUFFER=""
+  zle accept-line
+}
+
+jobs_read_config_answer() {
+  local prompt="${1//\%/%%}" keymap=jobs-config-answer
+  local config_back_requested=0 result_code=0 KEYTIMEOUT=30
+  if [[ ! -t 0 ]]; then
+    IFS= read -r "answer?$1"
+    return $?
+  fi
+  if jobs_prompt_color_ready; then
+    prompt=$'%{\033[1;31m%}'"$prompt"$'%{\033[0m%}'
+  fi
+  zle -N jobs_config_back_widget || return 1
+  bindkey -N "$keymap" emacs || return 1
+  jobs_config_bind_left "$keymap" jobs_config_back_widget &&
+    bindkey -M "$keymap" '^I' self-insert &&
+    vared -e -M "$keymap" -m "$keymap" -p "$prompt" answer || result_code=$?
+  bindkey -D "$keymap"
+  zle -D jobs_config_back_widget
+  if (( config_back_requested )); then
+    jobs_config_drain_input || return $?
+    return 10
+  fi
+  [[ "$answer" != *$'\e'* ]] || return 130
+  return "$result_code"
+}
+
 choose_output_directory() {
     [[ -t 0 && -t 1 ]] || { log_note '✖ 非交互录制必须指定 --output PATH.mp4。'; return 64; }
     local default_directory='' answer=''
@@ -2052,8 +2124,19 @@ choose_output_directory() {
     while true; do
         print -r -- '请输入或拖入已存在且可写的保存目录；Ctrl+C 取消本轮。'
         print_styled '1;32' "直接回车使用系统桌面：$default_directory"
-        print -n -r -- '保存目录 > '
-        if ! IFS= read -r answer; then
+        local result_code=0
+        answer=''
+        if [[ -n "${directory_parent:-}" ]]; then
+            jobs_read_config_answer "保存目录；← 返回$directory_parent > " || result_code=$?
+            if (( result_code == 10 )); then
+                output_page_went_back=1
+                return 10
+            fi
+        else
+            print -n -r -- '保存目录 > '
+            IFS= read -r answer || result_code=$?
+        fi
+        if (( result_code != 0 )); then
             log_note 'ℹ 保存地址输入已结束，未开始录制。'
             return 130
         fi
@@ -2085,9 +2168,13 @@ offer_open_output_directory() {
     [[ "${JOBS_RECORD_PARENT_MENU:-}" != list ]] || parent_label='功能菜单'
     result="$(printf '%s\n' $'keep\t不打开（默认）' $'open\t打开录制文件所在目录' "back"$'\t'"返回$parent_label（不打开）" | \
         FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' "$FZF_BIN" --no-multi --delimiter=$'\t' --with-nth=2.. \
-        --expect=left --height=12 --layout=reverse --border --bind='up:up,down:down,tab:down,shift-tab:up' \
+        --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --height=12 --layout=reverse --border --bind='up:up,down:down,tab:down,shift-tab:up' \
         --header="录制已保存；↑/↓ 或 Tab 选择，回车确认；← 返回$parent_label；Esc 不打开" --prompt='录制完成 > ')" || menu_rc=$?
-    [[ "$result" != left && "$result" != left$'\n'* ]] || return 20
+    local pressed_key="${result%%$'\n'*}"
+    if [[ "$pressed_key" == left || "$pressed_key" == *-left ]]; then
+        jobs_config_drain_input || return $?
+        return 20
+    fi
     (( menu_rc == 0 )) || return 0
     selected="${${${(@f)result}[-1]}%%$'\t'*}"
     [[ "$selected" != back ]] || return 20
@@ -2137,22 +2224,28 @@ run_business() {
             return 0 ;;
     esac
     ensure_recording_permission || return $?
+    local directory_parent='' output_page_went_back=0
     if [[ -n "$WINDOW_ID" ]]; then
         local -a resolve_args=(resolve --window-id "$WINDOW_ID")
         (( ! INCLUDE_AUXILIARY )) || resolve_args+=(--include-auxiliary)
         TARGET="$("$ENGINE" "${resolve_args[@]}")" || return $?
-        if (( ! YES )); then
-            print -n -r -- "将录制真实窗口 ID $WINDOW_ID（声音=$AUDIO）。输入 YES 开始，其它取消："
-            local answer
-            IFS= read -r answer && [[ "$answer" == YES ]] || return 130
-        fi
-        local record_rc=0
-        record_target || record_rc=$?
-        if (( record_rc == 20 )); then
-            return_to_recording_parent
-            return $?
-        fi
-        return "$record_rc"
+        local record_rc=0 answer=''
+        while true; do
+            if (( ! YES )); then
+                directory_parent='窗口确认'
+                print -n -r -- "将录制真实窗口 ID $WINDOW_ID（声音=$AUDIO）。输入 YES 开始，其它取消："
+                IFS= read -r answer && [[ "$answer" == YES ]] || return 130
+            fi
+            record_rc=0
+            output_page_went_back=0
+            record_target || record_rc=$?
+            (( output_page_went_back )) && continue
+            if (( record_rc == 20 )); then
+                return_to_recording_parent
+                return $?
+            fi
+            return "$record_rc"
+        done
     fi
     local rc
     while true; do
@@ -2163,17 +2256,22 @@ run_business() {
             return $?
         fi
         (( rc == 0 )) || return "$rc"
-        confirm_recording
-        rc=$?
-        (( rc == 20 )) && continue
-        (( rc == 0 )) || return "$rc"
-        record_target
-        rc=$?
-        if (( rc == 20 )); then
-            return_to_recording_parent
-            return $?
-        fi
-        return "$rc"
+        directory_parent='录制确认'
+        while true; do
+            confirm_recording
+            rc=$?
+            (( rc == 20 )) && break
+            (( rc == 0 )) || return "$rc"
+            output_page_went_back=0
+            record_target
+            rc=$?
+            (( output_page_went_back )) && continue
+            if (( rc == 20 )); then
+                return_to_recording_parent
+                return $?
+            fi
+            return "$rc"
+        done
     done
 }
 # 集中编排自述、环境门禁、原生准备及用户选择。

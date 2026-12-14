@@ -1,11 +1,11 @@
 #!/bin/zsh
 # 脚本自述：
-# - 脚本名称：【MacOS】code.command
-# - 核心用途：执行“code”对应的自动化任务。
+# - 脚本名称：【MacOS】jcode.command
+# - 核心用途：定位并调用 VS Code 的官方命令行入口。
 # - 影响范围：可能修改当前项目、用户环境或脚本指定的目标。
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 # JobsMacEnv VS Code CLI wrapper.
-# 用途：即使 VS Code 没有执行“Shell Command: Install 'code' command in PATH”，也能在终端使用：code .
+# 用途：即使没有安装 VS Code 的 PATH 快捷方式，也能在终端使用 jcode .。
 
 # >>> Jobs terminal style protection v1 >>>
 # 临时保护当前终端配色，业务进程自行管理原有退出清理。
@@ -530,7 +530,8 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -539,12 +540,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -917,123 +933,473 @@ jobs_intro_style() {
     }
   ' | jobs_prompt_filter
 }
-jobs_code_self_path="${0:A}"
-# 封装 jobs_code_exec_if_valid 对应的独立处理逻辑。
-jobs_code_exec_if_valid() {
-  local candidate="$1"
-  shift
-  [[ -n "$candidate" ]] || return 1
-  [[ -x "$candidate" ]] || return 1
-
-  # 避免 ~/.local/bin/code 包装脚本递归调用自己。
-  if [[ "${candidate:A}" == "$jobs_code_self_path" ]]; then
-    return 1
-  fi
-
-  exec "$candidate" "$@"
+# >>> Jobs Homebrew install choice >>>
+jobs_brew_note() {
+  jobs_prompt_output print -u2 -r -- "ℹ $*"
 }
-# 封装 jobs_code_resolve_from_app 对应的独立处理逻辑。
-jobs_code_resolve_from_app() {
-  local app_path="$1"
-  local bin_path="$app_path/Contents/Resources/app/bin/code"
-  local insiders_bin_path="$app_path/Contents/Resources/app/bin/code-insiders"
-
-  if [[ -x "$bin_path" ]]; then
-    print -r -- "$bin_path"
-    return 0
-  fi
-
-  if [[ -x "$insiders_bin_path" ]]; then
-    print -r -- "$insiders_bin_path"
-    return 0
-  fi
-
+# 验证候选能够执行；共享安装只读不代表未安装。
+jobs_brew_candidate_ok() {
+  local candidate="$1" prefix
+  [[ -n "$candidate" && -x "$candidate" ]] || return 1
+  HOMEBREW_NO_AUTO_UPDATE=1 "$candidate" --version >/dev/null 2>&1 || return 1
+  prefix="$("$candidate" --prefix 2>/dev/null)" || return 1
+  [[ "$prefix" == /* && -d "$prefix" ]]
+}
+# 发现既有健康安装，不以目录可写性决定是否重新安装。
+jobs_brew_find() {
+  local candidate
+  local -a candidates
+  candidates=("${JOBS_HOMEBREW_BIN:-}" "$(command -v brew 2>/dev/null)" /opt/homebrew/bin/brew /usr/local/bin/brew
+    "${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}/bin/brew" "$HOME/.homebrew/bin/brew")
+  for candidate in "${candidates[@]}"; do
+    if jobs_brew_candidate_ok "$candidate"; then
+      print -r -- "$candidate"
+      return 0
+    fi
+  done
   return 1
 }
-# 编排完整业务流程，复杂步骤继续下沉到职责明确的函数。
-jobs_code_main() {
-  # 初始化当前流程后续步骤需要使用的变量。
-  local candidate=""
-  # 初始化当前流程后续步骤需要使用的变量。
-  local app_path=""
-
-  # 1. 优先查找 VS Code App 内置的官方 CLI。
-  local fixed_candidates=(
-    "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"
-    # 执行当前流程中的独立业务步骤：处理当前语句。
-    "$HOME/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"
-    # 执行当前流程中的独立业务步骤：处理当前语句。
-    "/Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/bin/code-insiders"
-    # 执行当前流程中的独立业务步骤：处理当前语句。
-    "$HOME/Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/bin/code-insiders"
-  )
-
-  # 循环处理用户输入或当前批次中的全部目标。
-  for candidate in "${fixed_candidates[@]}"; do
-    # 执行当前流程中的独立业务步骤：jobs_code_exec_if_valid。
-    jobs_code_exec_if_valid "$candidate" "$@" || true
-  done
-
-  # 2. 兼容用户之后又安装了官方 code 软链接的情况。
-  local link_candidates=(
-    "/usr/local/bin/code"
-    # 执行当前流程中的独立业务步骤：处理当前语句。
-    "/opt/homebrew/bin/code"
-  )
-
-  # 循环处理用户输入或当前批次中的全部目标。
-  for candidate in "${link_candidates[@]}"; do
-    # 执行当前流程中的独立业务步骤：jobs_code_exec_if_valid。
-    jobs_code_exec_if_valid "$candidate" "$@" || true
-  done
-
-  # 3. Spotlight 兜底：如果 VS Code 被放在非标准目录，尝试通过 Bundle ID 查找。
-  if command -v mdfind >/dev/null 2>&1; then
-    # 初始化当前流程后续步骤需要使用的变量。
-    app_path="$(mdfind 'kMDItemCFBundleIdentifier == "com.microsoft.VSCode"' 2>/dev/null | head -n 1)"
-    # 根据当前条件选择对应的执行分支。
-    if [[ -n "$app_path" ]]; then
-      # 初始化当前流程后续步骤需要使用的变量。
-      candidate="$(jobs_code_resolve_from_app "$app_path" 2>/dev/null || true)"
-      # 执行当前流程中的独立业务步骤：jobs_code_exec_if_valid。
-      jobs_code_exec_if_valid "$candidate" "$@" || true
+# 计算官方系统目录；实际支持范围和授权交由官方安装器处理。
+jobs_brew_system_prefix() {
+  case "$(/usr/bin/uname -m)" in
+    arm64) print -r -- /opt/homebrew ;;
+    *) print -r -- /usr/local ;;
+  esac
+}
+# 缺失时强提示选择安装路径；YES 只表示选择系统目录，不验证密码或权限。
+jobs_brew_choose_installation() {
+  local answer="" system_prefix="$(jobs_brew_system_prefix)"
+  if [[ ! -t 0 || ! -t 2 || "${IS_SOURCETREE_RUNTIME:-0}" == 1 ]]; then
+    jobs_brew_note "缺少 Homebrew，需要人工选择安装路径；请在可交互终端重新运行，未执行安装。"
+    return 1
+  fi
+  print -u2 -r -- "⚠ Homebrew 尚未就绪，必须先选择安装路径："
+  print -u2 -r -- "1、输入精确大写 YES：选择系统标准目录 $system_prefix（Apple Silicon：/opt/homebrew；Intel：/usr/local）。"
+  print -u2 -r -- "   这表示你准备向系统目录安装；官方安装器可能随后要求管理员密码，并自行验证权限。"
+  jobs_prompt_output print -u2 -r -- "2、其它输入或直接回车：选择用户目录 ${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}，不使用 sudo；有管理员权限也可选此路径。"
+  print -u2 -r -- "本步骤只选择路径，不收集或验证密码；选定路径失败就停止，不自动切换。按 Ctrl+C 取消整个任务。"
+  print -u2 -n -r -- "$(jobs_prompt_render "➤ 安装路径选择：")"
+  if ! IFS= read -r answer; then
+    jobs_brew_note "输入已取消或结束，停止安装。"
+    return 1
+  fi
+  if [[ "$answer" == YES ]]; then
+    typeset -g JOBS_HOMEBREW_INSTALL_MODE=system
+  else
+    typeset -g JOBS_HOMEBREW_INSTALL_MODE=user
+  fi
+}
+# 将官方系统安装器下载到临时文件后执行，失败不自动改装到用户目录。
+# 共用原生依赖获取：jobs_brew_download_file。
+jobs_brew_download_file() {
+  local destination="$1" description="$2" download_url attempt download_result=1 http_code
+  local retry_round=0 retry_delay=1 round_has_retryable=0
+  local -a request_headers download_urls
+  local -A blocked_urls
+  shift 2
+  download_urls=("$@")
+  (( ${#download_urls} > 0 )) || { jobs_brew_note '没有已声明的官方获取地址。'; return 2; }
+  while true; do
+    (( retry_round += 1 ))
+    round_has_retryable=0
+    for download_url in "${download_urls[@]}"; do
+      [[ -z "${blocked_urls[$download_url]:-}" ]] || continue
+      request_headers=()
+      if [[ "$download_url" == https://api.github.com/repos/Homebrew/install/contents/install.sh\?ref=HEAD ]]; then
+        request_headers=(-H 'Accept: application/vnd.github.raw+json')
+      fi
+      for attempt in 1 2 3; do
+        jobs_brew_note "下载${description}（第 $retry_round 轮，第 $attempt 次）：$download_url"
+        download_result=0
+        http_code="$(curl -q -fsSL --proto '=https' --proto-redir '=https' \
+          --connect-timeout 10 --max-time 30 "${request_headers[@]}" \
+          --write-out '%{http_code}' "$download_url" -o "$destination" \
+          2> >(tee -a "${LOG_FILE:-/dev/null}" >&2))" || download_result=$?
+        if (( download_result == 0 )); then
+          return 0
+        fi
+        rm -f -- "$destination" || return 1
+        jobs_brew_note "${description}下载失败：curl 退出码 $download_result，HTTP ${http_code:-未知}。"
+        case "$download_result" in
+          129|130|143) return "$download_result" ;;
+          5|6|7|18|28|35|52|55|56) ;;
+          22)
+            if [[ "$http_code" != 408 && "$http_code" != 429 && "$http_code" != 5[0-9][0-9] ]]; then
+              blocked_urls[$download_url]=1
+              break
+            fi
+            ;;
+          *) blocked_urls[$download_url]=1; break ;;
+        esac
+        if (( attempt < 3 )); then
+          jobs_brew_note '临时连接失败，1 秒后重试同一官方地址；Ctrl+C 可取消。'
+          sleep 1 || return $?
+        fi
+      done
+      if [[ -z "${blocked_urls[$download_url]:-}" ]]; then
+        round_has_retryable=1
+      fi
+      jobs_brew_note '当前地址尚未取得可用响应；如有下一已声明官方地址，将按原顺序尝试，安装目录不变。'
+    done
+    if (( round_has_retryable == 0 )); then
+      jobs_brew_note "获取${description}遇到确定错误，停止；未执行安装。日志：${LOG_FILE:-终端输出}。"
+      return "$download_result"
     fi
+    jobs_brew_note "官方来源暂时不可用，${retry_delay} 秒后继续下一轮；不设总次数或总时长上限，按 Ctrl+C 取消。"
+    sleep "$retry_delay" || return $?
+    if (( retry_delay < 30 )); then
+      retry_delay=$(( retry_delay * 2 ))
+      (( retry_delay <= 30 )) || retry_delay=30
+    fi
+  done
+}
 
-    # 初始化当前流程后续步骤需要使用的变量。
-    app_path="$(mdfind 'kMDItemCFBundleIdentifier == "com.microsoft.VSCodeInsiders"' 2>/dev/null | head -n 1)"
-    # 根据当前条件选择对应的执行分支。
-    if [[ -n "$app_path" ]]; then
-      # 初始化当前流程后续步骤需要使用的变量。
-      candidate="$(jobs_code_resolve_from_app "$app_path" 2>/dev/null || true)"
-      # 执行当前流程中的独立业务步骤：jobs_code_exec_if_valid。
-      jobs_code_exec_if_valid "$candidate" "$@" || true
+# 共用原生依赖获取：jobs_brew_stop_acquisition_tree。
+jobs_brew_stop_acquisition_tree() {
+  local root="$1" child=""
+  for child in $(/usr/bin/pgrep -P "$root" 2>/dev/null); do
+    jobs_brew_stop_acquisition_tree "$child"
+  done
+  /bin/kill -TERM "$root" 2>/dev/null || true
+  /bin/kill -KILL "$root" 2>/dev/null || true
+}
+
+# 共用原生依赖获取：jobs_brew_fetch_release。
+jobs_brew_fetch_release() {
+  setopt LOCAL_OPTIONS LOCAL_TRAPS NO_ERREXIT
+  local git_bin="$1" release_tag="$2" stage="$3" target="${3}/brew"
+  local attempt_log="${3}/git-fetch-attempt.log" history="${3}/git-fetch-history.log"
+  local attempt=1 result=0 delay=1 task_pid="" interrupted=0 failure=""
+  [[ "$release_tag" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' && "$stage" == /* &&
+     "${stage:t}" == .jobs-homebrew.* && -d "$stage" && ! -L "$stage" && ! -e "$target" && ! -L "$target" ]] || {
+    jobs_brew_note 'Homebrew 获取版本或私有暂存路径无效，未执行 Git 获取。'
+    return 2
+  }
+  "$git_bin" init --quiet "$target" || { result=$?; jobs_brew_note "Homebrew 暂存仓初始化失败（$result）：$target"; return "$result"; }
+  "$git_bin" -C "$target" remote add origin https://github.com/Homebrew/brew.git || return $?
+  trap 'interrupted=130; [[ -z "$task_pid" ]] || jobs_brew_stop_acquisition_tree "$task_pid"' INT
+  trap 'interrupted=143; [[ -z "$task_pid" ]] || jobs_brew_stop_acquisition_tree "$task_pid"' TERM
+  trap 'interrupted=129; [[ -z "$task_pid" ]] || jobs_brew_stop_acquisition_tree "$task_pid"' HUP
+  while true; do
+    jobs_brew_note "获取 Homebrew 官方版本 $release_tag（第 $attempt 次）：https://github.com/Homebrew/brew.git → $target；失败自动重试，Ctrl+C 取消。"
+    : > "$attempt_log" || return 1
+    print -r -- "━━ Homebrew $release_tag：第 $attempt 次 ━━" >> "$history" || return 1
+    (
+      local -a acquisition_statuses
+      LC_ALL=C GIT_TERMINAL_PROMPT=0 "$git_bin" -C "$target" -c color.ui=false \
+        -c http.lowSpeedLimit=1 -c http.lowSpeedTime=60 fetch --progress --depth 1 origin "refs/tags/$release_tag" 2>&1 |
+        jobs_prompt_tee "$history" | jobs_prompt_tee "${LOG_FILE:-/dev/null}" | jobs_prompt_tee "$attempt_log" >&2
+      acquisition_statuses=("${pipestatus[@]}")
+      (( acquisition_statuses[2] == 0 && acquisition_statuses[3] == 0 && acquisition_statuses[4] == 0 )) || exit 74
+      exit "${acquisition_statuses[1]}"
+    ) <&0 &
+    task_pid=$!
+    result=0
+    wait "$task_pid" || result=$?
+    task_pid=""
+    (( interrupted == 0 )) || return "$interrupted"
+    jobs_brew_note "Homebrew $release_tag 获取第 $attempt 次退出码：$result。"
+    if (( result == 0 )); then
+      "$git_bin" -C "$target" checkout --quiet --detach FETCH_HEAD || return $?
+      return 0
+    fi
+    case "$result" in
+      74) jobs_brew_note "Homebrew 获取日志写入失败，停止；请检查磁盘空间、路径和权限。"; return 74 ;;
+      129|130|131|137|143|126|127) return "$result" ;;
+    esac
+    failure="$(/usr/bin/tail -c 65536 "$attempt_log")" || return 1
+    if print -r -- "$failure" | /usr/bin/grep -Eqi \
+      'Permission denied|Operation not permitted|No space left on device|Read-only file system|File exists|already exists and is not an empty directory|Bad CPU type|Exec format error|unknown option|unrecognized option|invalid argument|couldn.t find remote ref|Remote branch .* not found|repository .* not found|Authentication failed|could not read Username|terminal prompts disabled|HTTP[^[:cntrl:]]*(401|403|404)|returned error: (401|403|404)|SSL certificate problem|certificate verify failed|unable to get local issuer certificate'; then
+      jobs_brew_note "Homebrew 官方版本获取遇到本地、认证、证书或版本确定错误（$result），已停止；请核对日志：${LOG_FILE:-$history}。"
+      return "$result"
+    fi
+    jobs_brew_note "Homebrew 网络获取尚未完成，保留本轮已收对象，${delay} 秒后继续；不设总次数或总时长上限，Ctrl+C 取消。"
+    sleep "$delay" &
+    task_pid=$!
+    wait "$task_pid" || { result=$?; (( interrupted == 0 )) || return "$interrupted"; return "$result"; }
+    task_pid=""
+    (( interrupted == 0 )) || return "$interrupted"
+    (( attempt += 1 ))
+    (( delay >= 30 )) || delay=$(( delay * 2 ))
+    (( delay <= 30 )) || delay=30
+  done
+}
+
+# 共用原生依赖获取：jobs_brew_stop_failed_install。
+jobs_brew_stop_failed_install() {
+  case "$1" in
+    129|130|143) exit "$1" ;;
+    *) exit 1 ;;
+  esac
+}
+
+jobs_brew_install_system() {
+  local installer system_prefix="$(jobs_brew_system_prefix)" installer_result=0
+  command -v curl >/dev/null 2>&1 || { jobs_brew_note "缺少 curl，无法获取官方安装器。"; return 1; }
+  installer="$(mktemp "${TMPDIR:-/tmp}/jobs-homebrew-install.XXXXXX")" || return 1
+  if jobs_brew_download_file "$installer" 'Homebrew 官方安装器' \
+      https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh \
+      'https://api.github.com/repos/Homebrew/install/contents/install.sh?ref=HEAD'; then
+    if [[ ! -s "$installer" || "$(head -n 1 "$installer")" != '#!/bin/bash' ]] || ! /bin/bash -n "$installer"; then
+      rm -f -- "$installer"
+      jobs_brew_note '官方安装器响应为空或内容校验失败（可能是 HTML / JSON 错误页）；未执行安装。'
+      return 1
+    fi
+  else
+    installer_result=$?
+    rm -f -- "$installer"
+    jobs_brew_note "系统目录安装器下载失败（curl 退出码 $installer_result）；尚未执行安装，不自动切换安装路径。"
+    return "$installer_result"
+  fi
+  /bin/bash "$installer" || installer_result=$?
+  rm -- "$installer"
+  if (( installer_result != 0 )); then
+    jobs_brew_note "系统目录安装失败（退出码 $installer_result）；停止，不自动切换安装路径。"
+    return "$installer_result"
+  fi
+  typeset -g JOBS_HOMEBREW_BIN="$system_prefix/bin/brew"
+  jobs_brew_candidate_ok "$JOBS_HOMEBREW_BIN" || { jobs_brew_note "官方安装器结束后未找到健康 Homebrew：$JOBS_HOMEBREW_BIN"; return 1; }
+}
+# 克隆官方稳定版本到用户目录；不覆盖非空目录，不调用 sudo。
+jobs_brew_install_user() {
+  local prefix="${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}" stage release_tag git_bin release_result=0
+  [[ "$prefix" == /* && "$prefix" != / && "$prefix" != *[[:space:]:]* ]] || {
+    jobs_brew_note "Homebrew 用户前缀须为不含空白或冒号的绝对目录：$prefix"
+    return 1
+  }
+  if [[ -L "$prefix" || ( -e "$prefix" && ! -d "$prefix" ) || ( -d "$prefix" && -n "$(ls -A "$prefix" 2>/dev/null)" ) ]]; then
+    jobs_brew_note "用户安装目标非空或不是普通目录，不覆盖：$prefix"
+    return 1
+  fi
+  local git_health=1 locate_result=0 git_candidate="" selected_developer="" clt_result=0 clt_diagnostic=""
+  git_bin="$(command -v git 2>/dev/null)"
+  # /usr/bin/git 可能只是CLT占位器；先查询真实工具，避免健康检查自行弹出安装窗口。
+  if [[ "$git_bin" == /usr/bin/git || -z "$git_bin" ]]; then
+    git_bin="$(/usr/bin/xcrun --find git 2>/dev/null)" || locate_result=$?
+    case "$locate_result" in 129|130|131|137|143) return "$locate_result" ;; esac
+  fi
+  if [[ -n "$git_bin" && -x "$git_bin" ]]; then
+    git_health=0;"$git_bin" --version >/dev/null 2>&1 || git_health=$?
+    case "$git_health" in 129|130|131|137|143) return "$git_health" ;; esac
+  fi
+  if (( git_health != 0 )); then
+    [[ -z "${DEVELOPER_DIR:-}" ]] || { jobs_brew_note '显式DEVELOPER_DIR没有健康Git，保留用户开发目录，未自动改全局选择。'; return 1; }
+    locate_result=0
+    selected_developer="$(/usr/bin/xcode-select -p 2>/dev/null)" || locate_result=$?
+    case "$locate_result" in 129|130|131|137|143) return "$locate_result" ;; esac
+    if [[ -n "$selected_developer" && -d "$selected_developer" ]]; then
+      jobs_brew_note "既有开发目录未提供健康Git：$selected_developer；可能是许可、版本或本地文件阻塞，未反复安装或改全局xcode-select。"
+      return 1
+    fi
+    if [[ "${DRY_RUN:-0}" == 1 || "${CHECK_ONLY:-0}" == 1 || ! -t 0 || ! -t 2 || "${IS_SOURCETREE_RUNTIME:-0}" == 1 ]] ||
+       env | LC_ALL=C /usr/bin/grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
+      jobs_brew_note '用户目录Homebrew需要健康Git；当前为只读或非交互入口，未打开CLT安装窗口或写安装目标。'
+      return 1
+    fi
+    jobs_brew_note '当前已选用户目录Homebrew安装需要Apple Command Line Tools的Git；只打开一次原生安装窗口，许可由本人处理，当前流程持续复检，Ctrl+C停止。' || return $?
+    clt_diagnostic="$(/usr/bin/xcode-select --install 2>&1)" || clt_result=$?
+    jobs_brew_note "$clt_diagnostic" || return $?
+    if (( clt_result != 0 )) && [[ "$clt_diagnostic" != *'already being installed'* && "$clt_diagnostic" != *'正在安装'* ]]; then return "$clt_result"; fi
+    while true; do
+      locate_result=0
+      git_candidate="$(/usr/bin/xcrun --find git 2>/dev/null)" || locate_result=$?
+      case "$locate_result" in 129|130|131|137|143) return "$locate_result" ;; esac
+      if [[ -n "$git_candidate" && -x "$git_candidate" ]]; then
+        git_health=0;"$git_candidate" --version >/dev/null 2>&1 || git_health=$?
+        case "$git_health" in 129|130|131|137|143) return "$git_health" ;; esac
+        if (( git_health == 0 )); then git_bin="$git_candidate";break;fi
+      fi
+      jobs_brew_note '等待Apple CLT提供健康Git；不会重复打开窗口，Ctrl+C停止。' || return $?
+      /bin/sleep 3 || return $?
+    done
+  fi
+  command -v curl >/dev/null 2>&1 || { jobs_brew_note "缺少 curl，无法获取官方稳定版本。"; return 1; }
+  export HOMEBREW_NO_SUDO=1
+  mkdir -p "${prefix:h}" || return 1
+  stage="$(mktemp -d "${prefix:h}/.jobs-homebrew.XXXXXX")" || return 1
+  if jobs_brew_download_file "$stage/release.json" 'Homebrew 官方稳定版本' \
+      https://api.github.com/repos/Homebrew/brew/releases/latest; then
+    release_result=0
+  else
+    release_result=$?
+    rm -r -- "$stage"
+    jobs_brew_note "获取官方稳定版本已停止（退出码 $release_result），未执行安装。"
+    return "$release_result"
+  fi
+  release_tag="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$stage/release.json" | head -n 1)"
+  if [[ ! "$release_tag" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]]; then
+    rm -r -- "$stage"
+    jobs_brew_note '官方版本响应无有效 tag，停止；不重试版本解析或执行安装。'
+    return 1
+  fi
+  if jobs_brew_fetch_release "$git_bin" "$release_tag" "$stage"; then
+    release_result=0
+  else
+    release_result=$?
+    rm -r -- "$stage"
+    jobs_brew_note "Homebrew 官方版本获取已停止（退出码 $release_result），未执行安装。"
+    return "$release_result"
+  fi
+  if ! "$git_bin" -C "$stage/brew" checkout -b stable ||
+     ! "$git_bin" -C "$stage/brew" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' ||
+     ! mkdir -p "$stage/brew/Cellar" "$stage/brew/Caskroom" "$stage/brew/etc" "$stage/brew/var"; then
+    rm -r -- "$stage"
+    jobs_brew_note "Homebrew 用户目录初始化失败，停止安装。"
+    return 1
+  fi
+  # 空目录也只在下载成功后移除，避免提前改动用户的目标目录。
+  if [[ -d "$prefix" ]] && ! rmdir -- "$prefix"; then
+    rm -r -- "$stage"
+    return 1
+  fi
+  if ! mv "$stage/brew" "$prefix"; then
+    rm -r -- "$stage"
+    return 1
+  fi
+  rm -r -- "$stage"
+  typeset -g JOBS_HOMEBREW_BIN="$prefix/bin/brew"
+  jobs_brew_candidate_ok "$JOBS_HOMEBREW_BIN" || { jobs_brew_note "用户目录安装后复检失败：$prefix"; return 1; }
+}
+# 只更新本模块的 shellenv 配置块，并保留配置文件的符号链接和权限。
+jobs_brew_save_shellenv() {
+  local profile_file="$HOME/.zprofile" profile_stage shellenv_line current_shell="${SHELL:-/bin/zsh}"
+  [[ "${current_shell##*/}" != bash ]] || profile_file="$HOME/.bash_profile"
+  shellenv_line='eval "$('"${(q)JOBS_HOMEBREW_BIN}"' shellenv)"'
+  profile_stage="$(mktemp "${TMPDIR:-/tmp}/jobs-homebrew-profile.XXXXXX")" || return 1
+  if [[ -e "$profile_file" || -L "$profile_file" ]]; then
+    awk '
+      $0 == "# >>> Jobs Homebrew shellenv >>>" { inside = 1; block = $0 ORS; next }
+      inside {
+        block = block $0 ORS
+        if ($0 == "# <<< Jobs Homebrew shellenv <<<") { inside = 0; block = "" }
+        next
+      }
+      { print }
+      END { if (inside) printf "%s", block }
+    ' "$profile_file" > "$profile_stage" || { rm -- "$profile_stage"; return 1; }
+  fi
+  {
+    print -r -- '# >>> Jobs Homebrew shellenv >>>'
+    print -rl -- "$shellenv_line" '# <<< Jobs Homebrew shellenv <<<'
+  } >> "$profile_stage"
+  if ! cmp -s "$profile_stage" "$profile_file"; then
+    cat "$profile_stage" > "$profile_file" || { rm -- "$profile_stage"; jobs_brew_note "无法写入用户配置：$profile_file"; return 1; }
+  fi
+  rm -- "$profile_stage"
+}
+# 激活当前进程并验证 Ruby 命令层；只有新安装才持久化 shellenv。
+jobs_brew_activate() {
+  local brew_env prefix
+  brew_env="$("$JOBS_HOMEBREW_BIN" shellenv)" || return 1
+  eval "$brew_env" || return 1
+  prefix="$("$JOBS_HOMEBREW_BIN" --prefix)" || return 1
+  [[ "$prefix" == /* && -d "$prefix" ]] || return 1
+  typeset -g JOBS_HOMEBREW_PREFIX="$prefix"
+  export PATH="$JOBS_HOMEBREW_PREFIX/bin:$JOBS_HOMEBREW_PREFIX/sbin:$PATH"
+  rehash
+  HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" config >/dev/null || { jobs_brew_note "Homebrew 命令层复检失败，停止后续业务。"; return 1; }
+  if [[ "${1:-}" == installed ]]; then
+    if [[ "${JOBS_HOMEBREW_INSTALL_MODE:-}" == user && -z "${HOMEBREW_CASK_OPTS:-}" ]]; then
+      export HOMEBREW_CASK_OPTS="--appdir=$HOME/Applications"
+    fi
+    jobs_brew_save_shellenv || return 1
+  fi
+}
+# 在原版安装位置复用或安装 Homebrew，安装失败必须终止外层业务。
+jobs_brew_install_or_exit() {
+  local installed=""
+  if [[ "${DRY_RUN:-0}" == 1 ]]; then
+    jobs_brew_note "演练：Homebrew 系统路径 $(jobs_brew_system_prefix)；用户路径 ${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}；未询问或执行安装。"
+    return 0
+  fi
+  if ! JOBS_HOMEBREW_BIN="$(jobs_brew_find)"; then
+    jobs_brew_choose_installation || exit 1
+    case "$JOBS_HOMEBREW_INSTALL_MODE" in
+      system) jobs_brew_install_system || jobs_brew_stop_failed_install $? ;;
+      user) jobs_brew_install_user || jobs_brew_stop_failed_install $? ;;
+      *) jobs_brew_note "安装路径选择无效，停止。"; exit 1 ;;
+    esac
+    installed=installed
+  fi
+  jobs_brew_activate "$installed" || exit 1
+}
+# <<< Jobs Homebrew install choice <<<
+
+jobs_code_self_path="${0:A}"
+# 验证官方 CLI，并排除 Jobs 的新旧包装入口。
+jobs_code_candidate_ok() {
+  local candidate="$1"
+  [[ -n "$candidate" && -x "$candidate" && "${candidate:A}" != "$jobs_code_self_path" ]] &&
+    JOBS_CODE_PROBING_CLI=1 "$candidate" --version </dev/null >/dev/null 2>&1
+}
+
+jobs_code_find() {
+  local app_path candidate path_candidates
+  local -a candidates apps
+  path_candidates="$(whence -pa code 2>/dev/null)" || path_candidates=''
+  apps=(
+    '/Applications/Visual Studio Code.app'
+    "$HOME/Applications/Visual Studio Code.app"
+    '/Applications/Visual Studio Code - Insiders.app'
+    "$HOME/Applications/Visual Studio Code - Insiders.app"
+  )
+  if [[ -x /usr/bin/mdfind ]]; then
+    local indexed_apps
+    indexed_apps="$(/usr/bin/mdfind 'kMDItemCFBundleIdentifier == "com.microsoft.VSCode" || kMDItemCFBundleIdentifier == "com.microsoft.VSCodeInsiders"' 2>/dev/null)" || indexed_apps=''
+    apps+=("${(@f)indexed_apps}")
+  fi
+  for app_path in "${apps[@]}"; do
+    [[ -n "$app_path" ]] || continue
+    candidates+=("$app_path/Contents/Resources/app/bin/code" "$app_path/Contents/Resources/app/bin/code-insiders")
+  done
+  candidates+=(/usr/local/bin/code /opt/homebrew/bin/code "${(@f)path_candidates}")
+  for candidate in "${candidates[@]}"; do
+    if jobs_code_candidate_ok "$candidate"; then
+      print -r -- "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+jobs_code_prepare() {
+  local action=install attempt_result=0
+  local -a destination
+  jobs_brew_install_or_exit
+  if [[ -z "${HOMEBREW_CASK_OPTS:-}" && "$JOBS_HOMEBREW_PREFIX" == "$HOME/"* ]]; then
+    destination=("--appdir=$HOME/Applications")
+  fi
+  if HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" list --cask --versions visual-studio-code >/dev/null 2>&1; then
+    action=reinstall
+  fi
+  jobs_brew_note "VS Code CLI 未就绪，执行 Homebrew $action --cask visual-studio-code。"
+  HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
+    "$JOBS_HOMEBREW_BIN" "$action" --cask "${destination[@]}" visual-studio-code || attempt_result=$?
+  (( attempt_result == 0 )) || return "$attempt_result"
+  rehash
+}
+
+jobs_code_main() {
+  local candidate
+  if ! candidate="$(jobs_code_find)"; then
+    if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
+      print -u2 -r -- '未找到可运行的 VS Code CLI。可通过 list 的「VS Code」入口准备依赖。'
+      return 127
+    fi
+    jobs_code_prepare || return $?
+    if ! candidate="$(jobs_code_find)"; then
+      print -u2 -r -- 'VS Code 安装或修复后仍无法运行 CLI，已停止。'
+      return 127
     fi
   fi
-
-  # 执行当前流程中的独立业务步骤：cat。
-  cat >&2 <<'EOFERR'
-code: 未找到 VS Code 的命令行入口。
-
-已检查：
-  /Applications/Visual Studio Code.app/Contents/Resources/app/bin/code
-  ~/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code
-  /usr/local/bin/code
-  /opt/homebrew/bin/code
-
-处理方式：
-  1. 确认 Visual Studio Code.app 已安装在 /Applications 或 ~/Applications；
-  2. 重新执行 JobsMacEnvVarConfigs/【MacOS】install.command；
-  3. 或在 VS Code 中执行：Command Palette → Shell Command: Install 'code' command in PATH。
-EOFERR
-  # 执行当前流程中的独立业务步骤：return。
-  return 127
+  exec "$candidate" "$@"
 }
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
   print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- '脚本名称：【MacOS】code.command' | jobs_intro_style title
-  print -r -- '核心用途：执行“code”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
+  print -r -- '脚本名称：【MacOS】jcode.command' | jobs_intro_style title
+  print -r -- '核心用途：用 VS Code 打开指定目标。' | jobs_intro_style body
+  print -r -- '影响范围：复用健康的 VS Code CLI；经 list 进入且 CLI 不可用时，确认后只安装或修复 VS Code。' | jobs_intro_style body
   print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
   print -r -- '============================================================================' | jobs_intro_style title
   if [[ ! -t 0 ]]; then
@@ -1051,6 +1417,7 @@ initialize_script_runtime() {
 }
 # 编排脚本的高层业务流程。
 main() {
+  [[ "${JOBS_CODE_PROBING_CLI:-0}" != 1 ]] || return 1 # 其它路径的 Jobs 包装副本不能充当官方 CLI。
   show_script_intro_and_wait || return $? # 先展示用途、影响范围及确认方式。
   initialize_script_runtime # 确认后初始化运行选项、路径及日志。
   jobs_code_main "$@" # 寻找已安装 VS Code 的官方命令行入口。

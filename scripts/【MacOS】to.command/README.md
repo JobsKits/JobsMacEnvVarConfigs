@@ -35,7 +35,7 @@
 
 它只维护一个真实脚本，但可以通过 `to mp4 文件`、`mp4 文件`、`mov 文件`、`webm 文件`、`mp3 文件` 这类短命令调用，避免为每一种格式复制一份脚本。
 
-当前入口内嵌完整的 [**Homebrew**](https://brew.sh/) 健康发现、必要安装及 `shellenv` 激活函数，可单独复制脚本运行，不依赖外置环境模块。健康环境直接复用；必须安装管理器时输入精确大写 `YES` 选择系统目录，其他输入选择用户目录；安装或复检失败立即停止。原软件安装确认保持“回车跳过，任意字符执行”，不升级无关公式。
+当前入口内嵌 [**Homebrew**](https://brew.sh/) 的健康发现、必要安装及 `shellenv` 激活，可单独复制脚本运行。健康环境直接复用。首次安装 Homebrew 时输入精确大写 `YES` 选择系统目录，其他输入选择用户目录。安装或复检失败会停止转换。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、适用场景 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -52,6 +52,8 @@
 > `gif` 在 JobsMacEnv 里已经是终端 / 屏幕录制入口，所以本工具不抢占 `gif` 短命令。需要转换 GIF 时使用 `to gif 文件`。
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、运行方式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+
+交互输入源文件时按 `←` 可返回本轮选择的格式。第一份文件的输出名也可返回源文件输入。
 
 ### <span id="jobs-toc-heading-4" data-jobs-toc="v2">2.1、终端短命令 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -176,19 +178,11 @@ to audio "$HOME/Desktop/视频.mp4"
 
 脚本会检查 [**FFmpeg**](https://ffmpeg.org/) 是否可用。
 
-音轨提取及指定音频格式输出还需要同包的 `ffprobe` 检查真实音轨；优先使用 `ffmpeg` 同目录的探测器，并验证其可运行。探测器不可用时停止音频处理，提示检查安装。
+音轨提取及指定音频格式输出需要 `ffprobe` 检查真实音轨。脚本优先复用 `ffmpeg` 同目录可运行的探测器。
 
 视频转换也用 `ffprobe` 读取源时长，探测失败时继续转换并按已处理时长显示进度。
 
-- 如果已安装：直接执行转换。
-- 如果未安装，但检测到 [**Homebrew**](https://brew.sh/)：会询问是否执行 `brew install ffmpeg`。
-- 如果 [**Homebrew**](https://brew.sh/) 也不存在：脚本停止，并提示手动安装命令。
-
-普通安装动作遵循 Jobs 交互规则：
-
-```text
-直接回车跳过；输入任意字符后回车执行
-```
+选择目标格式和源文件后，会验证本次格式需要的编码器。仅在必要工具缺失或损坏时定向安装或修复 FFmpeg 公式，复检通过后继续。Vorbis 编码缺失时使用 `ffmpeg-full`。
 
 ## <span id="jobs-toc-heading-10" data-jobs-toc="v2">四、脚本执行命令 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 

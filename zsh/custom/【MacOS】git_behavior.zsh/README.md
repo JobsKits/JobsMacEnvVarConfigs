@@ -22,7 +22,7 @@
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、目录与调用 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-[实际源码](<./【MacOS】git_behavior.zsh>)与本说明在同名目录中；工程根目录、资源和测试基准从实际脚本位置解析，不依赖当前工作目录。终端可见 alias 保持原名称，内部实现文件按平台和角色包装。
+[实际源码](<./【MacOS】git_behavior.zsh>)提供 `jgit`。在终端直接运行 `git` 使用 PATH 上的原生 Git。运行 `jgit` 可使用 [Jobs 动态选路](../../../scripts/_lib/jobs_git_network_strategy/README.md)，默认追加仅对本次生效的 `core.quotepath=false`。可用 `JOBS_GIT_QUOTEPATH_FIX=false jgit …` 仅关闭路径显示修正。
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、验证边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 

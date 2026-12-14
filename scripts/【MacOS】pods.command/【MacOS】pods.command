@@ -528,7 +528,8 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -537,12 +538,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -839,6 +855,61 @@ jobs_prompt_format() {
   '
 }
 # read 的命令替换会使 stdout 成为管道，按输入与提示所在 stderr 判断终端。
+# 把终端左键作为导航动作，已输入的内容不能落入执行确认。
+# 退页后等当前按键队列安静，再显示上一页，避免旧回车确认新页面。
+jobs_config_drain_input() {
+    [[ -t 0 || -t 2 ]] || return 0
+    local pending_key='' started=$SECONDS
+    while IFS= read -r -s -k 1 -t 0.15 pending_key 2>/dev/null; do
+        [[ "$pending_key" != $'\003' && "$pending_key" != $'\004' ]] || return 130
+        (( SECONDS - started < 2 )) || return 130
+    done
+    return 0
+}
+
+# 终端的普通、应用光标和带修饰键的左方向键共用返回动作。
+jobs_config_bind_left() {
+    local keymap="$1" widget="$2" modifier
+    bindkey -M "$keymap" $'\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\eOD' "$widget" &&
+        bindkey -M "$keymap" $'\e\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\e\eOD' "$widget" || return 1
+    for modifier in {2..8}; do
+        bindkey -M "$keymap" $'\e[1;'"$modifier"D "$widget" || return 1
+    done
+}
+
+jobs_config_back_widget() {
+  config_back_requested=1
+  BUFFER=""
+  zle accept-line
+}
+
+jobs_read_config_answer() {
+  local prompt="${1//\%/%%}" keymap=jobs-config-answer
+  local config_back_requested=0 result_code=0 KEYTIMEOUT=30
+  if [[ ! -t 0 ]]; then
+    IFS= read -r "answer?$1"
+    return $?
+  fi
+  if jobs_prompt_color_ready; then
+    prompt=$'%{\033[1;31m%}'"$prompt"$'%{\033[0m%}'
+  fi
+  zle -N jobs_config_back_widget || return 1
+  bindkey -N "$keymap" emacs || return 1
+  jobs_config_bind_left "$keymap" jobs_config_back_widget &&
+    bindkey -M "$keymap" '^I' self-insert &&
+    vared -e -M "$keymap" -m "$keymap" -p "$prompt" answer || result_code=$?
+  bindkey -D "$keymap"
+  zle -D jobs_config_back_widget
+  if (( config_back_requested )); then
+    jobs_config_drain_input || return $?
+    return 10
+  fi
+  [[ "$answer" != *$'\e'* ]] || return 130
+  return "$result_code"
+}
+
 jobs_prompt_render() {
   local jobs_prompt_color=0
   if [ -t 0 ] && [ -t 2 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
@@ -1395,7 +1466,7 @@ show_readme_and_block() {
     echo "" | jobs_intro_style body
 
     warn_echo "注意事项：" | jobs_intro_style title
-    gray_echo "• 安装或升级 CocoaPods 时可能要求输入系统密码" | jobs_intro_style body
+    gray_echo "• 选定目标后自动补齐 Xcode iOS SDK 与 CocoaPods；Apple 许可或权限由系统界面确认" | jobs_intro_style body
     gray_echo "• pod lib lint 会暴露 public_header_files、source_files、frameworks、resources、subspec 依赖等问题" | jobs_intro_style body
     gray_echo "• 如果日志中出现 BUILD SUCCEEDED，但随后出现 lint ERROR，本工具会明确标记为：编译通过，podspec 校验失败" | jobs_intro_style body
     gray_echo "• 默认不再把所有兄弟 podspec 全量塞给 --include-podspecs，避免无关 Pod 污染本次自检" | jobs_intro_style body
@@ -1417,102 +1488,122 @@ show_readme_and_block() {
     repair_x_command_wait_prompt_if_possible
     print_divider
 }
-# 解析并返回后续流程需要的目标信息。
+# 查找能实际启动的 CLI，跳过 PATH 中的旧 shim 和损坏安装。
 find_gem_bin() {
-    if command -v gem >/dev/null 2>&1; then
-        command -v gem
+    local candidate
+    for candidate in "${(@f)$(whence -pa gem 2>/dev/null)}" \
+        /opt/homebrew/opt/ruby/bin/gem /usr/local/opt/ruby/bin/gem /usr/bin/gem; do
+        [[ -f "$candidate" && -x "$candidate" ]] || continue
+        "$candidate" --version </dev/null >/dev/null 2>&1 || continue
+        print -r -- "$candidate"
         return 0
-    fi
-
-    local candidate_file
-    for candidate_file in /opt/homebrew/opt/ruby/bin/gem /usr/local/opt/ruby/bin/gem /usr/bin/gem; do
-        if [[ -x "$candidate_file" ]]; then
-            print -r -- "$candidate_file"
-            return 0
-        fi
     done
-
     return 1
 }
-# 解析并返回后续流程需要的目标信息。
+
 find_pod_bin() {
-    if command -v pod >/dev/null 2>&1; then
-        command -v pod
-        return 0
+    setopt LOCAL_OPTIONS NULL_GLOB
+    local candidate brew_bin='' brew_prefix=''
+    if brew_bin="$(find_pods_brew)"; then
+        brew_prefix="$("$brew_bin" --prefix)" || brew_prefix=''
     fi
-
-    local candidate_file
-    for candidate_file in /opt/homebrew/bin/pod /usr/local/bin/pod /usr/bin/pod; do
-        if [[ -x "$candidate_file" ]]; then
-            print -r -- "$candidate_file"
-            return 0
-        fi
+    for candidate in "${(@f)$(whence -pa pod 2>/dev/null)}" \
+        "$HOME"/.gem/ruby/*/bin/pod "${XDG_DATA_HOME:-$HOME/.local/share}"/gem/ruby/*/bin/pod \
+        "${GEM_HOME:-$HOME/.gem}/bin/pod" "${brew_prefix:+$brew_prefix/bin/pod}" /opt/homebrew/bin/pod /usr/local/bin/pod; do
+        [[ -f "$candidate" && -x "$candidate" ]] || continue
+        "$candidate" --version </dev/null >/dev/null 2>&1 || continue
+        print -r -- "$candidate"
+        return 0
     done
-
     return 1
 }
-# 执行对应的环境配置或同步处理。
-install_cocoapods_by_gem() {
-    local gem_bin
+
+find_pods_brew() {
+    local candidate prefix
+    for candidate in "${JOBS_HOMEBREW_BIN:-}" "${(@f)$(whence -pa brew 2>/dev/null)}" \
+        /opt/homebrew/bin/brew /usr/local/bin/brew \
+        "${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}/bin/brew" "$HOME/.homebrew/bin/brew"; do
+        [[ -f "$candidate" && -x "$candidate" ]] || continue
+        "$candidate" --version >/dev/null 2>&1 || continue
+        prefix="$("$candidate" --prefix 2>/dev/null)" || continue
+        [[ -d "$prefix" ]] || continue
+        print -r -- "$candidate"
+        return 0
+    done
+    return 1
+}
+
+# CocoaPods 选择现有 RubyGems，或通过本机 Brew 获取含 Ruby 依赖的公式。
+install_cocoapods() {
+    local current_pod="${1:-}" brew_bin='' brew_prefix='' brew_cellar='' gem_bin='' operation=install
+    if [[ -z "$current_pod" ]] && ! find_pods_brew >/dev/null; then
+        gem_bin="$(find_gem_bin)" || gem_bin=''
+        if [[ -z "$gem_bin" || "$gem_bin" == /usr/bin/gem ]]; then
+            local flutter_lib="$JOBS_PODS_LIB_DIR/【MacOS】jobs_flutter_lib.zsh/【MacOS】jobs_flutter_lib.zsh"
+            [[ -r "$flutter_lib" ]] || { error_echo "缺少随包工具链库：$flutter_lib"; return 1; }
+            (source "$flutter_lib" && jobs_flutter_install_brew_tool --formula cocoapods)
+            return $?
+        fi
+    fi
+    if brew_bin="$(find_pods_brew)"; then
+        brew_prefix="$("$brew_bin" --prefix)" || return $?
+        brew_cellar="$("$brew_bin" --cellar)" || return $?
+        if [[ -z "$current_pod" || "${current_pod:A}" == "$brew_cellar/cocoapods/"* ]]; then
+            path+=("$brew_prefix/bin")
+            if [[ -n "$current_pod" ]]; then
+                operation=upgrade
+            elif HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" list --formula --versions cocoapods >/dev/null 2>&1; then
+                operation=reinstall
+            fi
+            HOMEBREW_NO_AUTO_UPDATE=1 run_cmd_stream "准备 CocoaPods（Homebrew）" \
+                "$brew_bin" "$operation" --formula cocoapods || return $?
+            return 0
+        fi
+    fi
+
     if ! gem_bin="$(find_gem_bin)"; then
-        error_echo "gem 不存在，无法按当前流程安装 CocoaPods。"
-        warm_echo "请先安装 Ruby/gem 后重新运行本 .command。"
+        error_echo 'CocoaPods 准备失败：未发现可运行的 RubyGems 或 Homebrew，需检查 macOS Ruby 或现有包管理器。'
         return 1
     fi
-
-    run_cmd_stream "安装 CocoaPods" sudo "$gem_bin" install cocoapods || return 1
-
-    hash -r 2>/dev/null || true
-
-    local pod_bin_after_install
-    if pod_bin_after_install="$(find_pod_bin)"; then
-        success_echo "CocoaPods 安装完成：${pod_bin_after_install}"
-        run_cmd_stream "输出 CocoaPods 版本" "$pod_bin_after_install" --version
-        return 0
-    fi
-
-    error_echo "CocoaPods 安装后仍未检测到 pod 命令。"
-    warm_echo "可能是 gem 可执行目录未加入 PATH，请重新打开终端后再试。"
-    return 1
+    PATH="${gem_bin:h}:$PATH" run_cmd_stream "准备 CocoaPods（当前用户 RubyGems）" \
+        "$gem_bin" install --user-install --no-document cocoapods
 }
-# 检查当前运行条件是否满足后续流程要求。
+
 ensure_pod_command() {
+    local pod_bin choice_text=''
     print_divider
     highlight_echo "开始自检 CocoaPods"
-
-    local pod_bin
-    if ! pod_bin="$(find_pod_bin)"; then
-        warn_echo "未检测到 pod 命令，进入 CocoaPods 安装流程。"
-        install_cocoapods_by_gem || return 1
-        return 0
+    if pod_bin="$(find_pod_bin)"; then
+        success_echo "已检测到可用 pod：$pod_bin"
+        run_cmd_stream "输出 CocoaPods 版本" "$pod_bin" --version || return $?
+        [[ -t 0 ]] || return 0
+        jobs_prompt_output gray_echo '直接回车继续；输入任意字符后回车升级 CocoaPods。'
+        IFS= read -r choice_text || return 130
+        [[ -n "$choice_text" ]] || return 0
+    else
+        warn_echo 'CocoaPods 缺失或无法运行，自动准备后重新体检。'
     fi
 
-    success_echo "已检测到 pod：${pod_bin}"
-    run_cmd_stream "输出 CocoaPods 版本" "$pod_bin" --version
+    install_cocoapods "$pod_bin" || return $?
+    rehash
+    pod_bin="$(find_pod_bin)" || {
+        error_echo 'CocoaPods 安装结束，但未找到通过版本复检的 pod。'
+        return 1
+    }
+    run_cmd_stream "复检 CocoaPods 版本" "$pod_bin" --version
+}
 
-    echo ""
-    warm_echo "是否升级 CocoaPods？"
-    jobs_prompt_output gray_echo "• 直接回车：跳过升级"
-    jobs_prompt_output gray_echo "• 输入任意字符后回车：执行 sudo gem install cocoapods"
-    { close_trace_noise; } >/dev/null 2>&1
-    /usr/bin/printf "👉 请选择："
-    {
-        local choice_text
-        local __TRIMMED_INPUT_VALUE
-        IFS= read -r choice_text
-        silent_input_guard
-        trim_string_to_global "$choice_text"
-        choice_text="$__TRIMMED_INPUT_VALUE"
-        silent_input_guard
-    } >/dev/null 2>&1
-    silent_input_guard
-
-    if [[ -z "$choice_text" ]]; then
-        info_echo "已选择跳过 CocoaPods 升级。"
-        return 0
+prepare_pod_lint_environment() {
+    local lib_name='【MacOS】jobs_session_lib.zsh/【MacOS】jobs_session_lib.zsh'
+    local JOBS_PODS_LIB_DIR="$SCRIPT_DIR/../_lib"
+    if [[ ! -r "$JOBS_PODS_LIB_DIR/$lib_name" ]]; then
+        JOBS_PODS_LIB_DIR="${JOBS_MAC_ENV_HOME:-$HOME/.JobsMacEnv}/Scripts/_lib"
     fi
-
-    install_cocoapods_by_gem || return 1
+    local session_lib="$JOBS_PODS_LIB_DIR/$lib_name"
+    [[ -r "$session_lib" ]] || { error_echo "缺少随包 Xcode 环境工具：$session_lib"; return 1; }
+    source "$session_lib" || return $?
+    jobs_session_prepare_xcode_ios iphonesimulator || return $?
+    ensure_pod_command
 }
 
 WORKSPACE_ROOT=""
@@ -1737,17 +1828,13 @@ choose_from_candidates() {
 
     while true; do
         { close_trace_noise; } >/dev/null 2>&1
-        /usr/bin/printf "👉 请输入序号："
-        {
-            local selected_index
-            local __TRIMMED_INPUT_VALUE
-            IFS= read -r selected_index
-            silent_input_guard
-            trim_string_to_global "$selected_index"
-            selected_index="$__TRIMMED_INPUT_VALUE"
-            silent_input_guard
-        } >/dev/null 2>&1
-        silent_input_guard
+        local answer="" selected_index="" __TRIMMED_INPUT_VALUE
+        local result_code=0
+        jobs_read_config_answer '👉 请输入序号；← 返回 Pod 名：' || result_code=$?
+        (( result_code == 10 )) && return 10
+        (( result_code == 0 )) || return 130
+        trim_string_to_global "$answer"
+        selected_index="$__TRIMMED_INPUT_VALUE"
 
         if [[ "$selected_index" != <-> ]]; then
             warn_echo "请输入数字序号。"
@@ -1797,7 +1884,7 @@ ask_for_workspace_root() {
             raw_workspace_root=""
             input_dir=""
             used_cached_workspace_root="0"
-            IFS= read -r raw_workspace_root
+            IFS= read -r raw_workspace_root || return 1
             normalize_input_dir_to_global "$raw_workspace_root"
             input_dir="$__NORMALIZED_INPUT_DIR"
             silent_input_guard
@@ -1840,15 +1927,6 @@ ask_for_workspace_root() {
 
         success_echo "已找到 ${#discovered_specs[@]} 个 podspec。"
 
-        if [[ "$input_dir" != "$cached_workspace_root" ]]; then
-            if save_workspace_root_cache "$input_dir"; then
-                success_echo "已记住本地 Pod 根目录：${input_dir}"
-                cached_workspace_root="$input_dir"
-            else
-                warn_echo "写入历史目录失败：${WORKSPACE_ROOT_CACHE_FILE}"
-            fi
-        fi
-
         WORKSPACE_ROOT="$input_dir"
         ALL_PODSPEC_PATHS=("${discovered_specs[@]}")
         build_podspec_index
@@ -1869,7 +1947,7 @@ find_target_podspec() {
     done
 
     if [[ ${#exact_specs[@]} -gt 0 ]]; then
-        choose_from_candidates "$root_dir" "${exact_specs[@]}" || return 1
+        choose_from_candidates "$root_dir" "${exact_specs[@]}" || return $?
         TARGET_PODSPEC_PATH="$CHOSEN_PODSPEC_PATH"
         return 0
     fi
@@ -1882,7 +1960,7 @@ find_target_podspec() {
     done
 
     if [[ ${#declared_name_specs[@]} -gt 0 ]]; then
-        choose_from_candidates "$root_dir" "${declared_name_specs[@]}" || return 1
+        choose_from_candidates "$root_dir" "${declared_name_specs[@]}" || return $?
         TARGET_PODSPEC_PATH="$CHOSEN_PODSPEC_PATH"
         return 0
     fi
@@ -1891,31 +1969,27 @@ find_target_podspec() {
 }
 # 收集并校验用户输入，决定后续执行路径。
 ask_for_target_pod_name() {
+    local answer="" pod_name="" result_code=0 __TRIMMED_INPUT_VALUE
     while true; do
         echo ""
         highlight_echo "请输入需要自检的 Pod 名"
         gray_echo "示例：JobsSuspend"
         { close_trace_noise; } >/dev/null 2>&1
-        /usr/bin/printf "👉 Pod 名："
-
-        {
-            local input_name
-            local pod_name
-            local __TRIMMED_INPUT_VALUE
-            IFS= read -r input_name
-            silent_input_guard
-            trim_string_to_global "$input_name"
-            pod_name="$__TRIMMED_INPUT_VALUE"
-            silent_input_guard
-        } >/dev/null 2>&1
-        silent_input_guard
+        answer=""
+        jobs_read_config_answer '👉 Pod 名；← 返回根目录选择：' || return $?
+        trim_string_to_global "$answer"
+        pod_name="$__TRIMMED_INPUT_VALUE"
 
         if [[ -z "$pod_name" ]]; then
             warn_echo "Pod 名不能为空。"
             continue
         fi
 
-        if find_target_podspec "$WORKSPACE_ROOT" "$pod_name"; then
+        result_code=0
+        find_target_podspec "$WORKSPACE_ROOT" "$pod_name" || result_code=$?
+        (( result_code == 10 )) && continue
+        (( result_code == 130 )) && return 130
+        if (( result_code == 0 )); then
             TARGET_POD_NAME="$pod_name"
             success_echo "目标 podspec：$(relative_to_root "$WORKSPACE_ROOT" "$TARGET_PODSPEC_PATH")"
             return 0
@@ -2111,22 +2185,40 @@ reset_target_pod_state() {
 }
 # 执行入口下沉后的完整业务流程和控制逻辑。
 run_main_business_flow() {
-    # 检查当前步骤所需的环境、路径或输入条件。
-    ensure_pod_command || exit 1
     # 执行当前流程中的独立业务步骤：ask_for_workspace_root。
-    ask_for_workspace_root
+    ask_for_workspace_root || return $?
 
     # 初始化当前流程后续步骤需要使用的变量。
     local final_exit_code=0
     # 初始化当前流程后续步骤需要使用的变量。
     local current_exit_code=0
+    local pod_lint_environment_ready=0
 
     # 循环处理用户输入或当前批次中的全部目标。
     while true; do
         # 执行当前流程中的独立业务步骤：reset_target_pod_state。
         reset_target_pod_state
         # 执行当前流程中的独立业务步骤：ask_for_target_pod_name。
-        ask_for_target_pod_name || exit 1
+        current_exit_code=0
+        ask_for_target_pod_name || current_exit_code=$?
+        if (( current_exit_code == 10 )); then
+            ask_for_workspace_root || return $?
+            continue
+        fi
+        (( current_exit_code == 0 )) || return "$current_exit_code"
+
+        if (( ! pod_lint_environment_ready )); then
+            prepare_pod_lint_environment || return $?
+            pod_lint_environment_ready=1
+        fi
+
+        if [[ "$WORKSPACE_ROOT" != "$(load_workspace_root_cache)" ]]; then
+            if save_workspace_root_cache "$WORKSPACE_ROOT"; then
+                success_echo "已记住本地 Pod 根目录：$WORKSPACE_ROOT"
+            else
+                warn_echo "写入历史目录失败：${WORKSPACE_ROOT_CACHE_FILE}"
+            fi
+        fi
         # 执行当前流程中的独立业务步骤：run_pod_lint。
         run_pod_lint
         # 初始化当前流程后续步骤需要使用的变量。
@@ -2154,7 +2246,7 @@ run_main_business_flow() {
                 # 执行当前流程中的独立业务步骤：highlight_echo。
                 highlight_echo "重新选择本地 Pod 根目录"
                 # 执行当前流程中的独立业务步骤：ask_for_workspace_root。
-                ask_for_workspace_root
+                ask_for_workspace_root || return $?
                 # 执行当前流程中的独立业务步骤：continue。
                 continue
                 ;;

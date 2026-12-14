@@ -160,8 +160,8 @@ clean() { _jobs_run_scripts_command clean "$@"; }
 clr() { _jobs_run_scripts_command clr "$@"; }
 # dq：解决新装 App 无法打开、被系统建议移到废纸篓的问题（清理 macOS quarantine 隔离标记）。
 dq() { _jobs_run_scripts_command dq "$@"; }
-# df：dufs + Caddy 临时开放本地目录给局域网浏览器访问。注意：系统磁盘 df 请用 /bin/df。
-df() { _jobs_run_scripts_command df "$@"; }
+# jdf：dufs + Caddy 临时开放本地目录给局域网浏览器访问。
+jdf() { _jobs_run_scripts_command jdf "$@"; }
 # tunnel：临时把本地目录或 HTTP 服务映射到公网。
 tunnel() { _jobs_run_scripts_command tunnel "$@"; }
 # cor：转换 HEX / RGB / RGBA / 0xAARRGGBB，并输出终端色块预览。
@@ -174,8 +174,8 @@ ts() { _jobs_run_scripts_command ts "$@"; }
 download() { _jobs_run_scripts_command download "$@"; }
 # to：FFmpeg 通用媒体格式转换入口。
 to() { _jobs_run_scripts_command to "$@"; }
-# code：打开 VS Code；用于补齐未注册 code 命令时的终端入口。
-code() { _jobs_run_scripts_command code "$@"; }
+# jcode：用 Jobs 的编辑器入口打开 VS Code。
+jcode() { _jobs_run_scripts_command jcode "$@"; }
 # codemap：构建当前目录或传入多个目录的 CodeGraph 代码地图。
 codemap() { _jobs_run_scripts_command codemap "$@"; }
 # mp4 / mov / webm 等：统一复用 【MacOS】to.command，不复制真实业务脚本。

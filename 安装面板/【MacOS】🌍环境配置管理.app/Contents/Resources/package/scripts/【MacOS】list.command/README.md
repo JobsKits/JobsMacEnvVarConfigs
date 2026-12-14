@@ -16,9 +16,9 @@
 
 菜单中的 `Flutter Demo · frun` 打开[源码独立运行](../【MacOS】frun.command/README.md)的备战状态，再输入 / 拖入一个含 main 的 `.dart` 并回车运行；源码包和运行副本都使用相邻完整脚本包。
 
-进入具体功能的自述确认界面后，按 `←` 立即回到原来的 `list` 菜单，按回车继续，`Esc` 或 `Ctrl+C` 取消本轮。返回时不会执行该功能，也不需要再按一次回车；格式转换别名和 Flutter 函数入口同样支持。独立运行某个短命令仍沿用其原确认方式，不会额外打开菜单。
+进入具体功能的自述确认界面后，按 `←` 立即回到原来的 `list` 菜单，按回车继续，`Esc` 或 `Ctrl+C` 取消本轮。返回时不会执行该功能。紧随 `←` 的同批回车会被丢弃，回到菜单后请重新选择；格式转换别名和 Flutter 函数入口同样支持。独立运行某个短命令仍沿用其原确认方式，不会额外打开菜单。
 
-隔离交互验证见[菜单返回测试](./Tests/【MacOS】ListConfirmTests.zsh/README.md)，覆盖实际方向键和真实 [**fzf**](https://github.com/junegunn/fzf) 父层重画，不执行安装、更新、清理或录屏。
+隔离交互验证见[菜单返回测试](./Tests/【MacOS】ListConfirmTests.zsh/README.md)，覆盖实际方向键和真实 [**fzf**](https://github.com/junegunn/fzf) 父层重画。依赖分派和自动补齐见[工具链隔离测试](./Tests/【MacOS】ListToolchainTests.zsh/README.md)。
 
 ## 二、运行 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
@@ -47,11 +47,13 @@ list [参数...]
 离线 OCR：orc（【MacOS】orc.command）
 录制 / GIF：gif
 窗口录屏：jrecord
+网页整页截图：jshot
 iOS 模拟器：simios
 本地 Pod 自检：pods
 终端清理：clean
 App 打开修复：dq
-目录共享：df
+目录共享：jdf
+内网穿透：tunnel
 颜色转换：cor
 URL 解码：decode
 时间戳：ts
@@ -71,7 +73,7 @@ URL 解码：decode
 转 OPUS：opus
 转 GIF：to gif
 媒体下载：download
-VS Code：code
+VS Code：jcode
 代码地图：codemap
 环境安装：install
 环境更新：update
@@ -87,7 +89,7 @@ Flutter：【MacOS】flutter_project.command
 修复 FVM：fixfvm
 Flutter 检查：check1
 Flutter Doctor：check
-项目清理：c
+项目体检：c，准备 JDK 17、绑定当前 Flutter 项目并执行环境检查
 打开项目：d
 构建检查：buildCheck
 构建 APK：apk
@@ -98,15 +100,21 @@ Flutter Doctor：check
 
 ## 四、交互规则 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-菜单优先使用 Homebrew 安装的 fzf。缺少 Homebrew 或 fzf 时，会按普通工具流程询问是否安装；无法进入 fzf 时退回文本清单。`list` 这个入口名称很通用，存在与系统或第三方命令冲突的风险。
+交互菜单先检查已有 fzf 能否实际筛选并支持子菜单用到的选项。确认进入 `list` 后，缺失或损坏的 fzf 会自动安装或修复，复检通过后，子功能也能使用同一个可执行文件。准备失败时显示文本清单和实际失败状态。`list --plain` 只列清单。
+
+每个功能在用户确认后检查本次操作所需的工具。现有工具通过体检就直接复用；可自动安装或修复的缺项在原流程中补齐，复检通过后继续。目录浏览、查看状态和取消操作不触发无关安装。登录、许可、系统权限等需要本人操作时，由原功能在实际需要的步骤提示。
 
 选择[窗口录屏](../【MacOS】jrecord.command/README.md)后，执行相邻的完整录屏包。真实入口先展示用途并体检所需依赖，再打开 fzf，从全部应用（含浏览器）中搜索并选择一个窗口。选窗层按 `←` 返回功能菜单。取消不开始录制，默认无声音，输出为不覆盖的独立 MP4。录制前再次验证窗口身份。系统录屏权限仍须由本人在系统设置中授予。
 
 录屏配置中的 `←` 返回窗口选择；帧率／声音子菜单中的 `←` 返回配置，手动帧率输入中的 `←` 返回帧率菜单。窗口选择中的 `←` 直接回到当前 `list` 功能菜单，不取消整个菜单，也不额外要求按回车。Esc 保留取消本轮的含义。录制完成后的目录询问按 `←` 同样回到功能菜单，已经保存的文件保留且不重复录制。
 
+选择「网页整页截图」，粘贴浏览器地址（如 `file:///tmp/AccessQR/index.html`）或拖入本地文件，再输入或拖入保存目录或新的 `.png` 路径。保存位置直接回车，整页 PNG 保存到系统桌面。[jshot 使用说明](../【MacOS】jshot.command/README.md)
+
 选择[文件拆分](../【MacOS】split.command/README.md)或[分卷合并](../【MacOS】merge.command/README.md)后，由对应脚本展示自述并等待确认，再要求手动输入或拖入目标。两个功能不接收路径参数，也不默认处理当前目录；空输入、无效路径或没有可处理文件时持续询问。拆分支持文件及第一层目录文件，合并要求至少一组完整的两卷以上分卷；最终执行菜单默认取消，可用 `←` 返回上一选择层。源文件和分卷默认保留，删除仅接受精确 `YES`。
 
-选择[离线 OCR](../【MacOS】orc.command/README.md)后，转交 [**Indra OCR**](https://pypi.org/project/indra-ocr/) 包；首屏 `←` 返回本菜单，回车继续后可输入或拖入图片／PDF。缺工具时另行确认准备独立虚拟环境，首次识别按需下载模型；工具和完整模型就绪后可从终端使用 `orc --offline` 离线运行。菜单本身只负责转发，不在读取清单时安装依赖或获取模型。
+选择[离线 OCR](../【MacOS】orc.command/README.md)后，转交 [**Indra OCR**](https://pypi.org/project/indra-ocr/) 包；首屏 `←` 返回本菜单，回车继续后可输入或拖入图片／PDF。脚本按需准备独立虚拟环境和首次识别所需模型；工具和完整模型就绪后可从终端用 `orc --offline` 离线运行。
+
+选择[内网穿透](../【MacOS】tunnel.command/README.md)后，“开启共享”自动检查并准备 ngrok 与 jq，首次使用时可直接在终端绑定自己的 ngrok 账号。“查看共享”和“结束共享”可直接使用。启用共享后关闭终端，可选择“结束共享”或“保留后台”。已保留的共享可从同一菜单按编号结束，关机或重启后需手动重新开始。
 
 ## 五、结构约定 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
@@ -119,15 +127,17 @@ Flutter Doctor：check
 ```mermaid
 flowchart TD
     A([启动 【MacOS】list.command])
-    B[检测 Homebrew]
+    B[体检现有 fzf]
     A --> B
-    C[检测 fzf]
-    B --> C
+    C[由 Homebrew 安装或修复并复检]
+    B -->|缺失或损坏| C
     D[构建 JobsMacEnv 功能菜单]
-    C --> D
+    B -->|可用| D
+    C -->|复检通过| D
+    C -->|失败| I[显示文本清单和失败状态]
     E[使用 fzf 选择功能]
     D --> E
-    F[执行选中的脚本或函数]
+    F[确认功能，按需补齐依赖后执行]
     E --> F
     G[回车返回菜单]
     F -->|普通完成| G
@@ -141,8 +151,9 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[Homebrew] --> B[fzf]
-    B --> C[JobsMacEnv 功能菜单]
+    A[现有 fzf] -->|可用| C[JobsMacEnv 功能菜单]
+    A -->|缺失或损坏| B[按需准备 Homebrew 和 fzf]
+    B -->|复检通过| C
     C --> D[执行选中功能]
 ```
 
@@ -176,4 +187,4 @@ $TMPDIR/list.log
 
 ## 搜索说明 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-搜索说明：`list` 菜单搜索会匹配功能名、短命令、说明和脚本目标，例如输入 `tts` 可匹配本地朗读，输入 `orc`、`OCR` 或“文字识别”可匹配离线 OCR。
+搜索说明：`list` 菜单搜索会匹配功能名、短命令、说明和脚本目标，例如输入 `tts` 可匹配本地朗读，输入 `orc`、`OCR` 或“文字识别”可匹配离线 OCR，输入 `tunnel` 或“内网穿透”可匹配公网映射。

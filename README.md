@@ -66,12 +66,12 @@
   - [【MacOS】apk.command](#jobs-toc-heading-57)
   - [【MacOS】ipa.command](#jobs-toc-heading-58)
   - [【MacOS】config.command](#jobs-toc-heading-59)
-  - [【MacOS】code.command](#jobs-toc-heading-60)
+  - [【MacOS】jcode.command](#jobs-toc-heading-60)
   - [【MacOS】codemap.command](#jobs-toc-heading-61)
   - [【MacOS】clean.command](#jobs-toc-heading-62)
   - [【MacOS】clr.command](#jobs-toc-heading-63)
   - [【MacOS】dq.command](#jobs-toc-heading-64)
-  - [【MacOS】df.command](#jobs-toc-heading-65)
+  - [【MacOS】jdf.command](#jobs-toc-heading-65)
   - [【MacOS】download.command](#jobs-toc-heading-66)
   - [【MacOS】to.command](#jobs-toc-heading-67)
   - [【MacOS】gif.command](#jobs-toc-heading-68)
@@ -115,9 +115,9 @@
 | 配置与会话 | `a` / `b` / `config` 打开配置，`save` 重载，`rb` 重启 Shell，`shell` 选择登录 Shell，`list` 搜索并执行功能 |
 | Flutter / iOS 工程 | [frun](./scripts/【MacOS】frun.command/README.md) 进入备战状态，输入或拖入 Dart main 独立运行；项目目录选择、FVM 路由与诊断、JDK 17、构建前检查、APK / iOS 构建、模拟器运行时、本地 Pod 自检、Gem 原生扩展检查与修复 |
 | 文件与本机处理 | `zz` 解析替身与软链接，`x` 授权并执行文件，`m5c` 比较摘要，[jsplit](./scripts/【MacOS】split.command/README.md) 拆分文件，[jmerge](./scripts/【MacOS】merge.command/README.md) 校验分卷并还原，`dq` 处理所选目标隔离标记，`clean` 清理历史与约定的本机缓存 |
-| 媒体 | `download` 下载，`to` 及格式短命令转换，`gif` 录制终端 / 屏幕并生成媒体，[jrecord](./scripts/【MacOS】jrecord.command/README.md) 单选应用窗口录制，[jshot](./scripts/【MacOS】jshot.command/README.md) 输入网址保存整页 PNG |
+| 媒体 | `download` 下载，`to` 及格式短命令转换，`gif` 录制终端 / 屏幕并生成媒体，[jrecord](./scripts/【MacOS】jrecord.command/README.md) 单选应用窗口录制，[jshot](./scripts/【MacOS】jshot.command/README.md) 接收浏览器地址或本地文件并保存整页 PNG |
 | 文本与语音 | `flat` / `decode` URL 解码，`cor` 颜色互转及色块，`ts` 时间戳与时区，`trs` 系统翻译，`tts` 本地语音引擎选择、合成与播放，[orc](./scripts/【MacOS】orc.command/README.md) 离线 OCR，命令不区分大小写 |
-| 目录共享与浏览器 | `df` 使用 dufs + Caddy 临时共享目录。[内网穿透](./scripts/【MacOS】tunnel.command/README.md)将目录或本地 Web 服务暂时开放到公网。`clr` 通过本地 Chrome 扩展清空下载记录并保留下载文件 |
+| 目录共享与浏览器 | `jdf` 使用 dufs + Caddy 临时共享目录。[内网穿透](./scripts/【MacOS】tunnel.command/README.md)将目录或本地 Web 服务暂时开放到公网。`clr` 通过本地 Chrome 扩展清空下载记录并保留下载文件 |
 | 开发索引与文档 | `codemap` 构建代码地图；独立 Markdown 过滤器维护本地目录标签与远端折叠目录 |
 
 每个命令的功能、输入输出和独立 README 均在 [scripts 功能目录](./scripts/README.md)逐项列出；本页的[脚本流程](#repository-script-flows)说明关键执行步骤。命令名相近不代表作用相同，例如 `clean` 清理 Shell 历史及约定对象，`clr` 只清浏览器下载记录。
@@ -179,8 +179,8 @@
 │   │   └── README.md
 │   ├── 【MacOS】list.command/
 │   │   ├── 【MacOS】list.command            # fzf 功能菜单总入口
-│   ├── 【MacOS】code.command/
-│   │   ├── 【MacOS】code.command            # VS Code 命令行入口包装脚本
+│   ├── 【MacOS】jcode.command/
+│   │   ├── 【MacOS】jcode.command           # VS Code 命令行入口包装脚本
 │   ├── 【MacOS】codemap.command/
 │   │   ├── 【MacOS】codemap.command         # 当前目录或指定目录的 .codegraph 构建入口
 │   │   └── README.md
@@ -215,8 +215,8 @@
 │   ├── 【MacOS】dq.command/
 │   │   ├── 【MacOS】dq.command              # 修复新装 App 打不开 / 废纸篓提示
 │   │   └── README.md
-│   ├── 【MacOS】df.command/
-│   │   ├── 【MacOS】df.command             # dufs + Caddy 局域网目录共享入口
+│   ├── 【MacOS】jdf.command/
+│   │   ├── 【MacOS】jdf.command            # dufs + Caddy 局域网目录共享入口
 │   │   └── README.md
 │   ├── 【MacOS】tunnel.command/
 │   │   ├── 【MacOS】tunnel.command         # ngrok 内网穿透与映射管理
@@ -255,7 +255,7 @@
 │   ├── 【MacOS】merge.command/【MacOS】merge.command
 │   ├── 【MacOS】flat.command/【MacOS】flat.command
 │   ├── 【MacOS】dq.command/【MacOS】dq.command
-│   ├── 【MacOS】df.command/【MacOS】df.command
+│   ├── 【MacOS】jdf.command/【MacOS】jdf.command
 │   ├── 【MacOS】tunnel.command/【MacOS】tunnel.command
 │   └── *.command/*.command
 └── zsh/
@@ -272,18 +272,14 @@ chmod +x 【MacOS】install.command/【MacOS】install.command
 
 也可以在 **Finder** 中双击 `【MacOS】install.command` 执行。
 
-安装过程中会询问：
+安装过程中按终端提示决定是否继续、是否全局更新 Homebrew、是否安装缺失的 `JAVA_VERSION` 指定的 JDK，以及是否替换当前的 `~/.zshrc`。同步后，功能脚本可独立运行，也可用 `list` 打开 fzf 菜单查询后运行。
 
-1. 是否继续安装
-2. 是否自动安装 JDK 17
-3. 是否替换当前系统 `~/.zshrc`
-4. `list` 可打开 fzf 功能菜单，集中展示可执行能力
-5. `m5c` 可比较两个文件的 MD5，判断文件字节内容是否一致
-6. `flat` 可对 URL 编码文本执行去乱码 / 解码，并自动复制结果到剪贴板
-7. `trs` 首次使用时会对 `fzf` / `translate-cli` 这类必需依赖执行补齐流程
-8. `tts` 会调用 `【MacOS】tts.command`，输入文本后通过本地 Supertonic 服务生成并播放语音
-9. `gif` 首次使用时会检测 Homebrew / asciinema / agg / ffmpeg；启动时按回车默认录制当前终端，进入设置菜单可选择全屏录制
-9. `simios` 会先检测完整 Xcode / xcode-select / xcodebuild / Xcode license / 首次启动组件，再执行 iOS Simulator Runtime 下载
+- `m5c` 可比较两个文件的 MD5，判断文件字节内容是否一致。
+- `flat` 可对 URL 编码文本执行去乱码 / 解码，并自动复制结果到剪贴板。
+- `trs` 首次使用时会对 `fzf` / `translate-cli` 这类必需依赖执行补齐流程。
+- `tts` 会调用 `【MacOS】tts.command`，输入文本后通过本地 Supertonic 服务生成并播放语音。
+- `gif` 首次使用时会检测 Homebrew / asciinema / agg / ffmpeg。启动时按回车默认录制当前终端，进入设置菜单可选择全屏录制。
+- `simios` 会先检测完整 Xcode / xcode-select / xcodebuild / Xcode license / 首次启动组件，再执行 iOS Simulator Runtime 下载。
 
 替换 `~/.zshrc` 的三种输入：
 
@@ -310,23 +306,30 @@ source ~/.zshrc
 ```mermaid
 flowchart TD
     A([开始])
-    B[运行安装脚本]
-    C[读取声明式配置]
-    D{是否检测到 JDK 17}
-    E[询问是否自动安装 JDK 17]
-    F[同步到 ~/.JobsMacEnv]
-    T[同步 list / trs / gif / simios / m5c / flat 到 Scripts 和 ~/.local/bin]
+    B[运行安装脚本并阅读自述]
+    P{回车确认}
+    Q([取消])
+    C[解析 sync_env.txt]
+    HB[Homebrew健康体检]
+    FZF[验证 fzf，按需补齐或修复]
+    D{是否检测到配置的 JDK 主版本}
+    E[询问是否自动安装配置的 JDK}
+    F[同步 zsh 配置和环境文件到 ~/.JobsMacEnv/]
+    T["同步 scripts/ 下的脚本包到 ~/.JobsMacEnv/Scripts/"]
     G[生成环境变量和别名]
+    CMD[安装快捷命令到 ~/.local/bin/]
     H{是否替换 ~/.zshrc}
     I[替换 ~/.zshrc，输入 YES 时先备份]
     J[保留当前 ~/.zshrc]
     K[提示 source ~/.zshrc]
     L([完成])
 
-    A --> B --> C --> D
+    A --> B --> P
+    P -- 继续 --> C --> HB --> FZF --> D
+    P -- 取消 --> Q
     D -- 已存在 --> F
     D -- 不存在 --> E --> F
-    F --> T --> G --> H
+    F --> T --> G --> CMD --> H
     H -- 是 --> I --> K
     H -- 否 --> J --> K
     K --> L
@@ -347,13 +350,14 @@ sync_env.txt
 ```ini
 [JAVA]
 JAVA_VERSION=17
-JAVA_CANDIDATES=temurin@17,zulu@17,openjdk@17
+# 省略时，按 JAVA_VERSION 生成 Temurin、Zulu、OpenJDK 候选。
+# JAVA_CANDIDATES=temurin@17,zulu@17,openjdk@17
 
 [ANDROID]
 ANDROID_SDK_DEFAULT=$HOME/Library/Android/sdk
 
 [FLUTTER]
-# USE_FVM=true：PATH 兜底 + 交互式 shell 挂载按 .fvmrc 解析版本的 flutter()/dart()
+# USE_FVM=true：PATH 兜底 + 交互式 shell 挂载按 .fvmrc 解析版本的 flutter()/jdart()
 # FLUTTER_CANDIDATES：逗号分隔，按顺序取第一个真实存在的目录挂到 PATH
 USE_FVM=true
 FLUTTER_CANDIDATES=$HOME/fvm/default/bin,$HOME/development/flutter/bin
@@ -429,11 +433,11 @@ export JOBS_ALIAS_DRAG_AUTO_RESOLVE=true
 | orc / ORC | Indra OCR 图片／PDF 识别入口；工具及模型就绪后可离线，支持全部大小写组合 |
 | gif | 终端 / 全屏录制入口，基于 asciinema + agg / screencapture + ffmpeg 生成高质量 GIF / MP4 |
 | jrecord | 默认列出全部应用（含浏览器）的可录窗口，复核所选窗口身份，保存独立 MP4 |
-| jshot | 输入网址，保存网页整页 PNG。输出地址可输入或拖入，回车默认使用系统桌面 |
+| jshot | 粘贴浏览器地址（含 `file:///`）或拖入本地文件，保存浏览器内容的整页 PNG。输出位置可输入或拖入，回车默认使用系统桌面 |
 | simios | 检测完整 Xcode 环境并下载 / 补齐 iOS Simulator Runtime |
 | list | fzf 功能菜单总入口，展示可执行能力并分发到具体脚本 |
 | tunnel | 临时公开本地目录或 Web 服务，支持数字子域、后台保留、查看和结束共享 |
-| code | VS Code 命令行入口包装脚本，支持 `code .` 打开当前目录 |
+| jcode | VS Code 命令行入口包装脚本，支持 `jcode .` 打开当前目录 |
 | m5c | MD5 文件一致性比较工具，支持输入或拖入两个文件路径 |
 | jsplit / jmerge | 交互输入或拖入明确目标，校验后拆分文件或还原完整分卷组，默认保留来源文件 |
 | flat | URL 编码去乱码 / 解码工具，支持普通 URL Decode 和 `--plus` 表单编码模式 |
@@ -592,17 +596,19 @@ scripts/【MacOS】clean.command/【MacOS】clean.command
 clean
 ```
 
-执行效果：
+结果与范围如下。
 
-- 清空当前 zsh 会话里的历史记录。
-- 清空 `HISTFILE` 指向的历史文件，默认通常是 `~/.zsh_history`。
+- 快速预览 Xcode 六组，可让 Xcode 与 iOS 模拟器保持打开。已关机设备及所选构建产物在复检后处理。
+- `clean --scan-developer` 只读预览开发构建产物及可重建依赖的路径和占用。交互运行时在对应阶段输入 `s` 后回车可进入选择。
+
+- 经常规阶段确认后清空当前用户标准 `~/.zsh_history`。
 - 顺带清空 macOS `~/.zsh_sessions/*.history`、`~/.zsh_sessions/*.historynew` 里残留的会话历史。
 - 如果检测到 Homebrew，顺手执行 `brew cleanup` 清理旧版本包和缓存。
-- 删除当前用户 `Library/Caches` 内的文件、子目录和隐藏项，保留 `Caches` 目录本身。
+- 按选择和复检结果清理当前用户 `Library/Caches` 下的指定项目，保留根目录。
 - 清空当前终端可视区域。
 - 清空终端滚动缓冲区，也就是往上滚动时看到的旧输出。
 - 清屏效果按 Command+K 的目标处理：不是普通 `clear`，而是连 scrollback 一起清掉。
-- 执行后恢复原来的 `HISTSIZE` / `SAVEHIST` / `HISTFILE` 设置，因此后续新输入的命令仍然会正常记录历史。
+- 当前 shell 的历史记录设置继续生效。
 
 适合场景：
 
@@ -614,7 +620,7 @@ clean
 
 - `clean` 先展示清理范围，按回车继续，按 `Ctrl+C` 取消；非交互环境退出。
 - 用户缓存直接删除，不经过废纸篓。缓存入口为符号链接时跳过；无权限删除的项目记录日志并继续，应用后续可能重新生成缓存。
-- `brew cleanup` 只在检测到 `brew` 时执行；如果 Homebrew 不存在或清理失败，会跳过/忽略，不阻断清屏主流程。
+- `brew cleanup` 只在检测到 `brew` 时执行；Homebrew 缺失时跳过。失败记录并继续其他步骤，最后返回失败状态。
 - 旧历史一旦被清空，就不要指望通过方向键、`history`、`~/.zsh_history` 再找回来。
 - `clear` 只清当前可视区域，不清滚动缓冲；`clean` 使用 ANSI scrollback 清理序列和 iTerm2 ClearScrollback 扩展，目标效果对齐 Command+K。
 - 这里没有调用 `clear` 命令，因此不是普通 clear 的效果。
@@ -938,7 +944,7 @@ zsh/custom/【MacOS】git_behavior.zsh/【MacOS】git_behavior.zsh
 当前默认行为：
 
 - 路径显示修正只在交互式 zsh 生效，不写入全局 Git 配置，也不修改仓库 `.git/config`。
-- 终端里直接输入 `git` 时，会自动临时追加 `-c core.quotepath=false`，让 `git status`、`git diff --name-only`、`git ls-files` 等命令正常显示中文路径和 emoji 路径。
+- `git` 由 PATH 直接解析。`jgit` 会临时追加 `-c core.quotepath=false`，让 `jgit status`、`jgit diff --name-only` 和 `jgit ls-files` 等命令正常显示中文路径和 emoji 路径。
 - 字符集优先保持用户当前语言；只有 `LC_CTYPE` 缺少 UTF-8 语义时，才补成 `UTF-8`。
 
 临时关闭路径显示修正：
@@ -948,7 +954,7 @@ export JOBS_GIT_QUOTEPATH_FIX=false
 source ~/.zshrc
 ```
 
-网络策略由 [`jobs_git_network_strategy`](./scripts/_lib/jobs_git_network_strategy/README.md) 独立模块处理：`【MacOS】git_behavior.zsh/【MacOS】git_behavior.zsh` 把运行目录中的 `bin/` 加到 `PATH`，原有 `git` 函数继续负责中文路径修正。终端的 HTTP / HTTPS `clone`、`fetch`、`pull`、`ls-remote`、`push` 与 [**Sourcetree**](https://www.sourcetreeapp.com/) 对应操作使用同一入口；Sourcetree 须选择系统 Git，并指向该模块的 `bin/git`。
+终端使用 `jgit clone`、`jgit fetch`、`jgit pull`、`jgit ls-remote` 或 `jgit push` 显式启用 HTTP／HTTPS 动态选路。终端 `jgit` 与 [**Sourcetree**](https://www.sourcetreeapp.com/) 共用 [Git 选路模块](./scripts/_lib/jobs_git_network_strategy/README.md)。Sourcetree 继续通过明确指定该模块的 `bin/git` 使用选路。
 
 网络操作前动态读取当前 macOS HTTPS / HTTP / SOCKS 代理，默认优先验证并使用可达的系统代理；VPN 关闭或代理候选不可用时，再短时探测直连。两路均不可用时，单目标 HTTP(S) 推送默认等待网络恢复，重新探测后自动继续。可以取消任务，终端也可用 `JOBS_GIT_PUSH_WAIT_FOR_NETWORK=0` 在首次无线路时返回失败。选路后，原始 Git 业务命令只执行一次；代理只注入该次子进程，不保存全局 `http.proxy`，也不依赖 VPN 品牌或固定端口。TUN 接管由正常网络路径承接；可用 `JOBS_GIT_ROUTE_PRIORITY=direct` 改为直连优先。显式代理、空代理、旁路、认证 / 权限 / 证书错误及未支持的调用形式保持原行为；详细覆盖边界和验证入口见模块说明。
 
@@ -1174,7 +1180,10 @@ zsh/custom/【MacOS】local.zsh/【MacOS】local.zsh
 | `apk` | 构建 Flutter Android APK |
 | `ipa` | 构建 Flutter iOS IPA |
 | `config` | 打开配置文件目录，优先使用 Xcode |
-| `code` | 打开 VS Code，解决终端提示 `zsh: command not found: code` 的问题 |
+| `jcode` | 查找 VS Code 并打开指定目标 |
+| `jdart` | 按当前项目的 FVM 配置选择并运行 Dart |
+| `jgit` | 显式使用 Jobs 的 Git 中文路径显示与 HTTP／HTTPS 动态选路 |
+| `jdf` | 在局域网临时共享指定目录 |
 | `update` | 自动维护 Homebrew、FVM / Flutter、Node、Python、Ruby、CocoaPods 等模块，Dart Pub 缓存默认保留，前台可选修复 |
 | `install` | 新系统环境配置入口 |
 | `cor` | 颜色格式转换器，支持 HEX / RGB / RGBA / 0xAARRGGBB，带色块预览 |
@@ -1185,7 +1194,7 @@ zsh/custom/【MacOS】local.zsh/【MacOS】local.zsh
 | `orc` / `ORC` | 图片／PDF 的本地 OCR；无参数可输入或拖入路径，支持全部大小写组合，依赖和模型首次按需准备 |
 | `gif` | 终端 / 全屏录制并转为高质量 GIF / MP4，按回车默认录制当前终端，进入设置菜单可选择全屏录制 |
 | `jrecord` | 依赖体检及条件式自愈，用 fzf 搜索并选择一个应用窗口录制，保存独立 MP4；默认无声音，不覆盖已有输出 |
-| `jshot` | 交互输入网址，空输入或格式无效时继续询问。可输入或拖入保存目录或新的 PNG 路径 |
+| `jshot` | 交互输入浏览器地址或本地文件路径，空输入或格式无效时继续询问。可输入或拖入保存目录或新的 PNG 路径 |
 | `simios` | Xcode 升级后检测并下载 / 补齐 iOS Simulator Runtime |
 | `list` | 打开 fzf 功能菜单，集中展示可执行能力 |
 | `tunnel` | 启动、查看或停止 [ngrok 内网穿透](./scripts/【MacOS】tunnel.command/README.md) |
@@ -1225,11 +1234,11 @@ export JOBS_DART_CLI_COMPLETION_FILE="$HOME/.dart-cli-completion/zsh-config.zsh"
 ## <span id="jobs-toc-heading-33" data-jobs-toc="v2">九、注意事项 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 - 本项目主要面向 MacOS + zsh。
-- 自动安装 JDK 17 依赖 [**Homebrew**](https://brew.sh/)。
+- 按 `JAVA_VERSION` 自动安装 JDK 依赖 [**Homebrew**](https://brew.sh/)。
 - 替换 `~/.zshrc` 前会自动备份，但仍建议先确认当前配置没有重要未迁移内容。
 - `env.zsh` 和 `aliases.zsh` 是生成文件，不建议直接长期手改。
 - `zsh/custom/【MacOS】local.zsh/【MacOS】local.zsh` 是 Scripts 模块加载器；项目目录由显式参数、环境配置或当前工程发现，不需要修改 `Scripts/_lib/【MacOS】jobs_flutter_lib.zsh/【MacOS】jobs_flutter_lib.zsh` 中的机器路径；`flutter` 函数由 `Scripts/【MacOS】flutter_project.command/【MacOS】flutter_project.command` 加载。
-- `USE_FVM=true` 时，`env.zsh` 会在每次开启交互式 shell 时自动加载上面的 Flutter 模块：`flutter` / `dart` 按当前项目 `.fvmrc` 解析 SDK 版本；不在 FVM 项目内则回退到 `FLUTTER_CANDIDATES` 里第一个存在的目录（通常是 `~/fvm/default/bin`），再回退到 PATH 上的真实 `flutter`。FVM 项目内不需要再手动 `fvm flutter ...`。
+- `USE_FVM=true` 时，`env.zsh` 在交互式 Shell 中加载 `flutter` 和 `jdart`，按当前项目 `.fvmrc` 解析 SDK。项目外使用 PATH 中健康的对应 SDK，`FLUTTER_CANDIDATES` 提供候选路径。直接输入 `dart` 使用 PATH 中的原生 Dart。
 - `trs` 依赖 macOS 原生翻译能力；系统版本、语言资源和语言对支持情况会直接影响可用性。
 - 如果安装后没有立即生效，执行 `source ~/.zshrc`，或者重新打开终端。
 
@@ -1250,7 +1259,7 @@ jsplit 文件拆分入口 -> Scripts/【MacOS】split.command/【MacOS】split.c
 jmerge 分卷合并入口 -> Scripts/【MacOS】merge.command/【MacOS】merge.command / ~/.local/bin/jmerge
 flat URL 编码去乱码入口 -> Scripts/【MacOS】flat.command/【MacOS】flat.command / ~/.local/bin/flat
 dq App 打开修复入口 -> Scripts/【MacOS】dq.command/【MacOS】dq.command / ~/.local/bin/dq
-df 局域网目录共享入口 -> Scripts/【MacOS】df.command/【MacOS】df.command / ~/.local/bin/df
+jdf 局域网目录共享入口 -> Scripts/【MacOS】jdf.command/【MacOS】jdf.command / ~/.local/bin/jdf
 tunnel 内网穿透入口   -> Scripts/【MacOS】tunnel.command/【MacOS】tunnel.command / ~/.local/bin/tunnel
 clr Chrome 下载记录清理入口 -> Scripts/【MacOS】clr.command/【MacOS】clr.command / ~/.local/bin/clr
 终端默认行为         -> zsh/custom/【MacOS】shell_behavior.zsh/【MacOS】shell_behavior.zsh
@@ -1296,12 +1305,12 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 
 ### <span id="jobs-toc-heading-37" data-jobs-toc="v2">[【MacOS】install.command](./【MacOS】install.command/【MacOS】install.command)</span><!-- jobs-toc:heading-end -->
 
-> **目的：** 把本仓终端配置、环境声明和短命令部署到当前用户。
+> **目的：** 通过纯 Shell 原生脚本，把仓库 `scripts/` 下的脚本包、终端配置和环境声明部署到当前用户。
 
-* 阅读说明并确认，定位配置源目录，校验 `sync_env.txt` 和 `Sys/.zshrc`。
-* 解析环境声明，检查 Homebrew，再定向安装或升级 [**fzf**](https://formulae.brew.sh/formula/fzf) 并实际验证筛选。直接回车跳过 Homebrew 全局更新时，fzf 仍会单独维护。
-* 检查可运行的 JDK 17。缺失时可跳过，选择安装后须复检通过。依赖准备完成后再同步 `~/.JobsMacEnv` 与 `~/.local/bin`。
-* 同步环境核心、功能脚本及 zsh 配置，生成环境变量和短命令入口，清理约定的旧运行目录。
+* 阅读自述的「一、同步位置」和「二、流程」并确认，定位配置源目录，校验 `sync_env.txt` 和 `Sys/.zshrc`。
+* 解析环境声明后进行「Homebrew健康体检」，再实际验证 [**fzf**](https://formulae.brew.sh/formula/fzf) 的筛选能力。直接回车跳过 Homebrew 全局更新时，复用健康的 fzf。仅在 fzf 缺失或无法使用时安装或修复，复检通过后继续。
+* 检查 `JAVA_VERSION` 指定的 JDK 主版本，默认 17。缺失时可跳过，选择安装后须复检通过。依赖准备完成后再同步 `~/.JobsMacEnv` 与 `~/.local/bin`。
+* 同步环境核心及 zsh 配置，将完整脚本包部署到 `~/.JobsMacEnv/Scripts/`，将快捷命令安装到 `~/.local/bin/`，清理约定的旧运行目录。功能脚本可直接运行，也可通过 `list` 查询后运行。
 * 按提示决定是否替换用户启动配置，并输出重载方式。
   * 输入大写 `YES` 先备份再替换，直接回车立即替换，输入其它内容跳过。已有终端可手动重新加载配置。
 
@@ -1505,7 +1514,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
   * 无参数使用 `~/.zshrc`；相对路径放在用户目录下，绝对路径保持原值。
 * 优先使用已安装 Xcode 打开，未安装则使用 TextEdit；修改由用户保存。
 
-### <span id="jobs-toc-heading-60" data-jobs-toc="v2">[【MacOS】code.command](./scripts/【MacOS】code.command/【MacOS】code.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-60" data-jobs-toc="v2">[【MacOS】jcode.command](./scripts/【MacOS】jcode.command/【MacOS】jcode.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 发现本机 Visual Studio Code 命令并转交参数。
 
@@ -1557,7 +1566,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
   * `--dry-run` 只预览；`--open` 在处理后尝试打开目标。
 * 汇总处理结果，不修改系统全局 Gatekeeper 设置。
 
-### <span id="jobs-toc-heading-65" data-jobs-toc="v2">[【MacOS】df.command](./scripts/【MacOS】df.command/【MacOS】df.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-65" data-jobs-toc="v2">[【MacOS】jdf.command](./scripts/【MacOS】jdf.command/【MacOS】jdf.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 用 dufs 与 Caddy 临时共享所选本地目录。
 

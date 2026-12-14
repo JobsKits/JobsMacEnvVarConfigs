@@ -3,8 +3,10 @@
 require 'minitest/autorun'
 require 'tmpdir'
 require 'fileutils'
+require 'json'
 require 'open3'
 require 'pty'
+require 'shellwords'
 require 'timeout'
 
 class CacheScopeTests < Minitest::Test
@@ -58,7 +60,7 @@ class CacheScopeTests < Minitest::Test
   end
 
   def test_runtime_without_confirmation_does_not_create_logs
-    fixtures(nil, scripts: [TERMINAL]) do |home, temp, _cache, definitions|
+    fixtures do |home, temp, _cache, definitions|
       out, err, status = run_runtime(home, temp, definitions, <<~'ZSH')
         JOBS_CLEAN_CONFIRMED=0
         jobs_clean_prepare_runtime
@@ -68,8 +70,8 @@ class CacheScopeTests < Minitest::Test
     end
   end
 
-  def test_runtime_logs_are_private_unique_and_preserve_existing_files
-    fixtures(nil, scripts: [TERMINAL]) do |home, temp, _cache, definitions|
+  def test_runtime_lock_spans_cleanup_and_logs_remain_private_and_unique
+    fixtures do |home, temp, _cache, definitions|
       sentinel = File.join(temp, 'keep.log')
       File.write(sentinel, 'keep existing log')
       %w[JobsClean.XXXXXXXX JobsDiskSpaceCleanup.XXXXXXXX.log].each do |name|
@@ -77,15 +79,26 @@ class CacheScopeTests < Minitest::Test
       end
       out, err, status = run_runtime(home, temp, definitions, <<~'ZSH')
         umask 000
-        JOBS_CLEAN_CONFIRMED=1
-        jobs_clean_prepare_runtime || exit $?
-        first_log="$LOG_FILE"
-        print -r -- 'first run retained' > "$first_log"
-        jobs_clean_prepare_runtime || exit $?
-        printf '%s\n%s\n' "$first_log" "$LOG_FILE"
+        jobs_clean_confirm_start() { return 0; }
+        jobs_clean_run_xcode_stage() { return 0; }
+        jobs_clean_run_emulator_stage() { return 0; }
+        jobs_clean_run_developer_stage() { return 0; }
+        show_script_intro_and_wait() { JOBS_CLEAN_CONFIRMED=1; }
+        clean() {
+          [[ -d "$JOBS_DISK_CLEAN_LOCK" && -f "$JOBS_DISK_CLEAN_LOCK/pid" ]] || return 90
+          (jobs_clean_prepare_runtime > /dev/null 2>&1) && return 91
+          printf 'TEST_LOG:%s\n' "$LOG_FILE"
+          if [[ "$run_label" == first ]]; then
+            print -r -- 'first run retained' > "$LOG_FILE"
+          fi
+        }
+        for run_label in first second; do
+          jobs_clean_run_stages || exit $?
+          [[ ! -e "$TMPDIR/JobsDiskSpaceCleanup-${UID}.lock" ]] || exit 92
+        done
       ZSH
       assert status.success?, out + err
-      logs = out.lines.map(&:strip)
+      logs = out.lines.grep(/^TEST_LOG:/).map { |line| line.delete_prefix('TEST_LOG:').chomp }
       assert_equal 2, logs.size
       refute_equal logs[0], logs[1]
       logs.each do |path|
@@ -101,21 +114,20 @@ class CacheScopeTests < Minitest::Test
   end
 
   def test_runtime_log_creation_failure_stops_before_regular_cleanup
-    fixtures(nil, scripts: [TERMINAL]) do |home, temp, _cache, definitions|
+    fixtures do |home, temp, _cache, definitions|
       missing_temp = File.join(temp, '不存在 临时目录')
       out, err, status = run_runtime(home, missing_temp, definitions, <<~'ZSH')
         jobs_clean_confirm_start() { return 0; }
         jobs_clean_run_xcode_stage() { return 0; }
+        jobs_clean_run_emulator_stage() { return 0; }
+        jobs_clean_run_developer_stage() { return 0; }
         show_script_intro_and_wait() { JOBS_CLEAN_CONFIRMED=1; }
         jobs_clean_run_regular_stage() { print -r -- 'unexpected cleanup'; }
         jobs_clean_run_stages
-        result=$?
-        printf 'LOG:<%s>\n' "$LOG_FILE"
-        exit "$result"
       ZSH
       assert_equal 1, status.exitstatus, out + err
-      assert_includes err, '无法在临时目录创建清理日志'
-      assert_includes out, 'LOG:<>'
+      assert_includes err, '无法在临时目录创建本轮日志'
+      assert_includes err, missing_temp
       refute_includes out, 'unexpected cleanup'
       refute File.exist?(missing_temp)
     end
@@ -137,24 +149,25 @@ class CacheScopeTests < Minitest::Test
 
   def test_emulator_stage_failure_survives_regular_cleanup_and_cancel_stops_it
     [1, 130].each do |emulator_code|
-      fixtures(nil, scripts: [TERMINAL]) do |home, temp, _cache, definitions|
+      fixtures do |home, temp, _cache, definitions|
         out, err, status = run_runtime(home, temp, definitions, <<~ZSH)
           jobs_clean_confirm_start() { print confirmed; }
           jobs_clean_xcode_stage() { print xcode; }
           jobs_clean_emulator_stage() { print emulator; return #{emulator_code}; }
+          jobs_clean_developer_stage() { print developer; }
           show_script_intro_and_wait() { print regular_confirmed; }
           jobs_clean_prepare_runtime() { print runtime_prepared; }
           clean() { print regular_executed; }
           warn_echo() { print -r -- "$1"; }
-          jobs_clean_main
+          jobs_clean_run_stages
         ZSH
         assert_equal emulator_code, status.exitstatus, out + err
         assert_equal %w[confirmed xcode emulator], out.lines.first(3).map(&:chomp)
         if emulator_code == 130
           refute_includes out, 'regular_confirmed'
         else
-          assert_equal %w[regular_confirmed runtime_prepared regular_executed], out.lines[3, 3].map(&:chomp)
-          assert_includes out, '模拟器阶段退出码 1'
+          assert_equal %w[developer regular_confirmed runtime_prepared regular_executed], out.lines[3, 4].map(&:chomp)
+          assert_includes out, '模拟器 1'
         end
       end
     end
@@ -196,6 +209,25 @@ class CacheScopeTests < Minitest::Test
       assert status.success?, out + err
       assert_equal 7, Dir.children(cache).size
       assert_includes out + err, '源码、依赖或SDK标记'
+    end
+  end
+
+  def test_regular_cache_selection_cannot_bypass_developer_stage
+    fixtures do |home, temp, cache, definitions|
+      protected_paths = ['com.apple.dt.Xcode', 'CocoaPods', '自定义工具缓存/Gradle/caches/modules-2'].map do |name|
+        directory = File.join(cache, name)
+        FileUtils.mkdir_p(directory)
+        File.join(directory, 'payload').tap { |file| File.write(file, 'keep') }
+      end
+      ordinary = File.join(cache, '普通缓存')
+      File.write(ordinary, 'remove')
+      out, err, status = run_code(home, temp, definitions, <<~'ZSH')
+        export GRADLE_USER_HOME="$HOME/Library/Caches/自定义工具缓存/Gradle"
+        jobs_clean_user_caches
+      ZSH
+      assert status.success?, out + err
+      refute File.exist?(ordinary)
+      protected_paths.each { |file| assert_equal 'keep', File.read(file) }
     end
   end
 
@@ -358,7 +390,7 @@ class CacheScopeTests < Minitest::Test
       assert_equal 'keep', File.read(File.join(changed, 'original'))
       assert_equal "fresh\n", File.read(File.join(changed, 'new'))
       refute File.exist?(recoverable)
-      assert_includes out + err, '重新运行 clean、选择并确认当前范围'
+      assert_includes out + err, '重新运行清理、选择并确认当前范围'
       refute_includes out + err, '清理已完成'
     end
   end
@@ -473,6 +505,133 @@ class CacheScopeTests < Minitest::Test
         assert_equal expected[0], status.exitstatus, transcript
         assert_equal expected[1], selected, transcript
       end
+    end
+  end
+
+  def harmony_log_fixture(home, name)
+    instance = File.join(home, name)
+    logs = File.join(instance, 'logs')
+    FileUtils.mkdir_p(logs)
+    File.write(File.join(instance, 'config.ini'), "name=#{name}\n")
+    File.write(File.join(logs, 'emulator.log'), name)
+    { name: name, uuid: "uuid-#{name}", instancePath: instance, logPath: logs, isRunning: false }
+  end
+
+  def harmony_tool_fixture(home, source, instances)
+    directory = File.join(home, source)
+    FileUtils.mkdir_p(directory)
+    rows = File.join(directory, 'rows.json')
+    File.write(rows, JSON.generate(instances))
+    executable = File.join(directory, 'Emulator')
+    File.write(executable, <<~SH)
+      #!/bin/sh
+      if [ "$1" = -help ]; then
+        printf '%s\\n' 'usage: Emulator -list -details'
+        exit 0
+      fi
+      printf '%s\\n' #{Shellwords.escape(source)} >> "$TMPDIR/emulator-probes"
+      exec /bin/cat #{Shellwords.escape(rows)}
+    SH
+    File.chmod(0o700, executable)
+    executable
+  end
+
+  def run_harmony_selector(home, temp, definitions, sources, steps)
+    script = <<~'ZSH'
+      source "$1"
+      /bin/stty rows 30 columns 150
+      unset HARMONY_EMULATOR_BIN
+      jobs_emulator_platform_stage harmony "$(print -rl -- "${@:2}")"
+    ZSH
+    transcript = +''.b
+    offset = 0
+    result = nil
+    finished = false
+    env = { 'HOME' => home, 'TMPDIR' => temp, 'TERM' => 'xterm-256color', 'NO_COLOR' => '1' }
+    PTY.spawn(env, '/bin/zsh', '-f', '-c', script, '--', definitions, *sources) do |reader, writer, pid|
+      begin
+        Timeout.timeout(14) do
+          loop do
+            transcript << reader.readpartial(4096)
+            next if steps.empty?
+
+            markers, keys, check = steps.first
+            chunk = transcript.byteslice(offset..-1)
+            next unless markers.all? { |marker| chunk.include?(marker.b) }
+
+            check&.call
+            writer.write(keys)
+            writer.flush
+            offset = transcript.bytesize
+            steps.shift
+          end
+        end
+      rescue EOFError, Errno::EIO
+        finished = true
+      rescue Timeout::Error
+        # 回收停在提示页的夹具，保留终端输出供断言诊断。
+      ensure
+        unless finished
+          begin
+            Process.kill('TERM', pid)
+          rescue Errno::ESRCH
+            # 允许子进程在收尾前自行退出。
+          end
+        end
+        _, result = Process.wait2(pid)
+      end
+    end
+    display = transcript.force_encoding(Encoding::UTF_8).scrub
+    assert steps.empty?, "未到达 #{steps.first&.first.inspect}\n#{display.lines.last(12).join}"
+    assert result.success?, display
+  end
+
+  def test_harmony_fzf_selects_all_sources_and_returns_before_deleting
+    skip 'fzf unavailable' unless system('/bin/zsh', '-c', 'command -v fzf >/dev/null')
+    script = File.expand_path(ENV.fetch('JOBS_CLEAN_TEST_SCRIPT', TERMINAL))
+    fixtures(nil, scripts: [script]) do |home, temp, _cache, definitions|
+      alpha = harmony_log_fixture(home, 'Alpha')
+      beta = harmony_log_fixture(home, 'Beta')
+      shared = harmony_log_fixture(home, 'Shared')
+      first = harmony_tool_fixture(home, 'Tool-A', [alpha, shared])
+      second = harmony_tool_fixture(home, 'Tool-B', [beta, shared])
+      alpha_log, beta_log, shared_log = [alpha, beta, shared].map { |row| File.join(row.fetch(:logPath), 'emulator.log') }
+      probes = File.join(temp, 'emulator-probes')
+      scan = ['是否扫描 鸿蒙模拟器日志']
+      sources_menu = ['DevEco Emulator >', '4/4 (0)']
+      all_files_menu = ['鸿蒙模拟器日志 >', '5/5 (0)']
+      second_tool_files_menu = ['鸿蒙模拟器日志 >', '4/4 (0)']
+      review = ['确认仅清理以上鸿蒙模拟器日志']
+
+      run_harmony_selector(home, temp, definitions, [first, second], [
+        [scan, "\r"],
+        [sources_menu, ' '],
+        [all_files_menu, ' '],
+        [review, "稍后\e[D", -> {
+          selected = Dir.glob(File.join(temp, 'JobsEmulatorCleanup.*/selected.txt')).flat_map { |path| File.readlines(path, chomp: true) }
+          assert_equal [alpha_log, beta_log, shared_log].sort, selected.sort
+          assert_equal %w[Tool-A Tool-B], File.readlines(probes, chomp: true)
+          assert [alpha_log, beta_log, shared_log].all? { |path| File.exist?(path) }
+        }],
+        [all_files_menu, "\e[D"],
+        [sources_menu, "\e[D"],
+        [scan, "\r"],
+        [sources_menu, "\e[B\e[B\e[B "],
+        [second_tool_files_menu, "\e[B\e[B\r\e[B "],
+        [review, "\r", -> {
+          selected = Dir.glob(File.join(temp, 'JobsEmulatorCleanup.*/selected.txt')).max_by { |path| File.mtime(path) }
+          assert_equal [beta_log], File.readlines(selected, chomp: true)
+          assert_equal %w[Tool-A Tool-B Tool-B], File.readlines(probes, chomp: true)
+          assert [alpha_log, beta_log, shared_log].all? { |path| File.exist?(path) }
+        }]
+      ])
+
+      assert File.exist?(alpha_log)
+      refute File.exist?(beta_log)
+      assert File.exist?(shared_log)
+      rechecks = File.readlines(probes, chomp: true).drop(3)
+      assert_operator rechecks.size, :>=, 2
+      assert_equal ['Tool-B'], rechecks.uniq
     end
   end
 end

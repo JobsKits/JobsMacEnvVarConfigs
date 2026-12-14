@@ -528,7 +528,8 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -537,12 +538,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -1333,6 +1349,10 @@ _jobs_python_confirm_required() {
     _jobs_python_note "✖ $1；需要在终端确认后重试，未执行安装或修复。"
     return 1
   fi
+  if [[ "${JOBS_LIST_PARENT_MENU:-}" == list ]]; then
+    _jobs_python_note "ℹ $1"
+    return 0
+  fi
   print -u2 -n -r -- "$(jobs_prompt_render "➤ $1；直接回车执行，任意非空输入（含空格）取消：")"
   if ! IFS= read -r answer || [[ -n "$answer" ]]; then
     _jobs_python_note '✖ 已取消，停止当前流程。'
@@ -1540,7 +1560,9 @@ _jobs_python_prepare_brew() {
       _jobs_python_note '✖ 缺少健康 Homebrew；请在终端确认环境准备，未执行安装。'
       return 1
     fi
-    _jobs_python_require_clt_for_install || return 1
+    if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
+      _jobs_python_require_clt_for_install || return 1
+    fi
     jobs_brew_choose_installation || return 1
     case "${JOBS_HOMEBREW_INSTALL_MODE:-}" in
       system) jobs_brew_install_system || return $? ;;
@@ -1550,21 +1572,84 @@ _jobs_python_prepare_brew() {
     installed=installed
   fi
   jobs_brew_activate "$installed" || { _jobs_python_note '✖ Homebrew 激活或健康检查失败。'; return 1; }
+  if [[ "${JOBS_LIST_PARENT_MENU:-}" == list ]] && _jobs_python_has_authorization; then
+    return 0 # 只准备本功能所需公式，已有健康 Python 时不刷新全局公式。
+  fi
   if _jobs_python_has_authorization; then
     _jobs_python_update_brew_once || return 1
   else
     _jobs_python_note 'ℹ 当前未获得终端确认，仅只读检查已有 Homebrew / Python，不更新或安装。'
   fi
 }
-# 更新 Homebrew 后只处理业务指定的 Python 公式，并立即复检。
+# 从 Homebrew 目录选择声明兼容、仍可安装的正式公式。
+_jobs_select_brew_runtime_formula() {
+  emulate -L zsh
+  local family="$1" minimum="$2" maximum="$3" catalog formula metadata
+  local -a formulas
+  formulas=("$family")
+  catalog="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" formulae)" || return 1
+  for formula in "${(@f)catalog}"; do
+    if [[ "$formula" =~ "^${family}@[0-9]+(\.[0-9]+)?$" ]]; then
+      formulas+=("$formula")
+    fi
+  done
+  metadata="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" info --json=v2 --formula "${formulas[@]}")" || return 1
+  print -r -- "$metadata" | /usr/bin/osascript -l JavaScript -e '
+    ObjC.import("Foundation");
+    function compare(left, right) {
+      const a = left.split(".").map(Number);
+      const b = right.split(".").map(Number);
+      for (let i = 0; i < 3; i++) {
+        const difference = (a[i] || 0) - (b[i] || 0);
+        if (difference) return difference;
+      }
+      return 0;
+    }
+    function run(args) {
+      const [family, minimum, maximum] = args;
+      const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+      const text = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
+      const allowed = new RegExp("^" + family + "(@[0-9]+(\\.[0-9]+)?)?$");
+      const choices = JSON.parse(text).formulae.filter(formula => {
+        const stable = formula.versions && formula.versions.stable;
+        return allowed.test(formula.name) && formula.full_name === formula.name &&
+          !formula.disabled && !formula.deprecated &&
+          typeof stable === "string" && /^\d+\.\d+\.\d+$/.test(stable) &&
+          compare(stable, minimum) >= 0 && (!maximum || compare(stable, maximum) < 0);
+      });
+      choices.sort((a, b) => compare(b.versions.stable, a.versions.stable));
+      if (!choices.length) throw Error("No compatible stable Homebrew formula: " + family);
+      return choices[0].name;
+    }
+  ' "$family" "$minimum" "$maximum"
+}
+# 优先复用 Homebrew 的当前 Python 或其它已装的兼容公式。
+_jobs_python_find_installed_formula() {
+  emulate -L zsh
+  local minimum="$1" maximum="$2" installed formula result=0
+  installed="$(HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" list --formula -1 2>/dev/null)" || installed=''
+  for formula in python "${(@f)installed}"; do
+    [[ "$formula" =~ '^python(@[0-9]+\.[0-9]+)?$' ]] || continue
+    result=0
+    _jobs_python_find_formula_python "$minimum" "$formula" "$maximum" || result=$?
+    (( result != 0 )) || return 0
+    (( result != 4 )) || return 4
+  done
+  return 1
+}
+# 解析兼容的 Python 公式，定向准备后立即复检。
 jobs_python_ensure() {
   emulate -L zsh
-  local minimum="${1:-}" formula="${2:-python@3.13}" maximum="${3:-}"
+  local minimum="${1:-}" formula="${2:-python}" maximum="${3:-}"
   local probe_code=0 action=install installed_versions=""
   unset JOBS_PYTHON_BIN
   _jobs_python_validate_arguments "$minimum" "$formula" "$maximum" || return 1
   _jobs_python_prepare_brew || return 1
-  _jobs_python_find_formula_python "$minimum" "$formula" "$maximum" || probe_code=$?
+  if [[ "$formula" == python ]]; then
+    _jobs_python_find_installed_formula "$minimum" "$maximum" || probe_code=$?
+  else
+    _jobs_python_find_formula_python "$minimum" "$formula" "$maximum" || probe_code=$?
+  fi
   (( probe_code != 0 )) || return 0
   if ! _jobs_python_has_authorization; then
     _jobs_python_note "✖ $formula 不满足 Python $minimum${maximum:+ 至小于 $maximum}；无交互确认，停止。"
@@ -1573,6 +1658,19 @@ jobs_python_ensure() {
   if (( probe_code == 4 )); then
     _jobs_python_note '✖ Python 或公式路径归属异常，停止；不覆盖外部解释器。'
     return 1
+  fi
+  if [[ "$formula" == python ]]; then
+    formula="$(_jobs_select_brew_runtime_formula python "$minimum" "$maximum")" || {
+      _jobs_python_note "✖ 无法解析兼容的 Homebrew Python $minimum${maximum:+ 至小于 $maximum}。"
+      return 1
+    }
+    probe_code=0
+    _jobs_python_find_formula_python "$minimum" "$formula" "$maximum" || probe_code=$?
+    (( probe_code != 0 )) || return 0
+    if (( probe_code == 4 )); then
+      _jobs_python_note '✖ Python 或公式路径归属异常，停止；不覆盖外部解释器。'
+      return 1
+    fi
   fi
   if (( probe_code == 5 )); then
     _jobs_python_note "✖ $formula 的 Python 版本高于业务允许范围（须小于 $maximum）；停止，不尝试无效升级。"
@@ -1679,7 +1777,7 @@ jobs_envflat_python_preflight() {
       fi
       ;;
   esac
-  jobs_python_ensure 3.11 python@3.13
+  jobs_python_ensure 3.11
 }
 
 jobs_intro_style() {
@@ -1924,7 +2022,11 @@ interactive_loop() {
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
   print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- "Python 环境：确认后更新 Homebrew；缺失时选择安装路径，Python 不满足要求才修复。" | jobs_intro_style body
+  if [[ "${JOBS_LIST_PARENT_MENU:-}" == list ]]; then
+    print -r -- 'Python 环境：确认后检查 Homebrew 和 Python，仅在本功能所需依赖缺失或损坏时补齐。' | jobs_intro_style body
+  else
+    print -r -- "Python 环境：确认后更新 Homebrew；缺失时选择安装路径，Python 不满足要求才修复。" | jobs_intro_style body
+  fi
   print -r -- '脚本名称：【MacOS】flat.command' | jobs_intro_style title
   print -r -- '核心用途：执行“flat”对应的自动化任务。' | jobs_intro_style body
   print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body

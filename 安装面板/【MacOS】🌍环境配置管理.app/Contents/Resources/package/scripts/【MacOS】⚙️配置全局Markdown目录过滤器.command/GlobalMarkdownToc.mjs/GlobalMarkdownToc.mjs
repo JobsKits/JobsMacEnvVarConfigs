@@ -939,8 +939,37 @@ function quote(value) {
   return "'" + normalized.replaceAll("'", "'\\''") + "'";
 }
 
+// Use a known stable launcher only when it resolves to this exact Node executable.
+function persistentNodeExecutable(executable = process.execPath, platform = process.platform, environment = process.env) {
+  const candidates = [];
+  const hostPath = platform === 'win32' ? path.win32 : path.posix;
+  if (platform === 'win32') {
+    const locations = [[environment.NVM_SYMLINK, 'node.exe'],
+      [environment.ProgramW6432, 'nodejs', 'node.exe'], [environment.ProgramFiles, 'nodejs', 'node.exe']];
+    for (const [directory, ...suffix] of locations) {
+      if (directory && hostPath.parse(directory).root.length > 1) candidates.push(hostPath.join(directory, ...suffix));
+    }
+  } else {
+    const keg = executable.match(/^(.*)\/Cellar\/(node(?:@[0-9]+)?)\/[^/]+\/bin\/node$/);
+    if (keg) {
+      const [, prefix, formula] = keg;
+      candidates.push(hostPath.join(prefix, 'opt', formula, 'bin', 'node'));
+      if (formula === 'node') candidates.push(hostPath.join(prefix, 'bin', 'node'));
+    }
+  }
+  const resolved = fs.realpathSync(executable);
+  for (const candidate of candidates) {
+    try {
+      if (fs.realpathSync(candidate) === resolved) return candidate;
+    } catch { /* The stable launcher may not be installed. */ }
+  }
+  return executable;
+}
+
 function nodeExecutable() {
-  // Prefer the stable Homebrew/PATH link over a versioned Cellar path.
+  const stable = persistentNodeExecutable();
+  if (stable !== process.execPath) return stable;
+  // Retain an existing PATH launcher for non-Homebrew distributions.
   const candidates = (process.env.PATH || '').split(path.delimiter)
     .filter(Boolean).map(directory => path.resolve(directory, process.platform === 'win32' ? 'node.exe' : 'node'));
   for (const candidate of candidates) {

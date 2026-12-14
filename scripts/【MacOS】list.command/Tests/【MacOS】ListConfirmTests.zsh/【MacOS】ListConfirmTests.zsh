@@ -568,11 +568,11 @@ print -r -- "BUSINESS_RAN:${answer:-}"
 CHILD
   chmod +x "$TEST_ROOT/child.zsh"
 }
-# 只提取有通用初始确认的功能；录屏和网页截图使用独立交互。
+# 只提取有通用初始确认的功能；排除各自拥有交互门禁的入口及自动执行的 update。
 write_intro_fixtures() {
   local name source_file intro_function
   local -a names
-  names=("${(@f)$(/usr/bin/awk -F '\t' '$4 == "script" && $5 !~ /^【MacOS】(jrecord|jshot)\.command$/ { print $5 }' "$LIST_FILE" | sort -u)}")
+  names=("${(@f)$(/usr/bin/awk -F '\t' '$4 == "script" && $5 !~ /^【MacOS】(jrecord|jshot|frun|update)\.command$/ { print $5 }' "$LIST_FILE" | sort -u)}")
   mkdir -p "$TEST_ROOT/all-intros"
   GATE_COUNT=0
   for name in "${names[@]}"; do
@@ -583,7 +583,7 @@ write_intro_fixtures() {
     case "$name" in
       【MacOS】pods.command) intro_function=show_readme_and_block ;;
       【MacOS】dq.command) intro_function=show_script_intro ;;
-      【MacOS】df.command) intro_function=jobs_df_show_readme_and_wait ;;
+      【MacOS】jdf.command) intro_function=jobs_df_show_readme_and_wait ;;
     esac
     cat "$TEST_ROOT/helper.zsh" "$TEST_ROOT/display-stubs.zsh" > "$TEST_ROOT/all-intros/$name.zsh"
     extract_function "$source_file" "$intro_function" >> "$TEST_ROOT/all-intros/$name.zsh"
@@ -609,6 +609,7 @@ parse_arguments(){ :; }
 close_trace_noise(){ :; }
 print_divider(){ :; }
 jobs_dq_print_usage(){ :; }
+jobs_clean_prepare_line_prompt(){ REPLY="$1"; }
 jobs_update_parse_entry_arguments(){ :; }
 jobs_update_parse_args(){ :; }
 jobs_update_prepare_display(){ :; }
@@ -707,6 +708,8 @@ proc check {fixture name mode keys expected prompt business} {
 }
 check $fixture left list "\033\[D" 20 "返回功能菜单" 0
 check $fixture ss3 list "\033OD" 20 "返回功能菜单" 0
+check $fixture modified_left list "\033\[1;5D" 20 "返回功能菜单" 0
+check $fixture left_with_queued_enter list "\033\[D\r" 20 "返回功能菜单" 0
 check $fixture enter list "\r" 0 "返回功能菜单" 1
 check $fixture esc list "\033" 130 "返回功能菜单" 0
 check $fixture ctrl_c list "\003" 130 "返回功能菜单" 0
@@ -765,18 +768,22 @@ foreach kind {script jrecord format function} {
     timeout {puts stderr "FAIL $kind child confirm"; exit 1}
     eof {puts stderr "FAIL $kind child eof"; exit 1}
   }
-  send -- "\033\[D"
+  send -- "\033\[D\r"
   expect {
     -exact "BUSINESS_RAN" {puts stderr "FAIL $kind business ran"; exit 1}
     -exact "按回车返回菜单" {puts stderr "FAIL $kind extra confirmation"; exit 1}
-    -exact "MENU_FRAME:2" {}
-    timeout {puts stderr "FAIL $kind parent redraw"; exit 1}
-  }
-  expect {
     -exact "CHILD TEST" {}
     timeout {puts stderr "FAIL $kind second rendered item"; exit 1}
     eof {puts stderr "FAIL $kind second render eof"; exit 1}
   }
+  set timeout 1
+  expect {
+    -exact "返回功能菜单" {puts stderr "FAIL $kind queued Enter reopened child"; exit 1}
+    -exact "BUSINESS_RAN" {puts stderr "FAIL $kind queued Enter ran business"; exit 1}
+    eof {puts stderr "FAIL $kind menu closed after return"; exit 1}
+    timeout {}
+  }
+  set timeout 8
   send -- "\033"
   set done 0
   expect {
@@ -795,7 +802,7 @@ run_navigation_tests() {
   /usr/bin/expect "$TEST_ROOT/check.exp" "$TEST_ROOT/child.zsh" | tee -a "$LOG_FILE" || exit 1
   /usr/bin/expect "$TEST_ROOT/all-intros.exp" "$TEST_ROOT/all-intros" | tee -a "$LOG_FILE" || exit 1
   JOBS_TEST_FZF_BIN="$FZF_BIN" /usr/bin/expect "$TEST_ROOT/parent.exp" "$TEST_ROOT" | tee -a "$LOG_FILE" || exit 1
-  print -r -- "PASS: 7项按键/来源、${GATE_COUNT}个生产自述和4类真实fzf父层返回；日志：$LOG_FILE"
+  print -r -- "PASS: 9项按键/来源、${GATE_COUNT}个生产自述和4类真实fzf父层返回；日志：$LOG_FILE"
 }
 # 先确认测试范围，再构造隔离夹具并执行真实PTY交互。
 main() {

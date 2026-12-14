@@ -32,7 +32,9 @@ Homebrew 发现和健康检查封装在当前脚本内部，不依赖外置模�
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、功能 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-启动后先显示完整内置自述，等待回车后才询问是否进入 Xcode 清理。选择进入后，先检查 Xcode 和 xcodebuild 是否已退出，再扫描。发现 Xcode 或 xcodebuild 时，先显示进程路径和 PID。回车为本轮授权，只向身份复核一致的本用户进程发送 `TERM`，然后重新检查。再出现进程时会重新询问。其他用户的进程仍会阻止该阶段扫描。任意字符后回车跳过开发清理，EOF／`Ctrl+C` 取消整轮。主动结束可能丢失未保存内容或中断构建。Xcode 阶段在同一临时目录下由系统锁串行执行；正常退出或强制结束后，系统都会释放持有状态。新版遗留的兼容链接可以接管，无法确认归属的旧版锁会保留并显示具体路径。Device Support、Simulators、SwiftUI Previews、DerivedData、Archives、Caches 六组分别通过 fzf 选择，第一项及默认焦点为“清理当前组全部”，下面可以单选／多选真实子项，展示最终范围后，左方向键 `←` 返回六组重新选择，回车确认才执行。以下六类既有能力继续保留；其中失效模拟器统一由前置组选择，其它常规步骤在开发阶段后执行：
+启动后显示完整自述。按回车进入阶段选择，再按回车扫描 Xcode 六组。Finder 磁盘菜单和终端 `clean` 采用相同的清理流程。无须退出 Xcode、`xcodebuild` 或 iOS 模拟器。预览先按实际磁盘占用统计候选，只为选中的项目生成清理前复检清单。单个模拟器设备集查询失败时，其它已扫描分组仍可选择。Device Support、Simulators、SwiftUI Previews、DerivedData、Archives、Caches 分组使用 fzf，选完后查看准确范围，回车确认。左方向键 `←` 返回重选。Xcode 阶段使用系统文件锁串行执行，进程退出后自动释放，无法确认身份的旧锁保留。常规步骤在开发阶段后独立确认。
+
+预览分别显示可清理数量和受保护设备数量。正在运行或切换状态的设备按分组列出名称、UUID 和当前状态，由脚本保留。出现这些设备时，默认按回车沿用本次扫描。若要把其中某台列入候选，先手动关闭该设备，再输入 `R` 或 `r` 后回车重新扫描六组。可以重复扫描，脚本不会主动关闭模拟器。六组都没有选中项目时，明确显示本阶段没有执行清理。
 
 - 清空 zsh 历史和 `zsh_sessions` 残留。
 - 将 Spotlight 已收录的 iPhone、Apple TV、Apple Watch 和 Apple Vision 构建 App 移入废纸篓，从文件源头清理带禁止标记、无法在 [**macOS**](https://www.apple.com/macos/) 打开的图标。
@@ -41,22 +43,39 @@ Homebrew 发现和健康检查封装在当前脚本内部，不依赖外置模�
 - 检测到 [**Homebrew**](https://brew.sh/) 时执行 `brew cleanup`。
 - 枚举当前用户 `Library/Caches` 的实际候选，明确勾选、预检并核对最终范围后才清理，保留未选项和根目录。
 
-开发分组以当前用户 `Library/Developer` 为基准：
+开发分组扫描当前用户的 Xcode、CoreSimulator 数据及指定缓存和日志。
 
 | 分组 | 候选与处理 |
 | --- | --- |
-| Device Support | Xcode 的 iOS／watchOS／tvOS／macOS DeviceSupport 版本子项，确认后移除，后续调试可能重新准备。 |
-| Simulators | 正常设备和实体缺失的残留登记，按名字、状态、Runtime 与 UUID 区分；只处理选中的精确 UUID，不删除共享 Runtime。残留登记沿用备份／复检规则。 |
+| Device Support | Xcode 的 iOS／watchOS／tvOS／macOS／visionOS DeviceSupport 版本子项，确认后移除，后续调试可能重新准备。 |
+| Simulators | 已关机的完整设备与实体缺失的残留登记。选定后按 UUID 复检，只注销仍处于关机状态的设备。共享 Runtime 保留。 |
 | SwiftUI Previews | `Xcode/UserData/Previews/Simulator Devices` 的预览设备，使用其独立设备集。 |
 | DerivedData | `Xcode/DerivedData` 的实际子项，后续构建／索引可能重建。 |
 | Archives | `Xcode/Archives` 的具体归档，可恢复地移入私有废纸篓目录；未清空废纸篓前不计为立即释放容量。 |
-| Caches | `CoreSimulator/Caches/dyld` 的实际子项，确认后删除可再生缓存。 |
+| Caches | CoreSimulator dyld 子项、模拟器日志和 Xcode 服务的下载及测试报告缓存。 |
 
-fzf 首行默认当前组全部，↑／↓／Tab 移动，Enter 勾选／取消，Space 确认；每组还可跳过，Esc／← 中止整个运行。全部选择结束后展示精确清单，**回车确认清理，任意非空字符加回车跳过 Xcode 清理并进入常规流程**；EOF／`Ctrl+C` 中止整个运行。未选择的受管设备或构建输出不会被后续通用流程补清，失效模拟器登记也统一由前置 Simulators 组选择。实际执行前再次检查 Xcode 与 xcodebuild，仍在运行时回到同一询问，待匹配进程退出后才执行。路径／内容变化、链接或读取异常时保留对应内容并报告。普通失败仍进入常规清理，最后分别汇总两个阶段并保留失败退出码。
+fzf 首行默认当前组全部，↑／↓／Tab 移动，Enter 勾选／取消，Space 确认；每组还可跳过，Esc／← 中止整个运行。全部选择结束后展示精确清单，**回车确认清理，任意非空字符加回车跳过 Xcode 清理并进入常规流程**；EOF／`Ctrl+C` 中止整个运行。未选的受管设备、Xcode 专属缓存和构建输出按原范围保留。请先完成所选工程正在进行的构建、测试或调试。路径或内容变化、链接或读取异常时，脚本保留对应内容并报告。普通失败后可继续其它阶段，最终保留失败退出码。
 
 进入常规阶段前可选清理 Android 模拟器缓存和鸿蒙模拟器日志。Android 只处理已关机、没有已保存快照且登记可核对的 AVD 默认缓存镜像 `cache.img` 与 `cache.img.qcow2`。鸿蒙通过已安装的 DevEco Emulator 枚举，候选限于已关机实例的专用日志目录内的日志文件。发现对应环境才显示扫描提示。每组可跳过，选中后会显示完整路径，须单独确认，按 `←` 可返回重选。模拟器实例、已安装应用、用户数据、快照、自定义缓存，以及 SDK 与系统镜像均保留。[Android Emulator 命令行](https://developer.android.com/studio/run/emulator-commandline) · [DevEco Emulator 命令行](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-emulator-command-line/)
 
-如果当前 Homebrew 开启 tap trust 策略，脚本会在清理前自动信任已安装的 `leoafarias/fvm` tap，避免 `brew cleanup` 反复输出 `Skipping fvm: tap formula is not trusted` 警告。
+检测到多个 DevEco Emulator 时，可全选或勾选具体安装路径。使用 `HARMONY_EMULATOR_BIN` 指定工具时直接扫描该来源。每个候选的扫描与清理前复核均使用其原来源，同一个日志路径只保留一份。
+
+DevEco 来源列表、Android 缓存列表与鸿蒙日志列表都把「全选」放在第一行并默认聚焦，「跳过」放在第二行。用方向键或 Tab 移动，Enter 勾选或取消，Space 确认已勾选项。没有勾选时，Space 确认当前行。选择全选后使用本次完整候选，搜索仅用于定位。按 `←` 逐页返回本组实际显示过的上一页。最终范围确认返回候选列表，多来源的候选列表返回来源列表。只有一个来源时，候选列表直接返回扫描提示。清理前仍须查看准确路径并单独按回车确认，清理期间提前输入的文字或回车不会传给下一阶段。
+
+在「开发构建产物及可重建依赖」提示输入 `s` 后回车，以路径、占用和分组选择。直接回车跳过。以下候选在独立确认后处理：
+
+| 来源 | 范围 |
+| --- | --- |
+| iOS／SwiftPM | 可核对的工程构建目录、本地 DerivedData 和 SwiftPM `.build`，以及共享下载／制品缓存。 |
+| Android／Flutter | Gradle 构建和指定共享缓存，Flutter 的 `.dart_tool`、构建输出和平台临时目录。保留归档及 IPA，保留 SDK、模拟器数据和签名材料。 |
+| React Native 与前端 | 有项目描述和依赖锁文件的 `node_modules`，以及 npm 下载缓存。Metro 仅扫描位于用户目录中的临时缓存。 |
+| Dart／CocoaPods | Dart 公共源的可重新下载缓存和 CocoaPods 下载缓存，工程内的 Pods 和 Dart 私有源缓存保留。 |
+
+默认扫描用户目录中的 `Documents/GitHub`、`Developer`、`Projects`、`Code`、`src` 与 `AndroidStudioProjects`，每个目录下最多七层。`JOBS_CLEAN_PROJECT_ROOTS` 可提供换行分隔的用户目录内绝对路径，替换默认工程根。工程候选须被 Git 忽略且无已跟踪文件。发现独立仓、归档、签名材料或进程正在使用时保留。清理依赖后可能需要联网和原包源权限重新下载。
+
+`clean --scan-developer` 仅列出开发构建与依赖候选、估计占用及用时，不进入清理确认页。已归档内容移入废纸篓时，容量仍由当前磁盘保留。
+
+检测到 Homebrew 时以关闭自动更新的方式执行 `brew cleanup`，沿用本机已有的 tap 信任设置。
 
 该脚本适合 `.command` 双击运行，也可以在终端中执行。启动后的说明展示、依赖检查和核心流程都写在脚本内部。
 
@@ -70,14 +89,15 @@ fzf 首行默认当前组全部，↑／↓／Tab 移动，Enter 勾选／取消
 
 ```zsh
 clean
-clean [参数...]
+clean --scan-developer
+clean --help
 ```
 
 先阅读与右键版相同的完整自述，按回车继续。非空输入、`Ctrl+C`、输入结束或缺少交互终端都会取消，确认前不进入 Xcode 检查或扫描。随后在开发分组提示按回车才进入检查、扫描和选择，输入任意字符后回车可跳过。该阶段需要已有健康的 fzf，缺失或不健康时保留开发数据并报告阶段失败。开发阶段完成、明确跳过或普通失败后，查看常规范围说明并单独按回车确认。只有已选、预检通过并核对最终范围的用户缓存候选才直接删除，不经过废纸篓。
 
-常规清理出现失败时，显示未完成步骤和日志位置。还有可重试步骤时，**回车继续重试，任意非空输入加回车停止**。每轮仅重试仍可重试的常规步骤，已成功步骤不再重复。重试沿用路径、身份和备份检查，不自动提权或修改权限，权限问题未解决时仍可能失败。非空输入停止后返回失败状态；EOF／`Ctrl+C` 取消，不将读取失败当成回车。前置 Xcode 分组不纳入常规重试循环；其普通失败不会阻断常规清理，也不会被常规成功覆盖或清屏抹去。
+常规清理出现失败时，显示未完成步骤和日志位置。还有可重试步骤时，**回车继续重试，任意非空输入加回车停止**。每轮仅重试仍可重试的常规步骤，已成功步骤不再重复。重试沿用路径、身份和备份检查，不自动提权或修改权限，权限问题未解决时仍可能失败。非空输入停止后返回失败状态；EOF／`Ctrl+C` 取消，不将读取失败当成回车。前置 Xcode 分组不纳入常规重试循环；其普通失败不会阻断常规清理，也不会被常规成功覆盖或清屏抹去。跨阶段汇总明确标记各阶段的退出码。
 
-最终核对页用回车确认、左方向键返回。误按上、下、右方向键时留在核对页。Esc、Ctrl+C、Ctrl+D 或输入结束会显示取消原因。已选 DerivedData 在执行前发生内容或元数据变化时，可在本阶段重新扫描原目录，核对最新范围后再按回车重试一次。若目录被替换、复检仍有变化或选择保留，本轮计为未完成。常规清理退出码单独显示。
+最终核对页用回车确认、左方向键返回。误按上、下、右方向键时留在核对页。Esc、Ctrl+C、Ctrl+D 或输入结束会显示取消原因。已选 DerivedData 在执行前发生内容或元数据变化时，脚本自动重新核对仍为同一目录的项目。看到最新范围和「继续清理以上 DerivedData？」后，按回车继续清理一次，输入任意字符再按回车则保留。复核期间提前键入的内容不会作为确认。被替换、再次复检仍有变化或选择保留的目录计为未完成。常规清理退出码单独显示。
 
 ## <span id="jobs-toc-heading-4" data-jobs-toc="v2">三、结构约定 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -100,12 +120,9 @@ clean [参数...]
 残留登记纳入前置 Simulators 组，与正常设备一同供单选／多选；没有选择该阶段或该设备时保留登记，后续常规清理不自主注销。
 
 - 只处理当前用户默认 `Library/Developer/CoreSimulator/Devices` 设备集中的 iOS 设备，先校验 JSON、UUID、状态和精确 `dataPath`。
-- 只有设备目录或 `device.plist` 确认不存在才进入清理。完整设备、仅 Runtime 不可用的设备，以及保留 `device.plist` 但尚无 `data` 目录的设备均保留；软链接、无读取权限、查询失败或不明确状态会跳过并记录。
-- 写操作前重新读取清单和磁盘状态。损坏设备若仍标为 `Booted`，只按该 UUID 关闭，再复检。整台设备目录完全不存在时，即使关闭命令失败、超时或设备卡在 `Shutting Down`，仍在复检后尝试按 UUID 注销；每次复检都要求目录仍完全缺失，且设备仍为 `Shutdown`、`Booted` 或 `Shutting Down`。目录恢复、状态未知或查询失败时保留，不沿用旧快照。
-- 仍有残留目录时，只在确认设备为 `Shutdown` 后备份并注销；关闭失败或仍为 `Shutting Down` 时保留数据并报告未完成，待设备关闭完成后重试。正在创建、启动的设备继续保留，不关闭其它设备或重启整个 CoreSimulator 服务。
-- 首个待注销项出现时，在 `$HOME/.Trash/JobsClean-SimulatorOrphans-*` 保存原设备清单。仍存在的设备目录先完整备份并逐项比较，删除前再次确认数据未变化；备份或复检失败就保留源数据。缺失的旧文件无法通过这份备份还原，备份仅保存本次清理前仍存在的内容。
-- 最后逐个执行 `simctl --set <默认设备集> delete <UUID>`，并确认该 UUID 已从新清单消失。不使用 `delete all` / `delete unavailable`，不删除共享 Runtime，也不重启 CoreSimulator 服务。
-- 关闭失败不等于注销失败：仅在整台目录缺失且最终注销、清单复检均成功时计为完成；系统拒绝注销或登记仍存在则明确报错。取消信号对应的退出码不会进入关闭失败后的注销分支。
+- 设备目录或 `device.plist` 缺失时识别为残留登记。正在运行或状态过渡中的设备保留。执行前再次读取设备集，目录恢复、状态变化或查询失败时保留。
+- 在 `$HOME/.Trash/JobsClean-SimulatorOrphans-*` 保存原设备清单。仍存在的设备目录先备份并逐项比较，删除前再次确认数据未变化。备份仅保存清理前仍存在的内容。
+- 逐个执行 `simctl --set <默认设备集> delete <UUID>`，并确认该 UUID 已从新清单消失。共享 Runtime 保留。
 - 未安装可用的 Xcode `simctl` 时跳过。单次系统调用限时 30 秒；注销失败、查询异常或备份校验失败会进入日志，并使 `clean` 最终返回非零状态，原有其它清理步骤继续执行。
 
 Device Hub 中看不到设备时，也要检查过滤器是否为 `All Devices` / `Simulators`，并展开设备分组；“仅真机”会隐藏模拟器，界面空白不代表磁盘或系统登记已清空。
@@ -120,22 +137,26 @@ flowchart TD
     A --> Intro
     Intro -->|回车| X
     Intro -->|非空输入、输入结束或Ctrl+C| Z
-    X -->|回车| XcodeBeforeScan[检查 Xcode 与 xcodebuild；发现则询问主动结束或跳过]
-    XcodeBeforeScan -->|已退出| P[收集六组候选并用 fzf 选择]
-    XcodeBeforeScan -->|跳过| Simulators
+    X -->|回车| Scan[扫描六组并分别显示可清理项与受保护设备]
+    Scan --> Protected{有受保护的模拟器设备}
+    Protected -->|有| Rescan{沿用本次扫描或重新扫描}
+    Rescan -->|手动关闭设备后输入 R 并回车| Scan
+    Rescan -->|回车沿用本次扫描| P[用 fzf 选择可清理项]
+    Rescan -->|EOF 或 Ctrl+C| Z
+    Protected -->|无| P
     X -->|EOF或Ctrl+C| Z
-    P --> Q{最终准确清单确认}
+    P --> Q{生成所选清单并确认}
+    P -->|没有选中项目| Simulators
     Q -->|左方向键| P
-    Q -->|回车| Y[执行前再次检查并询问]
-    Y -->|已退出| R[精确清理所选项并保留日志]
-    Y -->|跳过| Simulators
+    Q -->|回车| R[复检所选项并执行清理]
     Q -->|任意非空字符加回车| Simulators
     Q -->|EOF或Ctrl+C| Z([取消整个运行])
     X -->|任意输入加回车| Simulators[按需扫描并独立确认 Android 缓存和鸿蒙日志]
     R --> Simulators
-    P -->|普通失败| Simulators
+    Scan -->|普通失败| Simulators
     P -->|Esc或左方向键| Z
-    Simulators --> B[显示常规清理范围并等待独立确认]
+    Simulators --> Dev[按需扫描并独立确认开发构建与依赖]
+    Dev --> B[显示常规清理范围并等待独立确认]
     Simulators -->|取消整轮| Z
     C[清理 zsh 历史]
     B -->|回车确认| C
@@ -156,7 +177,7 @@ flowchart TD
     H --> I
     J[选择并预检用户缓存，仅处理已确认范围]
     I --> J
-    K([汇总 Xcode、模拟器与常规阶段结果后结束])
+    K([汇总 Xcode、模拟器、开发构建与依赖及常规阶段结果后结束])
     J --> L{常规步骤是否全部完成}
     L -->|是| K
     L -->|否| M[列出失败步骤和日志]

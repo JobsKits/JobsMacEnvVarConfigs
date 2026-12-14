@@ -41,7 +41,7 @@
 | [`【MacOS】frun.command/`](./【MacOS】frun.command/README.md) | `frun` 进入备战状态，输入 / 拖入单个 Dart main 独立运行；支持设备、只读计划与 Flutter 参数透传。 |
 | [`【MacOS】install_jdk17.command/`](./【MacOS】install_jdk17.command/README.md) | 检测 JDK 17，按 Temurin、Zulu、OpenJDK 候选安装并复检。 |
 | [`【MacOS】install.command/`](./【MacOS】install.command/README.md) | 通过分类多选菜单安装所选开发依赖；不同于上一层的环境配置同步入口。 |
-| [`【MacOS】update.command/`](./【MacOS】update.command/README.md) | 无参数默认低打扰，自动维护开发工具、语言运行时和依赖，最多启动阶段系统密码，不等待逐项或收尾重试输入；保留 Homebrew 更新锁等待及 Flutter／CocoaPods 网络适配；Flutter 只升级已有独立全局环境，未安装则跳过，保留项目 FVM；[桌面右键入口](../../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md)由 Finder 面板独立安装，随包运行同源完整脚本，遵循同一默认交互约定。 |
+| [`【MacOS】update.command/`](./【MacOS】update.command/README.md) | 无参数默认低打扰，自动维护开发工具、语言运行时和依赖，最多启动阶段系统密码，不等待逐项或收尾重试输入；保留 Homebrew 更新锁等待及 Flutter／CocoaPods 网络适配；Flutter 只升级已有独立全局环境，保留项目 FVM；已有 Android SDK 按 Google 官方目录安装最高正式平台和 Build Tools；[桌面右键入口](../../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md)由 Finder 面板独立安装，随包运行同源完整脚本，遵循同一默认交互约定。 |
 | [`【MacOS】pods.command/`](./【MacOS】pods.command/README.md) | 选择本地 Pod / podspec，在独立检查环境运行 `pod lib lint`。 |
 | [`【MacOS】repair_gem_extensions.command/`](./【MacOS】repair_gem_extensions.command/README.md) | 默认检查缺失的 Ruby 原生扩展；显式修复时备份、重建、验证，失败恢复。 |
 | [`【MacOS】codemap.command/`](./【MacOS】codemap.command/README.md) | 为当前或一个 / 多个指定目录构建 CodeGraph 索引，支持拖入路径。 |
@@ -49,10 +49,12 @@
 | [`【MacOS】clr.command/`](./【MacOS】clr.command/README.md) | 借助本地 Chrome 扩展清空下载记录，保留已下载文件。 |
 | [`【MacOS】dq.command/`](./【MacOS】dq.command/README.md) | 仅移除所选目标的 quarantine 标记；支持预览与处理后打开。 |
 | [`【MacOS】df.command/`](./【MacOS】df.command/README.md) | 以 dufs + Caddy 共享所选目录，支持只读 / 读写、认证与访问地址配置。 |
+| [`【MacOS】tunnel.command/`](./【MacOS】tunnel.command/README.md) | 以 ngrok 临时公开所选目录或 Web 服务。按编号查看、停止或将共享留在后台。 |
 | [`【MacOS】download.command/`](./【MacOS】download.command/README.md) | 以 yt-dlp 下载媒体，可使用浏览器 Cookies；已配置 API 时支持 cobalt 后端。 |
 | [`【MacOS】to.command/`](./【MacOS】to.command/README.md) | FFmpeg 视频 / 音频格式转换；格式短命令复用此入口，目标重名时保留原文件。 |
 | [`【MacOS】gif.command/`](./【MacOS】gif.command/README.md) | 录制终端或全屏，输出 GIF / MP4；支持对已有录制重新生成产物。 |
 | [`【MacOS】jrecord.command/`](./【MacOS】jrecord.command/README.md) | `jrecord`：依赖准备后用 fzf 从全部应用（含浏览器）中单选窗口，保存为独立 MP4。 |
+| [`【MacOS】jshot.command/`](./【MacOS】jshot.command/README.md) | `jshot` 接收浏览器地址（含 `file:///`）或拖入的本地文件，截取浏览器整页内容，默认保存 PNG 到系统桌面。 |
 | [`【MacOS】m5c.command/`](./【MacOS】m5c.command/README.md) | 读取两个文件的 MD5 摘要并比较，不修改输入。 |
 | [`【MacOS】split.command/`](./【MacOS】split.command/README.md) | `jsplit`：手动输入或拖入文件 / 目录，按分卷上限均摊拆分并校验，源文件默认保留。 |
 | [`【MacOS】merge.command/`](./【MacOS】merge.command/README.md) | `jmerge`：手动输入或拖入目录，校验至少两卷的完整分组后按卷号还原，分卷默认保留。 |

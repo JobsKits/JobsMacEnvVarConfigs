@@ -558,7 +558,7 @@ frun：独立运行 Flutter 工程中的 Dart main 入口
 
 无参模式在运行结束后继续等待下一份源码；q / quit / exit、Ctrl+C 或输入结束退出。
 支持中文、空格、引号、Finder 拖入的 Shell 转义路径及 ~/；不执行输入中的 Shell 表达式。
-SDK 优先所属工程的 .fvm/flutter_sdk；FVM 项目无可用链接时使用 fvm flutter，绝不降级到全局 SDK。
+SDK 优先所属工程的 .fvm/flutter_sdk；确认后按需补齐 FVM 或 Flutter，复检成功后运行。
 普通辅助文件 / part 不可直接运行；不会替源码生成 main，也不会复制源码到临时工程。
 不执行 clean、升级或额外 pub get；flutter run 自身可能解析依赖、获取组件并写构建缓存。
 Flutter 原始输入输出直连终端：r 热重载、R 热重启、q 结束；日志仅记调度和退出码。
@@ -575,7 +575,7 @@ show_script_intro_and_wait() {
   done
   frun_display title 'frun｜Flutter Demo 独立运行'
   frun_display body '1、输入 / 拖入含 main 的 .dart，自动定位所属工程及 SDK。'
-  frun_display body '2、仅运行该目标；Flutter 可能更新依赖缓存和构建产物，不修改全局 SDK 绑定。'
+  frun_display body '2、仅运行该目标；缺少所属 SDK 或 FVM 时自动准备并复检。Flutter 可能更新依赖缓存和构建产物。'
   frun_display body '3、Ctrl+C 取消；备战状态输入 q 退出。日志在确认后的系统临时目录生成。'
 }
 # 解析自有选项，Flutter 参数必须放在 -- 之后，避免路径被误判。
@@ -704,7 +704,9 @@ frun_print_plan() {
   command_args+=("${FRUN_FLUTTER_ARGS[@]}")
   frun_display body "工程：$FRUN_PROJECT"
   frun_display body "入口：$FRUN_TARGET"
-  frun_display body "命令：${(j: :)${(@q)command_args}}"
+  if (( ${#FRUN_SDK[@]} )); then
+    frun_display body "命令：${(j: :)${(@q)command_args}}"
+  fi
 }
 # 确认后创建每次独立日志；Flutter 的 stdin/stdout 保持直连 TTY。
 frun_initialize_run() {
@@ -718,16 +720,19 @@ frun_initialize_run() {
 }
 # 适配器仅准备 SDK；交互业务直接启动，防止日志监督层夺走 TTY。
 frun_run_target() {
-  local sdk_adapter="$SCRIPT_DIR/../_lib/【MacOS】FlutterSDK命令适配.sh/【MacOS】FlutterSDK命令适配.sh"
-  local -a command_args=("${FRUN_SDK[@]}" run -t "$FRUN_TARGET")
-  [[ -z "$FRUN_DEVICE" ]] || command_args+=(-d "$FRUN_DEVICE")
-  command_args+=("${FRUN_FLUTTER_ARGS[@]}")
-  [[ -f "$sdk_adapter" ]] || { frun_display error "✖ 缺少随包 SDK 命令适配器：$sdk_adapter"; return 127; }
+  local flutter_lib="$SCRIPT_DIR/../_lib/【MacOS】jobs_flutter_lib.zsh/【MacOS】jobs_flutter_lib.zsh"
+  [[ -f "$flutter_lib" ]] || { frun_display error "✖ 缺少随包 Flutter 私有库：$flutter_lib"; return 127; }
   frun_initialize_run || return $?
-  frun_print_plan || return $?
   (
     builtin cd -q -- "$FRUN_PROJECT" || exit 1
-    /bin/sh "$sdk_adapter" "${FRUN_SDK[@]}" --version || exit $?
+    source "$flutter_lib" || exit $?
+    local -a flutter_sdk_command=() command_args=()
+    jobs_flutter_prepare_sdk flutter || exit $?
+    FRUN_SDK=("${flutter_sdk_command[@]}")
+    frun_print_plan || exit $?
+    command_args=("${FRUN_SDK[@]}" run -t "$FRUN_TARGET")
+    [[ -z "$FRUN_DEVICE" ]] || command_args+=(-d "$FRUN_DEVICE")
+    command_args+=("${FRUN_FLUTTER_ARGS[@]}")
     "${command_args[@]}"
   )
   local result_code=$?
@@ -748,7 +753,7 @@ frun_prepare_target() {
   frun_resolve_path "$1" || return $?
   frun_validate_entry || return $?
   frun_find_project || return $?
-  frun_resolve_sdk || return $?
+  (( ! FRUN_DRY_RUN )) || frun_resolve_sdk || return $?
 }
 # 备战模式将路径提交作为本次启动确认，运行结束后继续接收下一份源码。
 frun_dispatch() {

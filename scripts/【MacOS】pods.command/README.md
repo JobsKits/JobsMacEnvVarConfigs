@@ -30,6 +30,8 @@
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、运行 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
+输入 Pod 名时可按 `←` 返回根目录。遇到多个候选时，可按 `←` 返回 Pod 名；开始自检前才记住选定目录。
+
 ```zsh
 ./【MacOS】pods.command
 ```
@@ -62,7 +64,7 @@ flowchart TD
     B --> C
     D[检测 pod 命令]
     C --> D
-    E[缺失时通过 gem 安装 CocoaPods]
+    E[选定 Pod 后补齐 Xcode iOS SDK 和 CocoaPods]
     D --> E
     F[询问本地 Pod 根目录]
     E --> F

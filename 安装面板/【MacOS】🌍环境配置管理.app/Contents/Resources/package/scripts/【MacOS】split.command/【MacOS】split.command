@@ -528,7 +528,8 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -537,12 +538,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -823,6 +839,61 @@ jobs_prompt_format() {
   '
 }
 # read 的命令替换会使 stdout 成为管道，按输入与提示所在 stderr 判断终端。
+# 把终端左键作为导航动作，已输入的内容不能落入执行确认。
+# 退页后等当前按键队列安静，再显示上一页，避免旧回车确认新页面。
+jobs_config_drain_input() {
+    [[ -t 0 || -t 2 ]] || return 0
+    local pending_key='' started=$SECONDS
+    while IFS= read -r -s -k 1 -t 0.15 pending_key 2>/dev/null; do
+        [[ "$pending_key" != $'\003' && "$pending_key" != $'\004' ]] || return 130
+        (( SECONDS - started < 2 )) || return 130
+    done
+    return 0
+}
+
+# 终端的普通、应用光标和带修饰键的左方向键共用返回动作。
+jobs_config_bind_left() {
+    local keymap="$1" widget="$2" modifier
+    bindkey -M "$keymap" $'\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\eOD' "$widget" &&
+        bindkey -M "$keymap" $'\e\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\e\eOD' "$widget" || return 1
+    for modifier in {2..8}; do
+        bindkey -M "$keymap" $'\e[1;'"$modifier"D "$widget" || return 1
+    done
+}
+
+jobs_config_back_widget() {
+  config_back_requested=1
+  BUFFER=""
+  zle accept-line
+}
+
+jobs_read_config_answer() {
+  local prompt="${1//\%/%%}" keymap=jobs-config-answer
+  local config_back_requested=0 result_code=0 KEYTIMEOUT=30
+  if [[ ! -t 0 ]]; then
+    IFS= read -r "answer?$1"
+    return $?
+  fi
+  if jobs_prompt_color_ready; then
+    prompt=$'%{\033[1;31m%}'"$prompt"$'%{\033[0m%}'
+  fi
+  zle -N jobs_config_back_widget || return 1
+  bindkey -N "$keymap" emacs || return 1
+  jobs_config_bind_left "$keymap" jobs_config_back_widget &&
+    bindkey -M "$keymap" '^I' self-insert &&
+    vared -e -M "$keymap" -m "$keymap" -p "$prompt" answer || result_code=$?
+  bindkey -D "$keymap"
+  zle -D jobs_config_back_widget
+  if (( config_back_requested )); then
+    jobs_config_drain_input || return $?
+    return 10
+  fi
+  [[ "$answer" != *$'\e'* ]] || return 130
+  return "$result_code"
+}
+
 jobs_prompt_render() {
   local jobs_prompt_color=0
   if [ -t 0 ] && [ -t 2 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
@@ -996,7 +1067,7 @@ check_environment() {
     error_echo 'fzf 缺失或损坏；请先安装或修复 fzf 后重试。'
     exit 1
   fi
-  printf '' | FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --filter='' --multi --print-query --expect=left \
+  printf '' | FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --filter='' --multi --print-query --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left \
     --header='' --footer='' --bind='enter:toggle,ctrl-a:select-all,ctrl-d:deselect-all,space:transform:if [ "${FZF_SELECT_COUNT:-0}" -gt 0 ]; then echo accept; else echo abort; fi' \
     >/dev/null 2>> "$LOG_FILE" || probe_rc=$?
   if (( probe_rc > 1 )); then
@@ -1108,10 +1179,14 @@ parse_fzf_output() {
 }
 # 验证 MiB 输入并转换成至少一个字节的整数上限。
 set_custom_limit() {
-  local custom_mb='' answer='' bytes=''
+  local custom_mb='' answer='' bytes='' result_code=0
   while true; do
-    jobs_prompt_output log '➤ 输入自定义上限（MiB，可带小数）；直接回车返回标准选择：'
-    IFS= read -r custom_mb || return 2
+    answer=''
+    result_code=0
+    jobs_read_config_answer '➤ 输入自定义上限（MiB，可带小数）；回车或 ← 返回标准选择：' || result_code=$?
+    (( result_code == 10 )) && return 3
+    (( result_code == 0 )) || return 2
+    custom_mb="$answer"
     [[ -n "$custom_mb" ]] || return 3
     if [[ ! "$custom_mb" =~ '^[0-9]+([.][0-9]+)?$' ]]; then
       warn_echo '请输入大于 0 的数字。'
@@ -1122,8 +1197,11 @@ set_custom_limit() {
       warn_echo '上限必须至少为 1 字节，且不能超过可精确表示的范围。'
       continue
     fi
-    jobs_prompt_output log "➤ 分卷上限：${custom_mb} MiB（${bytes} 字节）；回车确认，任意字符重新输入："
-    IFS= read -r answer || return 2
+    answer=''
+    result_code=0
+    jobs_read_config_answer "➤ 分卷上限：${custom_mb} MiB（${bytes} 字节）；回车确认，任意字符或 ← 重新输入：" || result_code=$?
+    (( result_code == 10 )) && continue
+    (( result_code == 0 )) || return 2
     if [[ -z "$answer" ]]; then
       MAX_CHUNK_BYTES="$bytes"
       MAX_CHUNK_LABEL="${custom_mb} MiB"
@@ -1131,17 +1209,21 @@ set_custom_limit() {
     fi
   done
 }
-# 通过根层 fzf 选择上限，取消时不形成执行计划。
+# 选择上限，可返回实际输入的目标。
 choose_split_standard() {
   local output='' choice='' selection_rc=0 custom_rc=0
   while true; do
     selection_rc=0
     output="$(printf '%s\n' '50MiB|50 MiB（默认）' '100MiB|100 MiB' '1900MiB|1900 MiB' 'CUSTOM|自定义 MiB' 'CANCEL|取消本轮' | \
-      FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --print-query --query="$STANDARD_QUERY" \
+      FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --print-query --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --query="$STANDARD_QUERY" \
         --height=12 --layout=reverse --border --delimiter='|' --with-nth=2 \
-        --bind='up:up,down:down,tab:down,shift-tab:up' --header='↑/↓ 或 Tab 选择；回车确认；Esc 取消' --footer='↑/↓ 或 Tab 选择；回车确认；Esc 取消' --prompt='分卷上限 > ')" || selection_rc=$?
+        --bind='up:up,down:down,tab:down,shift-tab:up' --header='↑/↓ 或 Tab 选择；回车确认；← 返回目标；Esc 取消' --footer='↑/↓ 或 Tab 选择；回车确认；← 返回目标；Esc 取消' --prompt='分卷上限 > ')" || selection_rc=$?
     parse_fzf_output "$output"
     STANDARD_QUERY="${FZF_LINES[1]:-}"
+    if [[ "${FZF_LINES[2]:-}" == left || "${FZF_LINES[2]:-}" == *-left ]]; then
+      jobs_config_drain_input || return $?
+      return 3
+    fi
     if (( selection_rc == 130 || selection_rc == 1 )); then
       return 2
     fi
@@ -1149,7 +1231,8 @@ choose_split_standard() {
       error_echo "fzf 标准选择失败（退出码 $selection_rc）。"
       return 1
     fi
-    choice="${FZF_LINES[2]%%|*}"
+    choice="${FZF_LINES[3]:-}"
+    choice="${choice%%|*}"
     case "$choice" in
       50MiB) MAX_CHUNK_BYTES=$((50 * 1024 * 1024)); MAX_CHUNK_LABEL='50 MiB' ;;
       100MiB) MAX_CHUNK_BYTES=$((100 * 1024 * 1024)); MAX_CHUNK_LABEL='100 MiB' ;;
@@ -1192,23 +1275,31 @@ find_large_files() {
 }
 # 通过多选面板形成计划，左方向键返回标准，空选不会选中高亮项。
 select_large_files() {
-  local output='' selection_rc=0 row='' id='' i=1
+  local output='' selection_rc=0 row='' id='' i=1 initial_selection=''
   local -a rows=($'ALL\t全选' $'CLEAR\t清空' $'CANCEL\t取消本轮')
-  SELECTED_FILES=()
+  local -a initial_binding=()
   for row in "${LARGE_FILES[@]}"; do
     rows+=("${i}"$'\t'"${(q)row:t}")
+    if (( ${SELECTED_FILES[(Ie)$row]} )); then
+      initial_selection+="pos($(( i + 3 )))+select+"
+    fi
     (( i += 1 ))
   done
+  [[ -z "$initial_selection" ]] || initial_binding=(--bind="start:${initial_selection%+}")
+  SELECTED_FILES=()
   local hints='↑/↓ 或 Tab 移动；回车勾选/操作；空格确认；← 返回标准；Esc 取消'
   output="$(printf '%s\n' "${rows[@]}" | FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf \
-    --multi --print-query --expect=left --query="$FILE_QUERY" --height=80% --layout=reverse --border \
-    --delimiter=$'\t' --with-nth=2.. --header="$hints" --footer="$hints" --prompt='待拆分文件 > ' \
+    --multi --print-query --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --query="$FILE_QUERY" --height=80% --layout=reverse --border \
+    --delimiter=$'\t' --with-nth=2.. --header="$hints" --footer="$hints" --prompt='待拆分文件 > ' "${initial_binding[@]}" \
     --bind='up:up,down:down,tab:down,shift-tab:up,ctrl-a:select-all,ctrl-d:deselect-all' \
     --bind='enter:transform:case "$FZF_CURRENT_ITEM" in ALL*) echo select-all ;; CLEAR*) echo deselect-all ;; CANCEL*) echo abort ;; *) echo toggle ;; esac' \
     --bind='space:transform:case "$FZF_CURRENT_ITEM" in ALL*) echo select-all ;; CLEAR*) echo deselect-all ;; CANCEL*) echo abort ;; *) if [ "${FZF_SELECT_COUNT:-0}" -gt 0 ]; then echo accept; else echo abort; fi ;; esac')" || selection_rc=$?
   parse_fzf_output "$output"
   FILE_QUERY="${FZF_LINES[1]:-}"
-  [[ "${FZF_LINES[2]:-}" == left ]] && return 3
+  if [[ "${FZF_LINES[2]:-}" == left || "${FZF_LINES[2]:-}" == *-left ]]; then
+    jobs_config_drain_input || return $?
+    return 3
+  fi
   if (( selection_rc == 130 || selection_rc == 1 )); then
     return 2
   fi
@@ -1432,12 +1523,16 @@ confirm_split_plan() {
     log "来源：$file → 分卷目录：$REPLY"
   done
   output="$(printf '%s\n' 'CANCEL|取消本轮（默认）' 'RUN|开始拆分并校验' | \
-    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --expect=left \
+    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left \
       --height=12 --layout=reverse --border --delimiter='|' --with-nth=2 \
       --bind='up:up,down:down,tab:down,shift-tab:up' \
       --header='↑/↓ 选择；回车确认；← 返回上一层；Esc 取消' \
       --footer='↑/↓ 选择；回车确认；← 返回上一层；Esc 取消' --prompt='确认拆分 > ')" || rc=$?
-  [[ "$output" == left$'\n'* || "$output" == left ]] && return 3
+  local pressed_key="${output%%$'\n'*}"
+  if [[ "$pressed_key" == left || "$pressed_key" == *-left ]]; then
+    jobs_config_drain_input || return $?
+    return 3
+  fi
   (( rc == 130 || rc == 1 )) && return 2
   (( rc == 0 )) || { error_echo "执行确认失败（退出码 $rc）。"; return 1; }
   [[ "$output" == *$'\nRUN|'* ]] || return 2
@@ -1448,6 +1543,15 @@ plan_and_split() {
   while true; do
     selection_rc=0
     choose_split_standard || selection_rc=$?
+    if (( selection_rc == 3 )); then
+      local previous_target="${TARGET_FILE:-$TARGET_DIR}"
+      require_target_directory
+      if [[ "${TARGET_FILE:-$TARGET_DIR}" != "$previous_target" ]]; then
+        FILE_QUERY=''
+        SELECTED_FILES=()
+      fi
+      continue
+    fi
     if (( selection_rc == 2 )); then
       info_echo '已取消标准选择。'
       return 0
@@ -1456,6 +1560,8 @@ plan_and_split() {
     selection_rc=0
     find_large_files || selection_rc=$?
     if (( selection_rc == 2 )); then
+      FILE_QUERY=''
+      SELECTED_FILES=()
       require_target_directory
       continue
     fi

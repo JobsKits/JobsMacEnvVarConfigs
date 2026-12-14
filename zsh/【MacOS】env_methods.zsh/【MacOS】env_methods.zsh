@@ -164,7 +164,7 @@ jobs_flutter_link_path_candidates() {
   return 1
 }
 
-# 挂载项目感知的 flutter()/dart()：版本按当前项目 .fvmrc 解析，而不是固定 default。
+# 挂载项目感知的 flutter() 和 jdart()，按当前项目 .fvmrc 解析版本。
 jobs_flutter_enable_project_aware() {
   local env_home="${JOBS_MAC_ENV_HOME:-$HOME/.JobsMacEnv}"
   local hook="$env_home/Scripts/【MacOS】flutter_project.command/【MacOS】flutter_project.command"

@@ -17,7 +17,7 @@
 | Xcode 27 | `open -a Simulator` 查找不存在的旧应用，报无法找到应用 | 定位 Xcode 内的 `Contents/Applications/DeviceHub.app` 并按完整路径打开 |
 | 旧版 Xcode | 依赖系统按应用名称定位 | 定位 `Contents/Developer/Applications/Simulator.app` 并按完整路径打开 |
 
-优先遵循 `DEVELOPER_DIR`，未设置时读取 `xcode-select -p`，再检查系统和用户 Applications 中的常见 Xcode 安装目录。显式指定的 `DEVELOPER_DIR` 无效时直接报错，避免意外启动另一版 Xcode。
+优先遵循 `DEVELOPER_DIR`，未设置时读取 `xcode-select -p`，再检查系统和用户 Applications 中的常见 Xcode 安装目录。显式指定的 `DEVELOPER_DIR` 无效时返回具体错误。默认路径找不到完整 Xcode 时打开 Mac App Store，并在本人授权安装后续行。
 
 该脚本适合 `.command` 双击运行，也可以在终端中执行。启动后的说明展示、依赖检查和核心流程都写在脚本内部。
 
@@ -59,7 +59,7 @@ flowchart TD
     D --> F
     G[打印完整路径并启动，记录输出与退出码]
     F -->|是| G
-    H[提示检查完整 Xcode 和开发目录]
+    H[按需准备 Xcode 和 iOS Runtime，复检后启动]
     F -->|否| H
     E([结束])
     G --> E
@@ -77,9 +77,9 @@ printf '%s/i.log\n' "${TMPDIR:-/tmp}"
 ## 六、常见问题与影响范围 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
 - 找不到应用：检查完整 Xcode 是否安装，以及 `DEVELOPER_DIR` 和 `xcode-select -p`；只有 Command Line Tools 无法提供模拟器应用。
-- Device Hub 已打开但没有可用的 iOS 系统：按 Xcode 的组件设置或 [`simios`](../【MacOS】simios.command/README.md) 的独立确认流程补齐运行时。`i` 不负责下载运行时。
+- 启动前检查 iOS SDK 和可用的 iOS Runtime。缺项自动获取，自带 Apple 许可和管理员提示由本人处理。[`simios`](../【MacOS】simios.command/README.md) 也可独立体检和更新 Runtime。
 - 启动失败：查看日志中的应用路径和 `open` 退出码；脚本保留失败状态，便于菜单和终端排查。
-- 本入口只启动应用并写入自身临时日志，不安装组件、不修改项目、不切换全局 `xcode-select`。确认前按 Ctrl+C 或输入结束会退出；没有交互终端时停止并提示重新运行。
+- 工具链通过复检后启动应用。本次开发目录通过进程的 `DEVELOPER_DIR` 传入。Ctrl+C 或输入结束可取消。
 
 **终端配色保护：** 独立运行时，在支持完整保存与恢复配色的交互终端中临时使用黑底白字及统一强调色；正常结束、失败或可捕获中断后恢复进入前的配色，不修改终端全局偏好或 Shell 启动配置。不支持完整保护、无交互终端、`NO_COLOR`、既有纯文本模式和 Sourcetree 场景不切换配色，并沿用纯文本输出约定。强制终止（如 `kill -9`）无法由脚本自身保证恢复，请使用运行时显示的独立恢复入口。
 

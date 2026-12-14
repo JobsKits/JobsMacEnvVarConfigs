@@ -33,13 +33,11 @@
 "/scripts/\343\200\220MacOS\343\200\221check1.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221clr.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221clr.command/chrome-extension/README.md" filter=jobs-markdown-toc
-"/scripts/\343\200\220MacOS\343\200\221code.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221codemap.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221config.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221cor.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221d.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221decode.command/README.md" filter=jobs-markdown-toc
-"/scripts/\343\200\220MacOS\343\200\221df.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221download.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221dq.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221entrypoints.command/README.md" filter=jobs-markdown-toc
@@ -51,6 +49,8 @@
 "/scripts/\343\200\220MacOS\343\200\221install.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221install_jdk17.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221ipa.command/README.md" filter=jobs-markdown-toc
+"/scripts/\343\200\220MacOS\343\200\221jcode.command/README.md" filter=jobs-markdown-toc
+"/scripts/\343\200\220MacOS\343\200\221jdf.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221jrecord.command/Core/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221jrecord.command/README.md" filter=jobs-markdown-toc
 "/scripts/\343\200\220MacOS\343\200\221jrecord.command/Tests/\343\200\220MacOS\343\200\221\345\200\222\350\256\241\346\227\266\346\265\213\350\257\225.command/Fixtures/README.md" filter=jobs-markdown-toc

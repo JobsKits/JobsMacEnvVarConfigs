@@ -136,11 +136,7 @@ flowchart TD
 
 ## <span id="jobs-toc-heading-6" data-jobs-toc="v2">五、依赖 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-基础下载依赖：
-
-```zsh
-brew install yt-dlp
-```
+从 `list` 选择“媒体下载”后，在原窗口输入 HTTP(S) 地址。yt-dlp 路线会检查 yt-dlp 及合并音视频所需的 `ffmpeg`、`ffprobe`，通过检查的直接复用，缺失或损坏的由 [**Homebrew**](https://brew.sh/) 补齐并复检。直接调用命令时沿用传入的 yt-dlp 参数和 FFmpeg 配置。
 
 cobalt 后端使用 [**macOS**](https://www.apple.com/macos/) 自带 `curl` 和 `plutil` 处理 API 请求与 JSON 响应，不额外要求 `jq`。
 

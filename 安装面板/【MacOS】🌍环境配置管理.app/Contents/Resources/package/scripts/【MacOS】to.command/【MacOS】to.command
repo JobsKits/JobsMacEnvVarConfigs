@@ -528,7 +528,8 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -537,12 +538,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -828,6 +844,61 @@ jobs_prompt_format() {
   '
 }
 # read 的命令替换会使 stdout 成为管道，按输入与提示所在 stderr 判断终端。
+# 把终端左键作为导航动作，已输入的内容不能落入执行确认。
+# 退页后等当前按键队列安静，再显示上一页，避免旧回车确认新页面。
+jobs_config_drain_input() {
+    [[ -t 0 || -t 2 ]] || return 0
+    local pending_key='' started=$SECONDS
+    while IFS= read -r -s -k 1 -t 0.15 pending_key 2>/dev/null; do
+        [[ "$pending_key" != $'\003' && "$pending_key" != $'\004' ]] || return 130
+        (( SECONDS - started < 2 )) || return 130
+    done
+    return 0
+}
+
+# 终端的普通、应用光标和带修饰键的左方向键共用返回动作。
+jobs_config_bind_left() {
+    local keymap="$1" widget="$2" modifier
+    bindkey -M "$keymap" $'\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\eOD' "$widget" &&
+        bindkey -M "$keymap" $'\e\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\e\eOD' "$widget" || return 1
+    for modifier in {2..8}; do
+        bindkey -M "$keymap" $'\e[1;'"$modifier"D "$widget" || return 1
+    done
+}
+
+jobs_config_back_widget() {
+  config_back_requested=1
+  BUFFER=""
+  zle accept-line
+}
+
+jobs_read_config_answer() {
+  local prompt="${1//\%/%%}" keymap=jobs-config-answer
+  local config_back_requested=0 result_code=0 KEYTIMEOUT=30
+  if [[ ! -t 0 ]]; then
+    IFS= read -r "answer?$1"
+    return $?
+  fi
+  if jobs_prompt_color_ready; then
+    prompt=$'%{\033[1;31m%}'"$prompt"$'%{\033[0m%}'
+  fi
+  zle -N jobs_config_back_widget || return 1
+  bindkey -N "$keymap" emacs || return 1
+  jobs_config_bind_left "$keymap" jobs_config_back_widget &&
+    bindkey -M "$keymap" '^I' self-insert &&
+    vared -e -M "$keymap" -m "$keymap" -p "$prompt" answer || result_code=$?
+  bindkey -D "$keymap"
+  zle -D jobs_config_back_widget
+  if (( config_back_requested )); then
+    jobs_config_drain_input || return $?
+    return 10
+  fi
+  [[ "$answer" != *$'\e'* ]] || return 130
+  return "$result_code"
+}
+
 jobs_prompt_render() {
   local jobs_prompt_color=0
   if [ -t 0 ] && [ -t 2 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
@@ -1342,15 +1413,6 @@ bold_echo()      { log "\033[1m$1\033[0m"; }
 # 按当前输出级别记录终端信息，并同步写入脚本日志。
 underline_echo() { log "\033[4m$1\033[0m"; }
 # ---------- 通用交互 ----------
-ask_any_to_run() {
-  emulate -L zsh
-
-  local message="$1"
-  local answer=""
-
-  read -r "?$(jobs_prompt_render "${message}（直接回车跳过；输入任意字符后回车执行）：")" answer
-  [[ -n "$answer" ]]
-}
 # 封装 strip_outer_quotes 对应的独立处理逻辑。
 strip_outer_quotes() {
   emulate -L zsh
@@ -1386,50 +1448,67 @@ show_script_intro_and_wait() {
   echo "" | jobs_intro_style body
   jobs_list_intro_read -r "?$(jobs_prompt_render "👉 已了解脚本用途与影响，按回车继续；按 Ctrl+C 取消：")" _ || exit 1
 }
-# ---------- 依赖检查 ----------
-find_brew_bin() {
-  jobs_brew_find
+# 按目标验证实际编码器；自定义格式沿用 FFmpeg 默认推断。
+ffmpeg_supports_format() {
+  local candidate="$1" format="$2" listed
+  local -a encoders=()
+  case "$format" in
+    mp4|m4v|mov) encoders=(libx264 aac) ;;
+    webm) encoders=(libvpx-vp9 libopus) ;;
+    avi) encoders=(mpeg4 libmp3lame) ;;
+    gif) encoders=(gif) ;;
+    mp3) encoders=(libmp3lame) ;;
+    m4a|aac) encoders=(aac) ;;
+    wav) encoders=(pcm_s16le) ;;
+    flac) encoders=(flac) ;;
+    ogg) encoders=(libvorbis) ;;
+    opus) encoders=(libopus) ;;
+  esac
+  (( ${#encoders[@]} != 0 )) || return 0
+  listed="$("$candidate" -hide_banner -encoders 2>/dev/null)" || return 1
+  printf '%s\n' "$listed" | /usr/bin/awk -v required="${(j: :)encoders}" '
+    { if ($1 ~ /^[VAS][.A-Z]+$/) found[$2] = 1 }
+    END {
+      total = split(required, encoders, " ")
+      for (idx = 1; idx <= total; idx++) if (!found[encoders[idx]]) exit 1
+    }
+  '
 }
-# 解析并返回后续流程需要的目标信息。
+# FFprobe 与音频转换共用 FFmpeg 公式，视频进度允许缺少 FFprobe。
 find_ffmpeg_bin() {
-  emulate -L zsh
-
-  if command -v ffmpeg >/dev/null 2>&1; then
-    command -v ffmpeg
-    return 0
-  fi
-
-  local candidate=""
-  for candidate in /opt/homebrew/bin/ffmpeg /usr/local/bin/ffmpeg; do
-    if [[ -x "$candidate" ]]; then
-      print -r -- "$candidate"
+  local format="$1" candidate prefix
+  local -a candidates=("${(@f)$(whence -pa ffmpeg)}")
+  for prefix in "${JOBS_HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local "${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}"; do
+    [[ -n "$prefix" ]] || continue
+    candidates+=("$prefix/bin/ffmpeg" "$prefix/opt/ffmpeg/bin/ffmpeg" "$prefix/opt/ffmpeg-full/bin/ffmpeg")
+  done
+  for candidate in "${candidates[@]}"; do
+    [[ -x "$candidate" ]] && "$candidate" -version >/dev/null 2>&1 || continue
+    ffmpeg_supports_format "$candidate" "$format" || continue
+    FFMPEG_BIN="$candidate"
+    if ensure_ffprobe || ! is_audio_target "$format"; then
       return 0
     fi
   done
-
+  FFMPEG_BIN=''
   return 1
 }
-# 检查当前运行条件是否满足后续流程要求。
+# 复用通过实测的程序，缺失时仅安装或修复 FFmpeg 公式。
 ensure_ffmpeg() {
-  emulate -L zsh
-  FFMPEG_BIN=""
-  if FFMPEG_BIN="$(find_ffmpeg_bin 2>/dev/null)"; then
-    return 0
+  local format="$1" action=install formula=ffmpeg
+  find_ffmpeg_bin "$format" && return 0
+  jobs_brew_install_or_exit || return $?
+  find_ffmpeg_bin "$format" && return 0
+  [[ "$format" != ogg ]] || formula=ffmpeg-full
+  if HOMEBREW_NO_AUTO_UPDATE=1 "$JOBS_HOMEBREW_BIN" list --formula "$formula" >/dev/null 2>&1; then
+    action=reinstall
   fi
-  warn_echo "未检测到 FFmpeg。"
-  if ! ask_any_to_run "是否通过 Homebrew 安装 FFmpeg？"; then
-    error_echo "已跳过 FFmpeg 安装，无法继续转换。"
-    return 1
-  fi
-  jobs_brew_install_or_exit
-  local brew_bin="$JOBS_HOMEBREW_BIN"
-  "$brew_bin" install ffmpeg 2>&1 | tee -a "$LOG_FILE"
-  local brew_status=${pipestatus[1]}
-  (( brew_status == 0 )) || return "$brew_status"
-  if FFMPEG_BIN="$(find_ffmpeg_bin 2>/dev/null)"; then
-    return 0
-  fi
-  error_echo "FFmpeg 安装后仍不可用，请检查 PATH。"
+  info_echo "FFmpeg 工具链未就绪，执行 brew $action --formula $formula。"
+  HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
+    run_and_log "$JOBS_HOMEBREW_BIN" "$action" --formula "$formula" || return $?
+  rehash
+  find_ffmpeg_bin "$format" && return 0
+  error_echo "FFmpeg 工具链安装或修复后复检失败。日志：$LOG_FILE"
   return 1
 }
 # 优先使用 FFmpeg 同目录、可实际运行的探测器。
@@ -1438,7 +1517,7 @@ ensure_ffprobe() {
 
   local candidate=""
   local -a candidates=("${FFMPEG_BIN:h}/ffprobe")
-  candidates+=("$(command -v ffprobe 2>/dev/null)" /opt/homebrew/bin/ffprobe /usr/local/bin/ffprobe)
+  candidates+=("${(@f)$(whence -pa ffprobe)}" /opt/homebrew/bin/ffprobe /usr/local/bin/ffprobe)
   FFPROBE_BIN=""
   for candidate in "${candidates[@]}"; do
     if [[ -x "$candidate" ]] && "$candidate" -version >/dev/null 2>&1; then
@@ -1557,14 +1636,21 @@ read_target_ext() {
 read_input_paths() {
   emulate -L zsh
 
-  local raw_line=""
+  local can_go_back="${1:-0}" answer="" raw_line=""
   local whole_path=""
   local item=""
   local -a items
   local -a parsed_paths
 
   while true; do
-    read -r "?$(jobs_prompt_render "👉 请拖入或输入源文件路径；多个文件可连续拖入后回车，输入 q 取消：")" raw_line
+    local prompt='👉 请拖入或输入源文件路径；多个文件可连续拖入后回车，输入 q 取消'
+    if (( can_go_back )); then
+      answer=""
+      jobs_read_config_answer "$prompt；← 返回目标格式：" || return $?
+      raw_line="$answer"
+    else
+      read -r "?$(jobs_prompt_render "$prompt：")" raw_line || return 1
+    fi
     whole_path="$(strip_outer_quotes "$raw_line")"
 
     case "${whole_path:l}" in
@@ -1611,9 +1697,14 @@ prompt_output_stem() {
   local old_stem="$1"
   local target_ext="$2"
   local output_stem=""
-  local entered_ext=""
-
-  read -r "?$(jobs_prompt_render "👉 请输入输出文件名，不带 .${target_ext}；直接回车沿用原文件名：")" output_stem || return 1
+  local entered_ext="" answer=""
+  local prompt="👉 请输入输出文件名，不带 .${target_ext}；直接回车沿用原文件名"
+  if (( ${output_can_go_back:-0} )); then
+    jobs_read_config_answer "$prompt；← 返回源文件：" || return $?
+    output_stem="$answer"
+  else
+    read -r "?$(jobs_prompt_render "$prompt：")" output_stem || return 1
+  fi
   output_stem="$(strip_outer_quotes "$output_stem")"
 
   if [[ -z "$output_stem" ]]; then
@@ -1666,7 +1757,7 @@ write_converted_media() (
   local publish_fd output_identity="" publish_complete=0
 
   highlight_echo "输入：$input_abs"
-  output_stem="$(prompt_output_stem "${${input_abs:t}:r}" "$output_ext")" || return 1
+  output_stem="$(prompt_output_stem "${${input_abs:t}:r}" "$output_ext")" || return $?
   output="$(next_output_path "$dir" "$output_stem" "$output_ext")"
   highlight_echo "输出：$output"
   if [[ "$runner" == run_ffmpeg_convert ]] && ! is_format_shortcut "$target_ext"; then
@@ -1678,7 +1769,7 @@ write_converted_media() (
     else
       error_echo "转换失败：$input_abs；详情见 $LOG_FILE"
     fi
-    return "$command_status"
+    return "$(( command_status == 10 ? 1 : command_status ))"
   fi
 
   if ! stage_dir="$(mktemp -d "$dir/.jobs-to.XXXXXX")"; then
@@ -1700,7 +1791,7 @@ write_converted_media() (
   command_status=$?
   if (( command_status != 0 )); then
     error_echo "处理失败：$input_abs；详情见 $LOG_FILE"
-    return "$command_status"
+    return "$(( command_status == 10 ? 1 : command_status ))"
   fi
   # 优先原子发布；不支持硬链接的磁盘用独占文件描述符复制，不覆盖并发出现的文件。
   setopt NO_CLOBBER
@@ -1714,7 +1805,7 @@ write_converted_media() (
       exec {publish_fd}>&-
       if (( command_status != 0 )); then
         error_echo "保存文件失败：$output"
-        return "$command_status"
+        return "$(( command_status == 10 ? 1 : command_status ))"
       fi
       break
     elif [[ -e "$output" || -L "$output" ]]; then
@@ -1888,21 +1979,18 @@ convert_many() {
     return 1
   fi
 
-  if ! ensure_ffmpeg; then
-    return 1
-  fi
-
+  ensure_ffmpeg "$target_ext" || return $?
   local ffmpeg_bin="$FFMPEG_BIN"
-  if ! ensure_ffprobe && is_audio_target "$target_ext"; then
-    error_echo "FFprobe 不可用，无法检查源文件音轨。请检查 FFmpeg 安装：$ffmpeg_bin"
-    return 1
-  fi
 
-  local input=""
-  local failed=0
+  local input="" result_code=0
+  local failed=0 output_can_go_back="${ask_paths:-0}"
 
   for input in "$@"; do
-    convert_one "$ffmpeg_bin" "$target_ext" "$input" || failed=1
+    result_code=0
+    convert_one "$ffmpeg_bin" "$target_ext" "$input" || result_code=$?
+    (( result_code == 10 && output_can_go_back )) && return 10
+    (( result_code == 0 )) || failed=1
+    output_can_go_back=0
   done
 
   gray_echo "日志路径：$LOG_FILE"
@@ -1913,63 +2001,52 @@ jobs_to_main() {
   # 执行当前流程中的独立业务步骤：emulate。
   emulate -L zsh
 
-  # 初始化当前流程后续步骤需要使用的变量。
-  local target_ext=""
-  # 执行当前流程中的独立业务步骤：local。
+  local target_ext="" selected_paths="" result_code=0 ask_format=0 ask_paths=0
   local -a inputs
 
-  # 根据当前条件选择对应的执行分支。
-  if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
-    # 执行当前流程中的独立业务步骤：print_usage。
+  if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
     print_usage
-    # 执行当前流程中的独立业务步骤：return。
     return 0
   fi
 
-  # 根据当前条件选择对应的执行分支。
-  if is_format_shortcut "$SCRIPT_BASENAME" && [[ "$SCRIPT_BASENAME" != "to" ]]; then
-    # 初始化当前流程后续步骤需要使用的变量。
+  if is_format_shortcut "$SCRIPT_BASENAME" && [[ "$SCRIPT_BASENAME" != to ]]; then
     target_ext="$(normalize_ext "$SCRIPT_BASENAME")"
-    # 执行当前流程中的独立业务步骤：shift。
-    shift 0
   elif (( $# > 0 )); then
-    # 初始化当前流程后续步骤需要使用的变量。
     target_ext="$(normalize_ext "$1")"
-    # 执行当前流程中的独立业务步骤：shift。
     shift
   else
-    # 展示脚本说明并等待用户确认影响范围。
-    show_script_intro_and_wait
-    # 初始化当前流程后续步骤需要使用的变量。
-    target_ext="$(read_target_ext)"
+    ask_format=1
   fi
+  (( $# > 0 )) || ask_paths=1
 
-  # 根据当前条件选择对应的执行分支。
-  if (( $# > 0 )); then
-    # 初始化当前流程后续步骤需要使用的变量。
-    inputs=("$@")
-  else
-    # 初始化当前流程后续步骤需要使用的变量。
-    inputs=("${(@f)$(read_input_paths)}")
-  fi
+  while true; do
+    if (( ask_format )) && [[ -z "$target_ext" ]]; then
+      target_ext="$(read_target_ext)" || return $?
+    fi
+    if (( ask_paths )); then
+      result_code=0
+      selected_paths="$(read_input_paths "$ask_format")" || result_code=$?
+      if (( result_code == 10 )); then
+        target_ext=""
+        continue
+      fi
+      (( result_code == 0 )) || return "$result_code"
+      inputs=("${(@f)selected_paths}")
+    else
+      inputs=("$@")
+    fi
 
-  # 根据当前条件选择对应的执行分支。
-  if (( ${#inputs[@]} == 0 )); then
-    # 执行当前流程中的独立业务步骤：error_echo。
-    error_echo "没有拿到源文件路径。"
-    # 执行当前流程中的独立业务步骤：return。
-    return 1
-  fi
-
-  # 执行当前流程中的独立业务步骤：convert_many。
-  convert_many "$target_ext" "${inputs[@]}"
+    result_code=0
+    convert_many "$target_ext" "${inputs[@]}" || result_code=$?
+    (( result_code == 10 )) || return "$result_code"
+  done
 }
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
   print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
   print -r -- '脚本名称：【MacOS】to.command' | jobs_intro_style title
   print -r -- '核心用途：to audio 从视频中提取原音轨；mp3 / m4a 等指定格式提取后转码；其它格式转换视频。' | jobs_intro_style body
-  print -r -- '影响范围：在源文件同目录生成新文件，保留源文件和已有输出；无音轨时停止该文件。缺少 FFmpeg 时提示安装。' | jobs_intro_style body
+  print -r -- '影响范围：在源文件同目录生成新文件，保留源文件和已有输出。所需 FFmpeg 工具链缺失时通过 Homebrew 自动补齐并复检。' | jobs_intro_style body
   print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
   print -r -- '============================================================================' | jobs_intro_style title
   if [[ ! -t 0 ]]; then

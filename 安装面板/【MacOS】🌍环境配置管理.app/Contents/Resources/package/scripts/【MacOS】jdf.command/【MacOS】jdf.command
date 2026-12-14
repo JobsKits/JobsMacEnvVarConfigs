@@ -1,7 +1,7 @@
 #!/bin/zsh
 # 脚本自述：
-# - 脚本名称：【MacOS】df.command
-# - 核心用途：执行“df”对应的自动化任务。
+# - 脚本名称：【MacOS】jdf.command
+# - 核心用途：通过 dufs 和 Caddy 临时共享局域网目录。
 # - 影响范围：可能修改当前项目、用户环境或脚本指定的目标。
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 
@@ -521,14 +521,17 @@ jobs_terminal_style_bootstrap() {
     jobs_style_bootstrap_result=$?
     exit "$jobs_style_bootstrap_result"
 }
-jobs_terminal_style_bootstrap "$0" "$@"
+if [[ "${1:-}" != -h && "${1:-}" != --help ]]; then
+  jobs_terminal_style_bootstrap "$0" "$@"
+fi
 # <<< Jobs terminal style protection v1 <<<
 
 # >>> Jobs list parent confirmation >>>
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -537,12 +540,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -828,6 +846,61 @@ jobs_prompt_format() {
   '
 }
 # read 的命令替换会使 stdout 成为管道，按输入与提示所在 stderr 判断终端。
+# 把终端左键作为导航动作，已输入的内容不能落入执行确认。
+# 退页后等当前按键队列安静，再显示上一页，避免旧回车确认新页面。
+jobs_config_drain_input() {
+    [[ -t 0 || -t 2 ]] || return 0
+    local pending_key='' started=$SECONDS
+    while IFS= read -r -s -k 1 -t 0.15 pending_key 2>/dev/null; do
+        [[ "$pending_key" != $'\003' && "$pending_key" != $'\004' ]] || return 130
+        (( SECONDS - started < 2 )) || return 130
+    done
+    return 0
+}
+
+# 终端的普通、应用光标和带修饰键的左方向键共用返回动作。
+jobs_config_bind_left() {
+    local keymap="$1" widget="$2" modifier
+    bindkey -M "$keymap" $'\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\eOD' "$widget" &&
+        bindkey -M "$keymap" $'\e\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\e\eOD' "$widget" || return 1
+    for modifier in {2..8}; do
+        bindkey -M "$keymap" $'\e[1;'"$modifier"D "$widget" || return 1
+    done
+}
+
+jobs_config_back_widget() {
+  config_back_requested=1
+  BUFFER=""
+  zle accept-line
+}
+
+jobs_read_config_answer() {
+  local prompt="${1//\%/%%}" keymap=jobs-config-answer
+  local config_back_requested=0 result_code=0 KEYTIMEOUT=30
+  if [[ ! -t 0 ]]; then
+    IFS= read -r "answer?$1"
+    return $?
+  fi
+  if jobs_prompt_color_ready; then
+    prompt=$'%{\033[1;31m%}'"$prompt"$'%{\033[0m%}'
+  fi
+  zle -N jobs_config_back_widget || return 1
+  bindkey -N "$keymap" emacs || return 1
+  jobs_config_bind_left "$keymap" jobs_config_back_widget &&
+    bindkey -M "$keymap" '^I' self-insert &&
+    vared -e -M "$keymap" -m "$keymap" -p "$prompt" answer || result_code=$?
+  bindkey -D "$keymap"
+  zle -D jobs_config_back_widget
+  if (( config_back_requested )); then
+    jobs_config_drain_input || return $?
+    return 10
+  fi
+  [[ "$answer" != *$'\e'* ]] || return 130
+  return "$result_code"
+}
+
 jobs_prompt_render() {
   local jobs_prompt_color=0
   if [ -t 0 ] && [ -t 2 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
@@ -1284,6 +1357,48 @@ jobs_brew_install_or_exit() {
   jobs_brew_activate "$installed" || exit 1
 }
 # <<< Jobs Homebrew install choice <<<
+# 只准备当前操作所需的包。每次尝试前后复检，遇到网络故障或同包安装锁时再试。
+jobs_brew_install_required_package() (
+  local brew_bin="$1" package_kind="$2" package="$3" probe="$4"
+  local action result delay=1 attempt_log
+  local -a results
+  attempt_log="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/jobs-brew-package.XXXXXXXX")" || return 1
+  trap '/bin/rm -f -- "$attempt_log"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 129' HUP
+  trap 'exit 143' TERM
+  export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+
+  while ! "$probe" "$package" >/dev/null; do
+    action=install
+    if "$brew_bin" list "$package_kind" "$package" >/dev/null 2>&1; then
+      action=reinstall
+    fi
+    jobs_brew_note "正在执行 brew $action $package_kind $package。"
+    LC_ALL=C "$brew_bin" "$action" "$package_kind" "$package" 2>&1 | /usr/bin/tee "$attempt_log" >&2
+    results=("${pipestatus[@]}")
+    result="${results[1]}"
+    (( results[2] == 0 )) || return "${results[2]}"
+    case "$result" in
+      129|130|131|137|143) return "$result" ;;
+    esac
+    rehash
+    "$probe" "$package" >/dev/null && return 0
+    if (( result == 0 )); then
+      jobs_brew_note "$package 安装后仍未通过可用性复检。"
+      return 1
+    fi
+    if /usr/bin/grep -Eqi 'Permission denied|Operation not permitted|No space left|Read-only file system|Authentication failed|checksum mismatch|certificate verify failed|HTTP(/[0-9.]+)? (401|403|404)|returned error: (401|403|404)' "$attempt_log"; then
+      return "$result"
+    fi
+    /usr/bin/grep -Eqi 'curl: \((5|6|7|18|28|35|52|55|56)\)|Could not resolve host|Connection timed out|Operation timed out|Connection reset by peer|is already locked|has already locked' "$attempt_log" || return "$result"
+    jobs_brew_note "$package 获取暂未完成，${delay} 秒后复检并重试。按 Ctrl+C 取消。"
+    /bin/sleep "$delay" || return $?
+    (( delay >= 30 )) || delay=$(( delay * 2 ))
+    (( delay <= 30 )) || delay=30
+  done
+)
+
 jobs_intro_style() {
   local intro_color=0
   if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
@@ -1375,39 +1490,40 @@ jobs_df_print_builtin_readme() {
   cat <<'EOFREADME' | jobs_intro_style auto | jobs_prompt_filter
 
 ============================================================
-df - dufs + Caddy 局域网目录共享
+jdf - dufs + Caddy 局域网目录共享
 ============================================================
 
-这是 【MacOS】df.command 的内置自述，不读取同级 README.md。
+这是 【MacOS】jdf.command 的内置自述，不读取同级 README.md。
 
 功能：
   把一个本地目录开放给同一局域网里的其它电脑 / 手机浏览器访问。
   内部用 dufs 提供文件服务，外部用 Caddy 统一暴露入口。
+  确定共享配置后，自动补齐缺失或损坏的 dufs、Caddy 并复检。
 
 结构：
-  Scripts/【MacOS】df.command/【MacOS】df.command
-  Scripts/【MacOS】df.command/README.md
+  Scripts/【MacOS】jdf.command/【MacOS】jdf.command
+  Scripts/【MacOS】jdf.command/README.md
 
 运行：
-  df
-  df .
-  df ~/Downloads
-  df /Users/jobs/Documents/Github/JobsDocs
+  jdf
+  jdf .
+  jdf ~/Downloads
+  jdf /Users/jobs/Documents/Github/JobsDocs
 
 常用选项：
-  df --yes
-  df --rw
-  df --auth 'admin:123456@/:rw'
-  df --domain jobsdocs
-  df --domain jobsdocs.test
-  df --no-domain
-  df --no-hosts
-  df --external-port 8099
-  df --dufs-port 5010
-  df --keep-caddy
+  jdf --yes
+  jdf --rw
+  jdf --auth 'admin:123456@/:rw'
+  jdf --domain jobsdocs
+  jdf --domain jobsdocs.test
+  jdf --no-domain
+  jdf --no-hosts
+  jdf --external-port 8099
+  jdf --dufs-port 5010
+  jdf --keep-caddy
 
 默认行为：
-  - 直接输入 df，会一步一步询问要开放的本地目录。
+  - 直接输入 jdf，会一步一步询问要开放的本地目录。
   - 不传目录时，默认候选目录就是当前终端所在目录；路径问题直接回车即采用。
   - 默认只读，别人只能下载 / 浏览。
   - 默认 Caddy 对外端口：80，本机 / 局域网浏览器访问时不用带端口。
@@ -1427,12 +1543,12 @@ df - dufs + Caddy 局域网目录共享
   - 共享期间不要关闭当前终端；按回车会停止本次共享。
   - 默认停止共享时会移除 Caddyfile 托管块；需要保留时加 --keep-caddy。
 
-命令冲突：
-  - df 会覆盖 macOS 原生 df 的命令优先级。
-  - 查看磁盘空间请用：/bin/df -h
+相关命令：
+  - 运行 df -h 可查看 macOS 磁盘空间。
 
 日志路径：
-  /tmp/df.log
+  短命令：/tmp/jdf.log
+  直接运行脚本：/tmp/【MacOS】jdf.log
 ============================================================
 EOFREADME
 }
@@ -1440,14 +1556,14 @@ EOFREADME
 jobs_df_show_readme_and_wait() {
   clear
   print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- '脚本名称：【MacOS】df.command' | jobs_intro_style title
-  print -r -- '核心用途：执行“df”对应的自动化任务。' | jobs_intro_style body
+  print -r -- '脚本名称：【MacOS】jdf.command' | jobs_intro_style title
+  print -r -- '核心用途：通过 dufs 和 Caddy 临时共享局域网目录。' | jobs_intro_style body
   print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
   print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
   print -r -- '============================================================================' | jobs_intro_style title
   jobs_df_print_builtin_readme
   print -r -- "" | jobs_intro_style body
-  jobs_list_intro_read -r "?$(jobs_prompt_render "按回车继续执行 df；按 Ctrl+C 取消。")" _
+  jobs_list_intro_read -r "?$(jobs_prompt_render "按回车继续执行 jdf；按 Ctrl+C 取消。")" _
 }
 # 封装 jobs_df_print_usage 对应的独立处理逻辑。
 jobs_df_print_usage() {
@@ -1455,12 +1571,12 @@ jobs_df_print_usage() {
   cat <<'EOFUSAGE' | jobs_prompt_filter
 
 高级用法：
-  df /Users/jobs/Documents/Github/JobsDocs
-  df --domain jobsdocs /Users/jobs/Documents/Github/JobsDocs
-  df --domain jobsdocs.test /Users/jobs/Documents/Github/JobsDocs
-  df --no-domain /Users/jobs/Documents/Github/JobsDocs
-  df --external-port 8099 --dufs-port 5000 /Users/jobs/Documents/Github/JobsDocs
-  df --rw --auth 'admin:123456@/:rw' /Users/jobs/Documents/Github/JobsDocs
+  jdf /Users/jobs/Documents/Github/JobsDocs
+  jdf --domain jobsdocs /Users/jobs/Documents/Github/JobsDocs
+  jdf --domain jobsdocs.test /Users/jobs/Documents/Github/JobsDocs
+  jdf --no-domain /Users/jobs/Documents/Github/JobsDocs
+  jdf --external-port 8099 --dufs-port 5000 /Users/jobs/Documents/Github/JobsDocs
+  jdf --rw --auth 'admin:123456@/:rw' /Users/jobs/Documents/Github/JobsDocs
 
 选项：
   --yes                       使用默认交互项，少问问题
@@ -1622,7 +1738,7 @@ jobs_df_is_allowed_local_domain() {
 jobs_df_warn_public_domain_suffix() {
   local value="$1"
   err_echo "不要使用 .cn / .com / .net / .org / .io 等公网真实后缀做局域网短域名。"
-  err_echo "df 默认统一使用 .${JOBS_DF_LOCAL_DOMAIN_SUFFIX}：${JOBS_DF_DOMAIN_DEFAULT}"
+  err_echo "jdf 默认统一使用 .${JOBS_DF_LOCAL_DOMAIN_SUFFIX}：${JOBS_DF_DOMAIN_DEFAULT}"
   jobs_prompt_output err_echo "直接回车采用默认短域名；输入 none 表示不用短域名。"
   [[ -n "$value" ]] && warn_echo "已拒绝：$value"
 }
@@ -1641,14 +1757,6 @@ jobs_df_is_valid_domain() {
 jobs_df_find_brew_bin() {
   jobs_brew_find
 }
-# 封装 jobs_df_ask_any_to_run 对应的独立处理逻辑。
-jobs_df_ask_any_to_run() {
-  local message="$1"
-  local answer=""
-  log ""
-  read -r "?$(jobs_prompt_render "${message}（直接回车跳过；输入任意字符后回车执行）：")" answer
-  [[ -n "$answer" ]]
-}
 # 封装 jobs_df_confirm_yes 对应的独立处理逻辑。
 jobs_df_confirm_yes() {
   local message="$1"
@@ -1662,8 +1770,7 @@ jobs_df_confirm_yes() {
 
   while true; do
     answer=""
-    IFS= read -r "?$(jobs_prompt_render "➤ 请输入 YES 后回车：")" answer
-    answer="$(printf '%s' "$answer" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    IFS= read -r "?$(jobs_prompt_render "➤ 请输入 YES 后回车：")" answer || return 130
 
     if [[ "$answer" == "YES" ]]; then
       return 0
@@ -1710,7 +1817,7 @@ jobs_df_write_local_hosts() {
     cat "$cleaned"
     echo ""
     echo "$JOBS_DF_HOSTS_BEGIN"
-    echo "# 由 JobsMacEnv 【MacOS】df.command 自动维护：本机浏览器短域名访问"
+    echo "# 由 JobsMacEnv 【MacOS】jdf.command 自动维护：本机浏览器短域名访问"
     echo "127.0.0.1 ${local_domain}"
     echo "$JOBS_DF_HOSTS_END"
   } > "$tmp"
@@ -1789,8 +1896,7 @@ jobs_df_run_self_checks() {
 # 封装 jobs_df_ask_yes_no 对应的独立处理逻辑。
 jobs_df_ask_yes_no() {
   local message="$1"
-  local default_value="$2"
-  local answer=""
+  local default_value="$2" answer=""
   local suffix=""
 
   if [[ "$default_value" == "yes" ]]; then
@@ -1800,7 +1906,11 @@ jobs_df_ask_yes_no() {
   fi
 
   while true; do
-    read -r "?$(jobs_prompt_render "${message}（${suffix}）：")" answer
+    answer=""
+    local result_code=0
+    jobs_read_config_answer "${message}（${suffix}）；← 返回上一页配置：" || result_code=$?
+    (( result_code == 10 )) && return 10
+    (( result_code == 0 )) || return 2
     answer="$(jobs_df_trim "$answer")"
     case "$answer" in
       "") [[ "$default_value" == "yes" ]] && return 0 || return 1 ;;
@@ -1813,8 +1923,8 @@ jobs_df_ask_yes_no() {
 # 封装 jobs_df_ask_port 对应的独立处理逻辑。
 jobs_df_ask_port() {
   local title="$1"
-  local current_value="$2"
-  local input=""
+  local current_value="$2" previous="${3:-0}"
+  local input="" answer=""
 
   JOBS_DF_ASK_PORT_RESULT="$current_value"
 
@@ -1823,7 +1933,14 @@ jobs_df_ask_port() {
   fi
 
   while true; do
-    read -r "?$(jobs_prompt_render "👉 ${title}，直接回车使用 ${current_value}：")" input
+    local prompt="👉 ${title}，直接回车使用 ${current_value}"
+    if (( previous )); then
+      answer=""
+      jobs_read_config_answer "$prompt；← 返回上一页配置：" || return $?
+      input="$answer"
+    else
+      read -r "?$(jobs_prompt_render "$prompt：")" input || return 1
+    fi
     input="$(jobs_df_trim "$input")"
     [[ -z "$input" ]] && input="$current_value"
 
@@ -1866,8 +1983,7 @@ jobs_df_finalize_domain_or_fail() {
 }
 # 编排完整业务流程，复杂步骤继续下沉到职责明确的函数。
 jobs_df_ask_domain() {
-  local input=""
-  local normalized=""
+  local answer="" normalized=""
 
   [[ -n "$JOBS_DF_DOMAIN_DEFAULT" ]] || jobs_df_prepare_default_domain "$JOBS_DF_SERVE_PATH"
 
@@ -1876,7 +1992,7 @@ jobs_df_ask_domain() {
     return 0
   fi
 
-  if [[ -n "$JOBS_DF_DOMAIN" ]]; then
+  if [[ "$JOBS_DF_DOMAIN_FROM_ARGS" == true ]]; then
     jobs_df_finalize_domain_or_fail "$JOBS_DF_DOMAIN"
     return $?
   fi
@@ -1887,8 +2003,9 @@ jobs_df_ask_domain() {
   fi
 
   while true; do
-    read -r "?$(jobs_prompt_render "👉 本地短域名；直接回车使用 ${JOBS_DF_DOMAIN_DEFAULT}；输入 none 不用域名；输入前缀会自动补 .${JOBS_DF_LOCAL_DOMAIN_SUFFIX}：")" input
-    normalized="$(jobs_df_normalize_domain_input "$input" "$JOBS_DF_DOMAIN_DEFAULT")"
+    answer=""
+    jobs_read_config_answer "👉 本地短域名；直接回车使用 ${JOBS_DF_DOMAIN_DEFAULT}；输入 none 不用域名；← 返回 dufs 端口：" || return $?
+    normalized="$(jobs_df_normalize_domain_input "$answer" "$JOBS_DF_DOMAIN_DEFAULT")"
 
     if [[ -z "$normalized" ]]; then
       JOBS_DF_DOMAIN=""
@@ -1911,65 +2028,43 @@ jobs_df_ask_domain() {
 }
 # 封装 jobs_df_require_homebrew 对应的独立处理逻辑。
 jobs_df_require_homebrew() {
-  jobs_brew_install_or_exit
+  if ! JOBS_HOMEBREW_BIN="$(jobs_df_find_brew_bin)"; then
+    ( jobs_brew_install_or_exit ) || return $?
+    JOBS_HOMEBREW_BIN="$(jobs_df_find_brew_bin)" || return $?
+  fi
+  jobs_brew_activate || return $?
   BREW_BIN="$JOBS_HOMEBREW_BIN"
 }
-# 封装 jobs_df_resolve_bin 对应的独立处理逻辑。
 jobs_df_resolve_bin() {
-  local bin_name="$1"
-  local resolved=""
-
-  if resolved="$(command -v "$bin_name" 2>/dev/null)"; then
-    print -r -- "$resolved"
+  local bin_name="$1" candidate prefix version_argument=--version
+  local -a candidates
+  [[ "$bin_name" != caddy ]] || version_argument=version
+  candidates=("${(@f)$(whence -pa "$bin_name" 2>/dev/null)}")
+  for prefix in "${JOBS_HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local \
+    "${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}" "$HOME/.homebrew"; do
+    [[ -n "$prefix" ]] || continue
+    candidates+=("$prefix/bin/$bin_name" "$prefix/opt/$bin_name/bin/$bin_name")
+  done
+  for candidate in "${candidates[@]}"; do
+    [[ "$candidate" == /* && -x "$candidate" ]] || continue
+    "$candidate" "$version_argument" >/dev/null 2>&1 || continue
+    print -r -- "$candidate"
     return 0
-  fi
-
-  if [[ -z "$BREW_BIN" ]]; then
-    BREW_BIN="$(jobs_df_find_brew_bin 2>/dev/null || true)"
-  fi
-
-  if [[ -n "$BREW_BIN" ]]; then
-    local brew_prefix=""
-    brew_prefix="$($BREW_BIN --prefix 2>/dev/null || true)"
-    if [[ -n "$brew_prefix" && -x "$brew_prefix/bin/$bin_name" ]]; then
-      print -r -- "$brew_prefix/bin/$bin_name"
-      return 0
-    fi
-  fi
-
+  done
   return 1
-}
-# 封装 jobs_df_ensure_formula 对应的独立处理逻辑。
-jobs_df_ensure_formula() {
-  local formula="$1"
-  local bin_name="$2"
-
-  if jobs_df_resolve_bin "$bin_name" >/dev/null 2>&1; then
-    return 0
-  fi
-
-  warn_echo "未检测到命令：$bin_name"
-  if ! jobs_df_ask_any_to_run "是否执行 brew install ${formula}？"; then
-    error_echo "已跳过安装：$formula"
-    return 1
-  fi
-
-  jobs_df_require_homebrew || return 1
-  "$BREW_BIN" install "$formula" || return 1
-
-  if ! jobs_df_resolve_bin "$bin_name" >/dev/null 2>&1; then
-    error_echo "安装后仍未找到命令：$bin_name"
-    return 1
-  fi
 }
 # 封装 jobs_df_ensure_dependencies 对应的独立处理逻辑。
 jobs_df_ensure_dependencies() {
-  jobs_df_ensure_formula dufs dufs || return 1
-  jobs_df_ensure_formula caddy caddy || return 1
+  if ! jobs_df_resolve_bin dufs >/dev/null || ! jobs_df_resolve_bin caddy >/dev/null; then
+    jobs_df_require_homebrew || return $?
+    jobs_brew_install_required_package "$BREW_BIN" --formula dufs jobs_df_resolve_bin || return $?
+    jobs_brew_install_required_package "$BREW_BIN" --formula caddy jobs_df_resolve_bin || return $?
+    rehash
+  fi
   [[ -n "$BREW_BIN" ]] || BREW_BIN="$(jobs_df_find_brew_bin 2>/dev/null || true)"
 
-  DUFS_BIN="$(jobs_df_resolve_bin dufs)"
-  CADDY_BIN="$(jobs_df_resolve_bin caddy)"
+  DUFS_BIN="$(jobs_df_resolve_bin dufs)" || return $?
+  CADDY_BIN="$(jobs_df_resolve_bin caddy)" || return $?
 
   success_echo "dufs：$DUFS_BIN"
   success_echo "caddy：$CADDY_BIN"
@@ -2051,7 +2146,7 @@ jobs_df_write_caddyfile_block() {
     cat "$tmp"
     echo ""
     echo "$JOBS_DF_CADDY_BEGIN"
-    echo "# 由 JobsMacEnv 【MacOS】df.command 自动维护。"
+    echo "# 由 JobsMacEnv 【MacOS】jdf.command 自动维护。"
     echo "# 当前共享目录：$serve_path"
     if [[ -n "$local_domain" ]]; then
       echo "# 本地短域名：$local_domain"
@@ -2308,33 +2403,67 @@ jobs_df_print_urls() {
 }
 # 封装 jobs_df_interactive_config 对应的独立处理逻辑。
 jobs_df_interactive_config() {
-  local port_input=""
-  local auth_input=""
-
-  jobs_df_ask_port "Caddy 对外端口" "$JOBS_DF_EXTERNAL_PORT"
-  JOBS_DF_EXTERNAL_PORT="$JOBS_DF_ASK_PORT_RESULT"
-
-  jobs_df_ask_port "dufs 内部端口" "$JOBS_DF_DUFS_PORT"
-  JOBS_DF_DUFS_PORT="$JOBS_DF_ASK_PORT_RESULT"
-
-  jobs_df_ask_domain || return 1
-
-  if [[ "$JOBS_DF_ASSUME_DEFAULTS" == "true" ]]; then
-    return 0
+  local directory_page="${1:-0}" page=external result_code=0 answer=""
+  local access_parent=domain previous_auth="$JOBS_DF_AUTH"
+  if [[ "$JOBS_DF_DOMAIN_FROM_ARGS" == true ]]; then
+    access_parent=internal
   fi
 
-  if jobs_df_ask_yes_no "是否允许局域网用户上传 / 删除 / 编辑文件" "no"; then
-    JOBS_DF_WRITE_MODE="true"
-    read -r "?$(jobs_prompt_render "👉 访问控制参数，直接回车表示不加账号密码；示例 admin:123456@/:rw：")" auth_input
-    auth_input="$(jobs_df_trim "$auth_input")"
-    if [[ -n "$auth_input" ]]; then
-      JOBS_DF_AUTH="$auth_input"
-    fi
-  else
-    JOBS_DF_WRITE_MODE="false"
-  fi
-
-  return 0
+  while true; do
+    result_code=0
+    case "$page" in
+      external)
+        jobs_df_ask_port "Caddy 对外端口" "$JOBS_DF_EXTERNAL_PORT" "$directory_page" || return $?
+        JOBS_DF_EXTERNAL_PORT="$JOBS_DF_ASK_PORT_RESULT"
+        page=internal
+        ;;
+      internal)
+        jobs_df_ask_port "dufs 内部端口" "$JOBS_DF_DUFS_PORT" 1 || result_code=$?
+        if (( result_code == 10 )); then
+          page=external
+          continue
+        fi
+        (( result_code == 0 )) || return "$result_code"
+        JOBS_DF_DUFS_PORT="$JOBS_DF_ASK_PORT_RESULT"
+        page=domain
+        ;;
+      domain)
+        jobs_df_ask_domain || result_code=$?
+        if (( result_code == 10 )); then
+          page=internal
+          continue
+        fi
+        (( result_code == 0 )) || return "$result_code"
+        [[ "$JOBS_DF_ASSUME_DEFAULTS" == true ]] && return 0
+        page=access
+        ;;
+      access)
+        jobs_df_ask_yes_no "是否允许局域网用户上传 / 删除 / 编辑文件" "no" || result_code=$?
+        case "$result_code" in
+          10) page="$access_parent" ;;
+          0) page=auth ;;
+          1)
+            JOBS_DF_WRITE_MODE=false
+            return 0
+            ;;
+          *) return 1 ;;
+        esac
+        ;;
+      auth)
+        answer=""
+        jobs_read_config_answer '👉 访问控制参数，直接回车表示不加账号密码；示例 admin:123456@/:rw；← 返回写入权限：' || result_code=$?
+        if (( result_code == 10 )); then
+          page=access
+          continue
+        fi
+        (( result_code == 0 )) || return "$result_code"
+        JOBS_DF_WRITE_MODE=true
+        JOBS_DF_AUTH="$(jobs_df_trim "$answer")"
+        [[ -n "$JOBS_DF_AUTH" ]] || JOBS_DF_AUTH="$previous_auth"
+        return 0
+        ;;
+    esac
+  done
 }
 # 封装 jobs_df_run_one_session 对应的独立处理逻辑。
 jobs_df_run_one_session() {
@@ -2361,6 +2490,11 @@ jobs_df_run_one_session() {
     return 1
   fi
 
+  if [[ "$JOBS_DF_WRITE_MODE" == "true" && -z "$JOBS_DF_AUTH" ]]; then
+    jobs_df_confirm_yes "当前启用了读写模式，但没有配置账号密码，局域网用户将可以上传 / 删除 / 编辑文件。" || return $?
+  fi
+  jobs_df_ensure_dependencies || return $?
+
   caddyfile="$(jobs_df_find_caddyfile)"
   CADDYFILE_PATH="$caddyfile"
 
@@ -2370,10 +2504,6 @@ jobs_df_run_one_session() {
   info_echo "dufs 内部端口：$JOBS_DF_DUFS_PORT"
   [[ -n "$JOBS_DF_DOMAIN" ]] && info_echo "本地短域名：$JOBS_DF_DOMAIN"
   [[ "$JOBS_DF_WRITE_MODE" == "true" ]] && warn_echo "共享模式：读写" || success_echo "共享模式：只读"
-
-  if [[ "$JOBS_DF_WRITE_MODE" == "true" && -z "$JOBS_DF_AUTH" ]]; then
-    jobs_df_confirm_yes "当前启用了读写模式，但没有配置账号密码，局域网用户将可以上传 / 删除 / 编辑文件。"
-  fi
 
   jobs_df_start_dufs "$serve_path" "$JOBS_DF_DUFS_PORT" || return 1
   jobs_df_write_caddyfile_block "$caddyfile" "$JOBS_DF_EXTERNAL_PORT" "$JOBS_DF_DUFS_PORT" "$serve_path" "$JOBS_DF_DOMAIN" || {
@@ -2515,11 +2645,11 @@ jobs_df_parse_args() {
 # 封装 jobs_df_interactive_loop 对应的独立处理逻辑。
 jobs_df_interactive_loop() {
   local input_path=""
-  local again=""
+  local again="" result_code=0
 
   while true; do
     log ""
-    read -r "?$(jobs_prompt_render "👉 拖入或输入要开放的本地目录；直接回车用当前目录：${PWD}；输入 q 退出：")" input_path
+    read -r "?$(jobs_prompt_render "👉 拖入或输入要开放的本地目录；直接回车用当前目录：${PWD}；输入 q 退出：")" input_path || return 1
     input_path="$(jobs_df_trim "$input_path")"
 
     if [[ "$input_path" == "q" || "$input_path" == "Q" || "$input_path" == "quit" || "$input_path" == "exit" ]]; then
@@ -2532,15 +2662,22 @@ jobs_df_interactive_loop() {
     fi
 
     jobs_df_prepare_default_domain "$input_path"
-    jobs_df_interactive_config || continue
-    jobs_df_run_one_session "$input_path" || true
+    result_code=0
+    jobs_df_interactive_config 1 || result_code=$?
+    (( result_code == 10 )) && continue
+    (( result_code == 0 )) || return "$result_code"
+    result_code=0
+    jobs_df_run_one_session "$input_path" || result_code=$?
+    case "$result_code" in
+      129|130|143) return "$result_code" ;;
+    esac
 
     if [[ "$JOBS_DF_ONCE" == "true" ]]; then
-      break
+      return "$result_code"
     fi
 
     log ""
-    read -r "?$(jobs_prompt_render "👉 继续开放其它目录？直接回车继续；输入 q 退出：")" again
+    read -r "?$(jobs_prompt_render "👉 继续开放其它目录？直接回车继续；输入 q 退出：")" again || return 0
     again="$(jobs_df_trim "$again")"
     if [[ "$again" == "q" || "$again" == "Q" || "$again" == "quit" || "$again" == "exit" ]]; then
       break
@@ -2557,9 +2694,6 @@ jobs_df_register_signal_handlers() {
 jobs_df_run_business_flow() {
   # 执行当前流程中的独立业务步骤：jobs_df_parse_args。
   jobs_df_parse_args "$@"
-
-  # 检查当前步骤所需的环境、路径或输入条件。
-  jobs_df_ensure_dependencies || exit 1
 
   # 根据当前条件选择对应的执行分支。
   if [[ -n "$JOBS_DF_SERVE_PATH" ]]; then
@@ -2591,8 +2725,14 @@ initialize_script_runtime() {
 }
 # 编排脚本的高层业务流程。
 main() {
-  jobs_df_show_readme_and_wait # 展示脚本说明并等待用户确认影响范围。
-  initialize_script_runtime # 初始化 Shell 选项、日志、依赖和入口运行状态。
+  case "${1:-}" in
+    -h|--help)
+      jobs_df_print_usage
+      return $?
+      ;;
+  esac
+  jobs_df_show_readme_and_wait || return $? # 展示脚本说明并等待用户确认影响范围。
+  initialize_script_runtime || return $? # 初始化 Shell 选项、日志和入口运行状态。
   jobs_df_register_signal_handlers # 注册退出和中断处理，确保异常场景仍能收尾。
   jobs_df_run_business_flow "$@" # 执行目录共享的参数解析、确认和会话流程。
 }

@@ -23,7 +23,7 @@
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、功能 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-进入默认 Flutter 项目，锁定 FVM 版本，并执行 `flutter doctor -v`。
+进入 Flutter 项目，自动准备或复用项目声明的 SDK，复检后执行 `flutter doctor -v`。项目既有的 FVM 版本声明继续生效。
 
 项目路径依次使用显式参数、已有 `JOBS_FLUTTER_PROJECT_DIR`、当前目录向上最近的 `pubspec.yaml` 所在目录；配置或参数失效时停止，无工程时提示检查位置。支持相对路径及 `~/`，路径按字面值处理，不执行其中的 Shell 表达式。
 

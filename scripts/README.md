@@ -39,7 +39,7 @@
 | [`【MacOS】x.command/`](./【MacOS】x.command/README.md) | 给所选文件增加执行权限并立即运行。 |
 | [`【MacOS】zz.command/`](./【MacOS】zz.command/README.md) | 解析 Finder 替身 / 软链接 / 拖入路径，进入目标目录或文件的父目录。 |
 | [`【MacOS】config.command/`](./【MacOS】config.command/README.md) | 用 Xcode 或文本编辑器打开默认或指定配置文件。 |
-| [`【MacOS】code.command/`](./【MacOS】code.command/README.md) | 查找已有 VS Code 官方 CLI，并转交打开参数。 |
+| [`【MacOS】jcode.command/`](./【MacOS】jcode.command/README.md) | 查找已有 VS Code 官方 CLI，并转交打开参数。 |
 | [`【MacOS】d.command/`](./【MacOS】d.command/README.md) | 选择并进入 Flutter 工程目录。 |
 | [`【MacOS】check1.command/`](./【MacOS】check1.command/README.md) | 显示 Dart、FVM、Flutter 路径与版本，排查命令路由。 |
 | [`【MacOS】check.command/`](./【MacOS】check.command/README.md) | 按目标项目的 FVM 配置运行 Flutter doctor。 |
@@ -59,13 +59,13 @@
 | [`【MacOS】clean.command/`](./【MacOS】clean.command/README.md) | 清空 Shell 历史和用户缓存，处理失效 App 图标，备份并注销实体已缺失的 iOS 模拟器登记。 |
 | [`【MacOS】clr.command/`](./【MacOS】clr.command/README.md) | 借助本地 Chrome 扩展清空下载记录，保留已下载文件。 |
 | [`【MacOS】dq.command/`](./【MacOS】dq.command/README.md) | 仅移除所选目标的 quarantine 标记；支持预览与处理后打开。 |
-| [`【MacOS】df.command/`](./【MacOS】df.command/README.md) | 以 dufs + Caddy 共享所选目录，支持只读 / 读写、认证与访问地址配置。 |
+| [`【MacOS】jdf.command/`](./【MacOS】jdf.command/README.md) | 以 dufs + Caddy 共享所选目录，支持只读 / 读写、认证与访问地址配置。 |
 | [`【MacOS】tunnel.command/`](./【MacOS】tunnel.command/README.md) | 以 ngrok 临时公开所选目录或 Web 服务。按编号查看、停止或将共享留在后台。 |
 | [`【MacOS】download.command/`](./【MacOS】download.command/README.md) | 以 yt-dlp 下载媒体，可使用浏览器 Cookies；已配置 API 时支持 cobalt 后端。 |
 | [`【MacOS】to.command/`](./【MacOS】to.command/README.md) | FFmpeg 视频 / 音频格式转换；格式短命令复用此入口，目标重名时保留原文件。 |
 | [`【MacOS】gif.command/`](./【MacOS】gif.command/README.md) | 录制终端或全屏，输出 GIF / MP4；支持对已有录制重新生成产物。 |
 | [`【MacOS】jrecord.command/`](./【MacOS】jrecord.command/README.md) | `jrecord`：依赖准备后用 fzf 从全部应用（含浏览器）中单选窗口，保存为独立 MP4。 |
-| [`【MacOS】jshot.command/`](./【MacOS】jshot.command/README.md) | `jshot`：交互输入网址，把网页截成整页 PNG，默认保存到系统桌面。 |
+| [`【MacOS】jshot.command/`](./【MacOS】jshot.command/README.md) | `jshot` 接收浏览器地址（含 `file:///`）或拖入的本地文件，截取浏览器整页内容，默认保存 PNG 到系统桌面。 |
 | [`【MacOS】m5c.command/`](./【MacOS】m5c.command/README.md) | 读取两个文件的 MD5 摘要并比较，不修改输入。 |
 | [`【MacOS】split.command/`](./【MacOS】split.command/README.md) | `jsplit`：手动输入或拖入文件 / 目录，按分卷上限均摊拆分并校验，源文件默认保留。 |
 | [`【MacOS】merge.command/`](./【MacOS】merge.command/README.md) | `jmerge`：手动输入或拖入目录，校验至少两卷的完整分组后按卷号还原，分卷默认保留。 |

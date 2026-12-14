@@ -528,7 +528,8 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction=''
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
   print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
@@ -537,12 +538,27 @@ jobs_list_confirm_start() {
       $'\r'|$'\n') print -u2; return 0 ;;
       $'\e')
         jobs_list_prefix=''
-        IFS= read -rsk1 -t 0.12 jobs_list_prefix || { print -u2; return 130; }
+        IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
         case "$jobs_list_prefix" in
           '['|'O')
-            jobs_list_direction=''
-            IFS= read -rsk1 -t 0.12 jobs_list_direction || { print -u2; return 130; }
-            [[ "$jobs_list_direction" != D ]] || { print -u2; return 20; }
+            for jobs_list_position in {1..12}; do
+              IFS= read -rsk1 -t 0.5 jobs_list_direction || { print -u2; return 130; }
+              case "$jobs_list_direction" in
+                [0-9]|';'|':') continue ;;
+                [[:alpha:]]|'~') break ;;
+                *) print -u2; return 130 ;;
+              esac
+            done
+            if [[ "$jobs_list_direction" == D ]]; then
+              # 返回前丢弃重复左键和排队回车，避免父菜单自动选中。
+              zmodload zsh/datetime || return 130
+              jobs_list_drain_until=$(( EPOCHREALTIME + 0.5 ))
+              while (( EPOCHREALTIME < jobs_list_drain_until )); do
+                IFS= read -rsk1 -t 0.08 jobs_list_key || break
+              done
+              print -u2
+              return 20
+            fi
             ;;
           *) print -u2; return 130 ;;
         esac
@@ -1165,21 +1181,43 @@ validate_group() {
   done
 }
 # 用编号映射选择分卷组，显示名中的特殊字符不参与路径解析。
+# 退页后等当前按键队列安静，再显示上一页，避免旧回车确认新页面。
+jobs_config_drain_input() {
+    [[ -t 0 || -t 2 ]] || return 0
+    local pending_key='' started=$SECONDS
+    while IFS= read -r -s -k 1 -t 0.15 pending_key 2>/dev/null; do
+        [[ "$pending_key" != $'\003' && "$pending_key" != $'\004' ]] || return 130
+        (( SECONDS - started < 2 )) || return 130
+    done
+    return 0
+}
+
 select_volume_groups() {
   local -a options=($'ALL\t全选' $'CLEAR\t清空' $'CANCEL\t取消本轮')
-  local i selection="" row="" rc=0 label=""
-  local hint='↑/↓ 或 Tab 移动；回车勾选/操作；空格确认；Ctrl+A 全选；Ctrl+D 清空；Esc 取消'
+  local i selection="" row="" rc=0 label="" initial_selection=""
+  local -a initial_binding=()
+  local hint='↑/↓ 或 Tab 移动；回车勾选/操作；空格确认；Ctrl+A 全选；Ctrl+D 清空；← 返回目录；Esc 取消'
   for (( i=1; i<=${#GROUP_NAMES}; i++ )); do
     label="${GROUP_DIRS[i]} / ${GROUP_NAMES[i]}"
     options+=("$i"$'\t'"${(q)label}")
+    if (( ${SELECTED_GROUPS[(Ie)$i]} )); then
+      initial_selection+="pos($(( i + 3 )))+select+"
+    fi
   done
+  [[ -z "$initial_selection" ]] || initial_binding=(--bind="start:${initial_selection%+}")
   selection="$(printf '%s\n' "${options[@]}" | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= fzf \
-    --multi --height=80% --layout=reverse --border \
+    --multi --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --height=80% --layout=reverse --border \
     --delimiter=$'\t' --with-nth=2.. --prompt='选择分卷组 > ' \
-    --header="$hint" --footer="$hint" \
+    --header="$hint" --footer="$hint" "${initial_binding[@]}" \
     --bind='up:up,down:down,tab:down,shift-tab:up,ctrl-a:select-all,ctrl-d:deselect-all' \
     --bind='enter:transform:case "$FZF_CURRENT_ITEM" in ALL*) echo select-all ;; CLEAR*) echo deselect-all ;; CANCEL*) echo abort ;; *) echo toggle ;; esac' \
     --bind='space:transform:case "$FZF_CURRENT_ITEM" in ALL*) echo select-all ;; CLEAR*) echo deselect-all ;; CANCEL*) echo abort ;; *) if [ "${FZF_SELECT_COUNT:-0}" -gt 0 ]; then echo accept; else echo abort; fi ;; esac')" || rc=$?
+  local pressed_key="${selection%%$'\n'*}"
+  if [[ "$pressed_key" == left || "$pressed_key" == *-left ]] && (( rc == 0 || rc == 1 )); then
+    jobs_config_drain_input || return $?
+    return 3
+  fi
+  selection="${selection#*$'\n'}"
   if (( rc == 130 || rc == 1 )) || [[ -z "$selection" && "$rc" == 0 ]]; then
     message 'ℹ 已取消或空选，没有执行合并。'
     exit 0
@@ -1202,6 +1240,7 @@ select_volume_groups() {
     message 'ℹ 没有勾选真实分卷组，未执行合并。'
     exit 0
   fi
+  return 0
 }
 # 按数值顺序输出分卷内容，读取失败使整个管道失败。
 stream_chunks() {
@@ -1317,12 +1356,16 @@ confirm_merge_plan() {
     message "来源：${GROUP_DIRS[i]} / ${GROUP_NAMES[i]} → $output_dir/${GROUP_NAMES[i]}"
   done
   output="$(printf '%s\n' 'CANCEL|取消本轮（默认）' 'RUN|开始合并并校验' | \
-    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --expect=left \
+    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left \
       --height=12 --layout=reverse --border --delimiter='|' --with-nth=2 \
       --bind='up:up,down:down,tab:down,shift-tab:up' \
       --header='↑/↓ 选择；回车确认；← 返回上一层；Esc 取消' \
       --footer='↑/↓ 选择；回车确认；← 返回上一层；Esc 取消' --prompt='确认合并 > ')" || rc=$?
-  [[ "$output" == left$'\n'* || "$output" == left ]] && return 3
+  local pressed_key="${output%%$'\n'*}"
+  if [[ "$pressed_key" == left || "$pressed_key" == *-left ]]; then
+    jobs_config_drain_input || return $?
+    return 3
+  fi
   (( rc == 130 || rc == 1 )) && return 2
   (( rc == 0 )) || { message "✖ 执行确认失败（退出码 $rc）。" '1;31'; return 1; }
   [[ "$output" == *$'\nRUN|'* ]] || return 2
@@ -1331,8 +1374,14 @@ confirm_merge_plan() {
 plan_and_merge() {
   local rc=0
   while true; do
-    select_volume_groups
     rc=0
+    select_volume_groups || rc=$?
+    if (( rc == 3 )); then
+      SELECTED_GROUPS=()
+      require_target_directory
+      continue
+    fi
+    (( rc == 0 )) || return "$rc"
     confirm_merge_plan || rc=$?
     (( rc == 3 )) && continue
     if (( rc == 2 )); then

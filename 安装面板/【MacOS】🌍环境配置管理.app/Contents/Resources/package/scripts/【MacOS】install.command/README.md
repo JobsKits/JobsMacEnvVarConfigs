@@ -91,7 +91,7 @@
     pnpm
     python
     python3
-    python-tk@3.14
+    python-tk
     pyinstaller
     pyside
     cocoapods
@@ -213,7 +213,7 @@
 - [**pnpm**](https://pnpm.io)
 - [**Python**](https://www.python.org)
 - `python3`
-- `python-tk@3.14`
+- `python-tk`。菜单按 Homebrew 当前 Python 公式解析并安装同版本 Tk 扩展。
 - [**PyInstaller**](https://pyinstaller.org)
 - [**PySide6**](https://doc.qt.io/qtforpython-6/)：Qt 官方 Python 绑定，Homebrew formula 名为 `pyside`。
 - [**CocoaPods**](https://cocoapods.org)：Homebrew formula 名为 `cocoapods`。
@@ -342,7 +342,7 @@
   brew formula：pnpm
   brew formula：python
   brew formula：python3
-  brew formula：python-tk@3.14
+  brew formula：python-tk
   brew formula：pyinstaller
   brew formula：pyside
   brew formula：cocoapods
@@ -397,11 +397,9 @@
 
 ## 九、交互规则 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-- 启动菜单前会自检 [**Homebrew**](https://brew.sh) 与 [**fzf**](https://github.com/junegunn/fzf)。
+- 启动时检查 [**fzf**](https://github.com/junegunn/fzf) 能否筛选并支持菜单所需选项。经 `list` 进入时优先复用已经体检的 fzf。如果需要准备 fzf，先发现或按提示准备 [**Homebrew**](https://brew.sh)，定向安装或修复后复检。
 
-- 缺少 [**Homebrew**](https://brew.sh) 时，会先提示安装 [**Homebrew**](https://brew.sh)。
-
-- 缺少 [**fzf**](https://github.com/junegunn/fzf) 时，会先通过 [**Homebrew**](https://brew.sh) 安装 [**fzf**](https://github.com/junegunn/fzf)。
+- 从 `list` 进入并选择部件后，脚本按实际任务准备 Node.js／npm、Ruby／RubyGems、Git／Git LFS 等必要工具。Apple 安装、许可和管理员授权由系统处理，选中的 Command Line Tools 与 iOS 平台组件会复检后继续。
 
 - 菜单内使用：
 
@@ -410,9 +408,11 @@
   Enter 确认
   ```
 
+- 部件提示仍处于配置阶段时，按 `←` 返回功能选择菜单，放弃本轮待执行列表。开始安装、升级、打开下载页或写入 Shell 配置后，后续提示继续按当前部件流程执行。
+
 - 选择 `✅ 全选安装` 后，会按菜单顺序依次处理所有部件。
 
-- 缺失依赖仍按部件单独确认安装。
+- 部件原有安装、更新确认照常处理；`list` 中已选择部件的上游依赖按需补齐。当前部件失败时记录实际退出码，最终汇总未完成的部件。
 
 - 已存在的第三方依赖升级会统一确认一次，不再逐项询问。
 
@@ -435,7 +435,7 @@
 ## 十、npm 全局包 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
 - `quicktype`
-  依赖 [**npm**](https://www.npmjs.com)，如果 `npm` 不存在，会提示先选择：
+  依赖 [**npm**](https://www.npmjs.com)。从 `list` 运行时缺少健康 Node.js／npm 会定向准备；直接运行安装器时，可在同一安装菜单选择上游组件：
 
   ```text
   brew formula：node
@@ -456,6 +456,8 @@
 
   如果版本不足，脚本会尝试通过 [**Homebrew**](https://brew.sh) 安装 / 升级 `node`。
 
+  npm 按当前 Node.js 选择兼容的 OpenCLI 版本，并校验包声明的运行时要求。
+
   安装后会尝试输出版本：
 
   ```zsh
@@ -475,10 +477,10 @@
   @colbymchenry/codegraph
   ```
 
-  不存在时执行安装，已存在且选择统一升级时也执行同一条命令刷新到最新全局版本：
+  安装和统一升级均由 npm 按当前 Node.js 选择兼容版本。
 
   ```zsh
-  npm i -g @colbymchenry/codegraph
+  npm i -g --engine-strict @colbymchenry/codegraph
   ```
 
   安装后会尝试输出版本：
@@ -609,15 +611,11 @@
       B --> C[等待回车继续]
       C --> D[准备 fzf 菜单运行环境]
 
-      D --> E{Homebrew 是否存在}
-      E -->|不存在| E1[提示安装 Homebrew]
-      E -->|已存在| E2[加载 Homebrew shellenv]
-      E1 --> E2
-
-      E2 --> F{fzf 是否存在}
-      F -->|不存在| F1[通过 brew 安装 fzf]
-      F -->|已存在| G[显示 fzf 多选菜单]
-      F1 --> G
+      D --> F{fzf 能否筛选及支撑所需选项}
+      F -->|需修复| E[按需准备 Homebrew]
+      E --> F1[定向安装或修复 fzf 并复检]
+      F -->|健康| G[显示 fzf 多选菜单]
+      F1 -->|复检通过| G
 
       G --> H{选择内容}
       H -->|选择 ✅ 全选安装| I[展开全部菜单项]
@@ -679,9 +677,10 @@
 
   ```mermaid
   flowchart TD
-      A[npm 全局包：OpenCLI] --> B{npm 是否存在}
-      B -->|不存在| C[提示先安装 node]
-      B -->|存在| D{Node.js 主版本是否 >= 21}
+      A[npm 全局包：OpenCLI] --> B{Node.js 与 npm 能否运行}
+      B -->|从 list 进入且需修复| C[定向准备 Node.js 与 npm]
+      C -->|复检通过| D{Node.js 主版本是否 >= 21}
+      B -->|健康| D
       D -->|否| E[尝试通过 Homebrew 安装 / 升级 node]
       E --> F{升级后是否满足}
       F -->|否| G[跳过 OpenCLI 安装]
@@ -696,10 +695,11 @@
 
   ```mermaid
   flowchart TD
-      A[npm 全局包：CodeGraph] --> B{npm 是否存在}
-      B -->|不存在| C[提示先安装 node]
-      B -->|存在| D{全局包是否已存在}
-      D -->|不存在| E[确认后执行 npm i -g @colbymchenry/codegraph]
+      A[npm 全局包：CodeGraph] --> B{Node.js 与 npm 能否运行}
+      B -->|从 list 进入且需修复| C[定向准备 Node.js 与 npm]
+      C -->|复检通过| D{全局包是否已存在}
+      B -->|健康| D
+      D -->|不存在| E[确认后安装兼容的 CodeGraph]
       D -->|已存在| F{是否已统一确认升级}
       F -->|统一升级| E
       F -->|统一跳过| G[跳过 CodeGraph]

@@ -25,7 +25,7 @@
 | 文件 | 操作与默认值 |
 | --- | --- |
 | [【MacOS】shell_behavior.zsh/【MacOS】shell_behavior.zsh](./custom/【MacOS】shell_behavior.zsh/【MacOS】shell_behavior.zsh) | 仅交互终端进入桌面，并加载用户环境中的 `clean` 命令定义 |
-| [【MacOS】git_behavior.zsh/【MacOS】git_behavior.zsh](./custom/【MacOS】git_behavior.zsh/【MacOS】git_behavior.zsh) | 挂载进程内 Git 网络入口、补足 UTF-8 字符环境，并通过每次调用的 `core.quotepath=false` 显示中文路径；`JOBS_GIT_QUOTEPATH_FIX=false` 可关闭路径包装，不写永久 Git 配置 |
+| [【MacOS】git_behavior.zsh/【MacOS】git_behavior.zsh](./custom/【MacOS】git_behavior.zsh/【MacOS】git_behavior.zsh) | `git` 按 PATH 使用原生 Git。`jgit` 使用 Jobs 动态选路和单次 `core.quotepath=false`，可用 `JOBS_GIT_QUOTEPATH_FIX=false` 关闭路径修正。交互终端沿用 UTF-8 补足规则。 |
 | [【MacOS】path_drag_resolver.zsh/【MacOS】path_drag_resolver.zsh](./custom/【MacOS】path_drag_resolver.zsh/【MacOS】path_drag_resolver.zsh) | 默认 `Ctrl-G` 解析命令行最后一个拖入路径，支持 Finder 替身与软链接；自动解析粘贴默认关闭，可用 `JOBS_ALIAS_DRAG_AUTO_RESOLVE=true` 启用；GIF 录制会话不绑定此键 |
 | [【MacOS】local.zsh/【MacOS】local.zsh](./custom/【MacOS】local.zsh/【MacOS】local.zsh) | 定位用户环境的 `Scripts/`，加载 `【MacOS】runtime_init.command` 和 `【MacOS】entrypoints.command`；缺失时输出具体路径和同步提示 |
 
