@@ -756,6 +756,123 @@ test_step_partial() {
   jobs_update_run_step '部分更新' partly_run || return 1
   assert_equal 1 "$JOBS_UPDATE_PARTIAL_STEPS" && assert_no_log '部分更新：完成'
 }
+# 两份入口都用这个临时 HOME，sudo 仅接受测试约定的两个参数列表。
+mock_softwareupdate_environment() {
+  export HOME="$(/usr/bin/mktemp -d "$TEST_ROOT/system.XXXXXXXX")" || return 1
+  JOBS_SOFTWAREUPDATE_IDLE_SECONDS=1
+  JOBS_SOFTWAREUPDATE_TIMEOUT_SECONDS=6
+  function xcode-select() { print -r -- "$HOME/Xcode"; }
+  function xcodebuild() { return 98; }
+  function sudo() {
+    print -r -- "$*" >> "$HOME/calls"
+    [[ "$*" != '-n xcodebuild -license accept' ]] || return 0
+    [[ "$*" == '-n /usr/sbin/softwareupdate --install --all --verbose' ]] || return 97
+    local input='' i=0
+    if IFS= read -r input; then return 96; fi
+    case "$scenario" in
+      success) print -r -- 'No new software available.' ;;
+      denied) print -u2 -r -- 'sudo: a password is required'; return 1 ;;
+      failed) print -u2 -n -r -- 'installer reported failure'; return 23 ;;
+      silent)
+        for i in {1..100}; do
+          [[ ! -f "$HOME/release" ]] || break
+          /bin/sleep 0.1
+        done
+        print -r -- 'finished after timeout'
+        return 17 ;;
+      progress)
+        for i in {1..5}; do
+          printf 'Downloading %d%%\r' "$(( i * 20 ))"
+          /bin/sleep 0.4
+        done
+        print -r -- 'Done installing.' ;;
+      *) return 95 ;;
+    esac
+  }
+}
+wait_for_mock_softwareupdate() {
+  local root="$HOME/Library/Logs/JobsEnvironmentUpdate" task_dir='' i
+  task_dir="$(<"$root/latest")"
+  for i in {1..60}; do
+    [[ ! -s "$task_dir/exit-code" ]] || return 0
+    /bin/sleep 0.1
+  done
+  return 1
+}
+test_softwareupdate_install_all() {
+  local scenario=success
+  mock_softwareupdate_environment || return 1
+  jobs_update_clt || return 1
+  assert_equal $'-n xcodebuild -license accept\n-n /usr/sbin/softwareupdate --install --all --verbose' "$(<"$HOME/calls")" &&
+    assert_log 'No new software available.' && assert_equal 0 "$JOBS_UPDATE_FAILURE_COUNT"
+}
+test_softwareupdate_real_error() {
+  local scenario=failed rc=0
+  mock_softwareupdate_environment || return 1
+  jobs_update_softwareupdate || rc=$?
+  assert_equal 23 "$rc" && assert_log 'installer reported failure' && assert_equal 1 "$JOBS_UPDATE_FAILURE_COUNT"
+}
+test_softwareupdate_no_authorization() {
+  local scenario=denied rc=0
+  mock_softwareupdate_environment || return 1
+  jobs_update_softwareupdate || rc=$?
+  assert_equal 1 "$rc" && assert_log '缺少该命令的管理员授权'
+}
+# 首次读取跨过总时限，此时已有尾部输出和退出码。
+test_softwareupdate_completed_at_deadline() {
+  local scenario=failed rc=0
+  mock_softwareupdate_environment || return 1
+  JOBS_SOFTWAREUPDATE_TIMEOUT_SECONDS=1
+  function sysread() {
+    if [[ ! -e "$HOME/first-read" ]]; then
+      : > "$HOME/first-read"
+      /bin/sleep 1.1
+      wait_for_mock_softwareupdate || return 1
+    fi
+    builtin sysread "$@"
+  }
+  jobs_update_softwareupdate || rc=$?
+  [[ -f "$HOME/first-read" ]] && assert_equal 23 "$rc" &&
+    assert_log 'installer reported failure' && assert_no_log '停止前台等待'
+}
+test_softwareupdate_idle_and_lock() {
+  local scenario=silent rc=0 task_dir=''
+  mock_softwareupdate_environment || return 1
+  jobs_update_run_selected_step '系统更新' jobs_update_softwareupdate || return 1
+  task_dir="$(<"$HOME/Library/Logs/JobsEnvironmentUpdate/latest")"
+  [[ ! -e "$task_dir/exit-code" ]] && assert_equal 1 "$JOBS_UPDATE_FAILED_STEPS" &&
+    assert_log '连续 1 秒没有新的原生输出' && assert_log 'exit code: 124' || return 1
+  jobs_update_run_cmd '下一项' print after-timeout || return 1
+  jobs_update_softwareupdate || rc=$?
+  : > "$HOME/release"
+  wait_for_mock_softwareupdate || return 1
+  assert_equal 75 "$rc" && assert_log '不重复安装' && assert_log after-timeout &&
+    assert_equal '-n /usr/sbin/softwareupdate --install --all --verbose' "$(<"$HOME/calls")" &&
+    assert_equal 17 "$(<"$task_dir/exit-code")" &&
+    assert_equal 'finished after timeout' "$(<"$task_dir/output.log")" &&
+    assert_no_log 'finished after timeout' || return 1
+  scenario=success
+  jobs_update_softwareupdate
+}
+test_softwareupdate_progress() {
+  local scenario=progress
+  mock_softwareupdate_environment || return 1
+  jobs_update_softwareupdate && assert_log 'Downloading 100%' && assert_log 'Done installing.'
+}
+test_softwareupdate_deadline() {
+  local scenario=progress rc=0
+  mock_softwareupdate_environment || return 1
+  JOBS_SOFTWAREUPDATE_TIMEOUT_SECONDS=1
+  jobs_update_softwareupdate || rc=$?
+  wait_for_mock_softwareupdate && assert_equal 124 "$rc" && assert_log '累计等待达到 1 秒'
+}
+test_softwareupdate_invalid_limit() {
+  local scenario=success
+  mock_softwareupdate_environment || return 1
+  ! JOBS_SOFTWAREUPDATE_IDLE_SECONDS=0 jobs_update_softwareupdate || return 1
+  ! JOBS_SOFTWAREUPDATE_TIMEOUT_SECONDS=bad jobs_update_softwareupdate || return 1
+  [[ ! -f "$HOME/calls" ]]
+}
 # 无人值守没有授权时，明确记录未完成，绝不等待密码。
 test_sudo_no_authorization() {
   function sudo() { print -r -- "$*" >> "$TEST_ROOT/calls"; print -u2 -r -- 'sudo: a password is required'; return 1; }
@@ -816,6 +933,101 @@ test_omz_current() {
   jobs_update_oh_my_zsh || return 1
   assert_log '已核验远端 origin/main' && assert_log '更新并核验 Oh My Zsh：完成'
 }
+# 用真实子进程跑假升级脚本，验证只重试传输、保留显式设置和失败状态。
+run_omz_transport_fixture() (
+  local mode="$1" expected_result="$2" pulls="$3" checks="$4" retries="$5" result=0
+  export ZSH="$TEST_ROOT/omz $mode" MOCK_OMZ_MODE="$mode"
+  /bin/mkdir -p "$ZSH/tools" "$ZSH/bin" || return 1
+  export PATH="$ZSH/bin:$PATH" HTTPS_PROXY='http://explicit.invalid:9876'
+  /bin/cat > "$ZSH/tools/upgrade.sh" <<'MOCK_UPGRADE'
+print -r -- upgrade >> "$ZSH/trace"
+cd "$ZSH" || exit 1
+if [[ "$MOCK_OMZ_MODE" == fetch ]]; then
+  git fetch --quiet origin main
+else
+  git pull --quiet --rebase origin main
+fi
+MOCK_UPGRADE
+  /bin/cat > "$ZSH/bin/git" <<'MOCK_GIT'
+#!/bin/zsh -f
+retry=0
+if [[ "$1" == -c ]]; then
+  [[ "$2" == http.version=HTTP/1.1 && "$HTTPS_PROXY" == http://explicit.invalid:9876 ]] || exit 84
+  print -r -- retry >> "$ZSH/trace"
+  retry=1
+  shift 2
+fi
+[[ "$1" == -C ]] && shift 2
+case "$1" in
+  remote)
+    if [[ "$MOCK_OMZ_MODE" == custom ]]; then
+      print -r -- 'https://mirror.invalid/omz.git'
+    else
+      print -r -- 'https://github.com/ohmyzsh/ohmyzsh.git'
+    fi ;;
+  rev-parse)
+    [[ "$MOCK_OMZ_MODE" == moved && -f "$ZSH/changed" ]] && print -r -- after || print -r -- before ;;
+  symbolic-ref) print -r -- main ;;
+  config)
+    case "$3" in
+      branch.main.remote) print -r -- origin ;;
+      branch.main.merge) print -r -- refs/heads/main ;;
+      http.version) [[ "$MOCK_OMZ_MODE" == pinned ]] && print -r -- HTTP/2 || exit 1 ;;
+      *) exit 1 ;;
+    esac ;;
+  merge-base) [[ "$MOCK_OMZ_MODE" != stale-after-retry ]] ;;
+  pull|fetch|ls-remote)
+    [[ "$GIT_TERMINAL_PROMPT" == 0 && "$GIT_ASKPASS" == /usr/bin/false && "$GCM_INTERACTIVE" == never ]] || exit 85
+    if [[ "$1" == ls-remote ]]; then
+      print -r -- verify >> "$ZSH/trace"
+      if [[ "$MOCK_OMZ_MODE" != verify || "$retry" == 1 ]]; then
+        print -r -- $'1234567890123456789012345678901234567890\trefs/heads/main'
+        exit 0
+      fi
+    else
+      print -r -- download >> "$ZSH/trace"
+      [[ "$MOCK_OMZ_MODE" == verify ]] && exit 0
+      [[ "$MOCK_OMZ_MODE" == moved ]] && : > "$ZSH/changed"
+      [[ "$MOCK_OMZ_MODE" == cancel ]] && exit 130
+      [[ "$MOCK_OMZ_MODE" == auth ]] && { print -u2 'fatal: Authentication failed'; exit 128; }
+      [[ "$retry" == 1 && "$MOCK_OMZ_MODE" != persistent ]] && exit 0
+    fi
+    print -u2 -r -- "fatal: unable to access 'https://github.com/ohmyzsh/ohmyzsh.git/': Empty reply from server"
+    exit 128 ;;
+  *) exit 86 ;;
+esac
+MOCK_GIT
+  /bin/chmod 700 "$ZSH/bin/git" || return 1
+  jobs_update_oh_my_zsh || result=$?
+  assert_equal "$expected_result" "$result" || return 1
+  assert_equal 1 "$(/usr/bin/grep -cx upgrade "$ZSH/trace")" || return 1
+  assert_equal "$pulls" "$(/usr/bin/grep -cx download "$ZSH/trace")" || return 1
+  assert_equal "$checks" "$(/usr/bin/grep -cx verify "$ZSH/trace")" || return 1
+  assert_equal "$retries" "$(/usr/bin/grep -cx retry "$ZSH/trace")" || return 1
+  local -a leftovers=("$TMPDIR"/jobs-update-omz.*(N))
+  assert_equal 0 "$#leftovers" || return 1
+  if (( expected_result == 0 )); then
+    assert_log '已核验远端 origin/main' && assert_log '更新并核验 Oh My Zsh：完成'
+  else
+    assert_no_log '更新并核验 Oh My Zsh：完成'
+  fi
+)
+# 首次拉取或远端复检失败时，只回退对应的网络命令一次。
+test_omz_transport_recovery() {
+  run_omz_transport_fixture pull 0 2 1 1 || return 1
+  run_omz_transport_fixture fetch 0 2 1 1 || return 1
+  run_omz_transport_fixture verify 0 1 2 1
+}
+# 持续故障、远端落后、显式配置及非网络故障不允许重复安装或误报完成。
+test_omz_transport_limits() {
+  run_omz_transport_fixture persistent 128 2 0 1 || return 1
+  run_omz_transport_fixture stale-after-retry 1 2 1 1 || return 1
+  run_omz_transport_fixture cancel 130 1 0 0 || return 1
+  local mode=''
+  for mode in custom auth pinned moved; do
+    run_omz_transport_fixture "$mode" 128 1 0 0 || return 1
+  done
+}
 # 远端返回 HTML 等非 Git 数据时不接受为有效提交。
 test_git_invalid_ref_output() {
   install_git_mock
@@ -836,15 +1048,14 @@ test_dart_all_supported() {
   jobs_update_pub_cache || return 1
   /usr/bin/grep -Fxq -- 'pub cache repair --all' "$TEST_ROOT/calls"
 }
-# 静默修复期间也应收到用时提示，失败后回收进度进程。
+# 静默修复期间也应收到用时提示，失败后不留下额外进度行。
 test_dart_silent_repair_progress() {
-  local JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS=1 monitor_pid=''
+  local JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS=1
   function dart() {
     case "$*" in
       'pub cache repair --help') print -r -- '  --all Repair all cached packages.' ;;
       'pub global list') return 0 ;;
       'pub cache repair --all')
-        print -r -- "$JOBS_UPDATE_PROGRESS_MONITOR_PID" > "$TEST_ROOT/progress.pid"
         local deadline=$(( SECONDS + 5 ))
         until assert_log 'Dart pub 缓存修复仍在运行，已用时'; do
           (( SECONDS < deadline )) || return 99
@@ -858,9 +1069,7 @@ test_dart_silent_repair_progress() {
   }
   jobs_update_pub_cache > "$TEST_ROOT/pub.out" 2>&1
   assert_equal 1 "$?" || return 1
-  assert_equal '' "$JOBS_UPDATE_PROGRESS_MONITOR_PID" || return 1
-  monitor_pid="$(< "$TEST_ROOT/progress.pid")"
-  [[ "$monitor_pid" == <-> ]] && ! kill -0 "$monitor_pid" 2>/dev/null || return 1
+  [[ $(/usr/bin/grep -c 'Dart pub 缓存修复仍在运行' "$TEST_ROOT/pub.out") == 1 ]] || return 1
   /usr/bin/grep -Fq 'Dart pub 缓存修复仍在运行，已用时' "$TEST_ROOT/pub.out" || return 1
   assert_log 'Dart 修复模拟失败' && assert_log 'exit code: 23' && assert_no_log 'Dart pub cache repair --all：完成'
 }
@@ -1156,9 +1365,19 @@ run_tests() {
   run_case 'sudo无授权' test_sudo_no_authorization
   run_case 'sudo业务失败' test_sudo_command_failure
   run_case 'sudo精确命令授权' test_sudo_exact_command_authorization
+  run_case '系统更新保留自动全量安装' test_softwareupdate_install_all
+  run_case '系统更新保留尾部错误和退出码' test_softwareupdate_real_error
+  run_case '到限同时完成优先采信真实退出码' test_softwareupdate_completed_at_deadline
+  run_case '系统更新无授权不等待' test_softwareupdate_no_authorization
+  run_case '静默超时继续下一项，后台写回结果并防重入' test_softwareupdate_idle_and_lock
+  run_case '原生进度延长静默等待' test_softwareupdate_progress
+  run_case '持续输出仍受总等待保护' test_softwareupdate_deadline
+  run_case '无效等待时限不启动安装' test_softwareupdate_invalid_limit
   run_case 'Oh My Zsh静默失败' test_omz_offline_after_success_text
   run_case 'Oh My Zsh落后远端' test_omz_stale
   run_case 'Oh My Zsh远端已核验' test_omz_current
+  run_case 'Oh My Zsh 仅重试传输' test_omz_transport_recovery
+  run_case 'Oh My Zsh 重试边界' test_omz_transport_limits
   run_case 'Git异常响应' test_git_invalid_ref_output
   run_case 'Dart新版全缓存参数' test_dart_all_supported
   run_case 'Dart静默修复进度与失败回收' test_dart_silent_repair_progress

@@ -26,6 +26,12 @@
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、验证边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
+使用临时 Git 仓库验证大陆镜像与境外直连、网络故障后回退、启动器过滤 Git 变量、独立 tap 地址、用户指定仓库、取消和临时配置清理。
+
+从本目录执行 `/bin/zsh ./【MacOS】homebrew_network_tests.zsh`。隔离用例覆盖大陆镜像、海外直连、地区未知、真实 bottle 名称、私有 tap、仅预览、持续低速、MySQL 连接中断、HTTP/1.1 回退、重试耗尽、管理员权限缺失、停用 cask 去重和未信任 tap 提示。用临时制品核对 Cask 的范围、校验、锁、真实下载失败回退及缓存发布。海外直连低速、断网及地区未知时核对实际请求，确保安装器、包索引、Git 和安装包均不联系大陆镜像。可设置 `JOBS_UPDATE_TEST_SCRIPT` 指向 Finder 脚本。
+
+使用模拟的 `brew outdated` 核对清单分流、版本锁定、空名单和异常数据。重放 Motrix 情形，确认只产生一次逐项结果，成功后才清理缓存，失败返回非零。
+
 在本目录只读检查原生语法：
 
 ```shell

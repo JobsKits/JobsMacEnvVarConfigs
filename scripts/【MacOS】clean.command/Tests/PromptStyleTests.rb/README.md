@@ -19,7 +19,7 @@
 
 ## 🔥 <span id="前言">前言</span>
 
-仅验证[终端 clean](../../【MacOS】clean.command)与[MacOS 右键清理](../../../../../../OS@Extension/MacOS@Extension/【MacOS】JobsDiskSpaceInfo/Scripts/【MacOS】清理磁盘空间.command/README.md)的提示展示和原生输入读取，不执行清理、不更换终端主题。
+仅验证[终端 clean](../../【MacOS】clean.command)与[MacOS 右键清理](../../../../../../OS@Extension/MacOS@Extension/【MacOS】磁盘空间总览（附：磁盘清理）/Scripts/【MacOS】清理磁盘空间.command/README.md)的提示展示和原生输入读取，不执行清理、不更换终端主题。
 
 ## 一、<span id="run">运行</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 

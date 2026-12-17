@@ -3,8 +3,9 @@
 # - 脚本名称：【MacOS】clean.command
 # - 核心用途：按需清理 Xcode 六组、Android 模拟器缓存和鸿蒙模拟器日志，再清理历史、缓存和失效开发 App 图标。
 # - 影响范围：仅最终确认后处理所选开发资料／设备；归档移废纸篓可恢复，其它选中资料可能永久删除。常规步骤另确认后清理缓存、历史与 App 登记，并刷新 Spotlight／Dock。
-# - 模拟器选择：来源及候选列表首行全选，第二行跳过。Enter 勾选、Space 确认选择、← 返回实际上一页，列出所选文件后再按回车确认清理。
+# - 模拟器选择：来源及候选列表首行全选，第二行跳过。全选按回车或空格，单项回车勾选、空格确认，← 返回实际上一页，列出所选文件后再按回车确认清理。
 # - 运行提示：先阅读自述，按回车继续。开发阶段回车进入扫描，任意输入加回车跳过；Xcode 和 iOS 模拟器可以保持打开；fzf 分组选择后回车执行，左方向键返回重选，非空输入跳过并进入常规阶段。常规阶段回车确认，失败后回车仅重试失败步骤，非空输入停止，Ctrl+C／EOF 取消。
+# - 管理员权限：识别 npm 清理残留。已选开发项含当前用户无法写入的非空 root 目录时，列出范围并另行确认 sudo。
 # - 失败诊断：具体系统错误同步打印到终端并写入日志，保留原失败与取消状态。
 
 # >>> Jobs terminal style protection v1 >>>
@@ -671,6 +672,16 @@ jobs_prompt_format() {
         urlStarts[offset + at] = 1; urlEnds[offset + at + length(url) - 1] = 1
         offset += at + length(url) - 1; rest = substr(visible, offset + 1)
       }
+      for (key in exitStarts) delete exitStarts[key]
+      for (key in exitEnds) delete exitEnds[key]
+      rest = visible; offset = 0
+      while (match(rest, /(退出码|退出状态码|[Ee]xit [Cc]ode|命令返回)[[:space:]:=：为]*-?[0-9]+/)) {
+        at = RSTART; size = RLENGTH; token = substr(rest, at, size)
+        match(token, /-?[0-9]+$/); token = substr(token, RSTART)
+        offset += at + size - 1
+        exitStarts[offset - length(token) + 1] = (token + 0 == 0 ? "[1;32m" : "[1;31m")
+        exitEnds[offset] = 1; rest = substr(visible, offset + 1)
+      }
       output = ""; inURL = 0
       for (idx = 1; idx <= length(visible) + 1; idx++) {
         if (idx in urlStyles) {
@@ -679,7 +690,9 @@ jobs_prompt_format() {
         }
         if (idx > length(visible)) break
         if (idx in urlStarts) { output = output esc "[32;4m"; inURL = 1 }
+        if (!inURL && idx in exitStarts) output = output esc exitStarts[idx]
         output = output substr(visible, idx, 1)
+        if (!inURL && idx in exitEnds) output = output esc "[0m" urlActive
         if (idx in urlEnds) { output = output esc "[0m" urlActive; inURL = 0 }
       }
       return output
@@ -920,6 +933,7 @@ clean - 磁盘空间清理
   - 可先扫描并选择 Xcode 的 Device Support、Simulators、SwiftUI Previews、DerivedData、Archives 和 Caches。
   - 可分别扫描已关闭的 Android 模拟器默认临时缓存与鸿蒙模拟器独立日志，逐项选择并确认后清理；跳过或无法核实的项目保留。
   - 输入 s 后回车可扫描和选择开发构建产物与可重建依赖缓存。默认跳过，所选项须再次确认。
+  - 开发阶段可选择 npm 清理残留。遇到无法写入的非空 root 目录，另列范围，输入大写 YES 才使用 sudo，回车保留这些项目。
   - 清空 zsh 历史和 zsh_sessions 残留。
   - 完整枚举用户缓存候选，明确勾选并核对最终范围后才处理；未选项目保留。
   - 将 Spotlight 收录且无法在 macOS 打开的 Apple 平台构建 App 移入废纸篓。
@@ -928,14 +942,15 @@ clean - 磁盘空间清理
   - 检测到 Homebrew 时执行 brew cleanup。
 
 说明：
-  - 位于 Library/Caches 不代表可直接删除；开发依赖／源码标记、只读内容、链接、异盘或无法完整检查的候选保留。
+  - 正在使用、有开发依赖／源码标记、只读、含符号链接、硬链接跨候选、异盘或检查不完整的用户缓存保留。
   - 保护规则按实际结构与权限判断，不依赖本机用户名、工程路径或特定开发环境目录名。
+  - 工程构建目录内有归档、安装包、签名材料或独立 Git 仓时，扫描会列出原因并排除整个候选。
   - 选中的普通缓存直接删除，不经过废纸篓；应用后续可能重新生成缓存。
   - 等待下一阶段提示后再按键。清理期间键入的内容不会成为下一阶段的确认或跳过指令。
-  - DevEco Emulator 来源与 Android／鸿蒙清理目标均可全选、单选或多选。首行全选为默认焦点，次行可跳过。回车勾选，空格确认，左方向键返回实际上一页；清理前还需核对文件并单独确认。
+  - DevEco Emulator 来源与 Android／鸿蒙清理目标均可全选、单选或多选。首行全选，次行跳过，左方向键返回实际上一页。清理前还需核对文件并单独确认。
   - 常规清理列出可重试步骤；回车按原确认范围重试，任意非空输入停止，EOF / Ctrl+C 取消。已确认但复检不通过的缓存保留并计为未完成。
-  - fzf 中 Enter 勾选，Space 确认；未勾选时取当前行，已有选择不增加光标项；用户缓存默认焦点为全选，删除前仍须确认，也可按左方向键重选。
-  - Xcode 六组可在 Xcode 和 iOS 模拟器打开时清理。正在运行或转换状态的设备保留。
+  - fzf 默认聚焦「全选」，按回车或空格直接提交整组。单项回车勾选或取消，空格只提交已选项，未勾选时取当前行。删除前仍须确认，可按左方向键重选。
+  - Xcode 六组可在 Xcode 和 iOS 模拟器打开时清理。正在运行或状态未稳定的设备保留，手动关机后可按 R 再回车重新扫描。
   - 请先完成所选工程正在进行的构建、测试或调试。路径或内容变化时，该项会保留并报告。
   - Xcode 最终范围回车确认，左方向键返回重选，任意非空输入跳过；Xcode 失败仍进入常规清理，最终保留未完成状态。
   - 已选 DerivedData 在执行前复检发现变化时，会自动重新核对同一目录并列出范围。回车继续清理一次，非空输入保留；再次变化的目录保留。
@@ -1102,6 +1117,7 @@ jobs_clean_cache_snapshot() (
   setopt NO_NOMATCH PIPE_FAIL
   local target="$1" expected_device="$2" output="$3" work="" scan_pid="" scan_fd="" entry="" metadata="" relative=""
   local -a fields=()
+  local -A link_counts=()
   local -i count=0 deadline=$((SECONDS + 5)) scan_code=0 read_code=0
   if jobs_emulator_cache_contains_root "$target"; then
     print -u2 -r -- "识别到 Android 模拟器存储，仅在专用阶段处理：${(q)target}"
@@ -1178,14 +1194,16 @@ jobs_clean_cache_snapshot() (
         return 2
         ;;
     esac
-    metadata="$(/usr/bin/stat -f '%d|%i|%Lp|%u|%f|%HT|%z|%Fm|%Fc' "$entry" 2>/dev/null)" || { print -u2 -r -- "元数据无法完整读取，整项保留：${(q)entry}"; return 2; }
+    metadata="$(/usr/bin/stat -f '%d|%i|%Lp|%u|%f|%HT|%z|%Fm|%Fc|%l' "$entry" 2>/dev/null)" || { print -u2 -r -- "元数据无法完整读取，整项保留：${(q)entry}"; return 2; }
     fields=("${(@s:|:)metadata}")
-    [[ ${#fields} == 9 && "${fields[1]}" == "$expected_device" && "${fields[5]}" == <-> ]] || { print -u2 -r -- "存在异盘或带文件系统保护标记的内容，整项保留：${(q)entry}"; return 2; }
+    [[ ${#fields} == 10 && "${fields[10]}" == <1-> && "${fields[1]}" == "$expected_device" && "${fields[5]}" == <-> ]] || { print -u2 -r -- "存在异盘或带文件系统保护标记的内容，整项保留：${(q)entry}"; return 2; }
     # 只排除不可变或仅追加标记；hidden/nodump/compressed 不等于禁止删除。
     (( (fields[5] & 0x60006) == 0 )) || { print -u2 -r -- "存在不可变或仅追加保护，整项保留：${(q)entry}"; return 2; }
     # 部分删除会改变父目录时间；目录只冻结身份，文件同时冻结大小和修改时间。
     if [[ -d "$entry" ]]; then
       metadata="${(j:|:)fields[1,6]}"
+    elif (( fields[10] > 1 )); then
+      (( link_counts[$metadata] += 1 ))
     fi
     printf '%s\0%s\0' "$entry" "$metadata" >> "$output" || return 1
   done
@@ -1197,6 +1215,13 @@ jobs_clean_cache_snapshot() (
     return 2
   fi
   (( count > 0 )) || return 2
+  # 同一文件的所有名称都须属于当前候选，跨候选或扫描期间变化的硬链接整项保留。
+  for metadata in "${(@k)link_counts}"; do
+    if [[ "${link_counts[$metadata]}" != "${metadata##*|}" ]]; then
+      print -u2 -r -- "硬链接超出当前候选或链接数已变化，整项保留：${(q)target}"
+      return 2
+    fi
+  done
   return 0
 )
 # 全选只展开本轮冻结候选，清理前仍需核对范围。
@@ -1207,9 +1232,8 @@ jobs_clean_cache_select_candidates() {
   [[ -t 0 && -t 2 ]] || { print -u2 -r -- '用户缓存选择需要交互终端，未删除。'; return 130; }
   picker="$(command -v fzf 2>/dev/null)" || { print -u2 -r -- '缺少健康的fzf，用户缓存未删除。'; return 1; }
   "$picker" --version >/dev/null 2>&1 || return 1
-  picked="$(FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' "$picker" --multi --no-sort --reverse --delimiter=$'\t' --with-nth=2.. \
-    --bind='load:pos(1),up:up,down:down,tab:down,shift-tab:up,enter:toggle,space:accept-non-empty,esc:abort,left:abort' \
-    --header='用户缓存：首行全选（默认焦点）、次行跳过；↑↓/Tab移动；Enter勾选/取消；Space确认，未勾选则取当前行；Esc/←取消' \
+  picked="$(jobs_clean_pick_rows "$picker" --bind='esc:abort,left:abort' \
+    --header='用户缓存：↑↓/Tab 移动；全选按回车或空格；单项回车勾选，空格确认；Esc/← 取消' \
     --prompt='用户缓存 > ' < "$rows")" || code=$?
   (( code == 0 )) || return "$code"
   [[ -n "$picked" && "$picked" != __EMPTY__ && "$picked" != __EMPTY__$'\n'* ]] || return 0
@@ -1235,8 +1259,9 @@ jobs_clean_cache_select_candidates() {
 # 只在最终范围上读取方向键；返回20用于重选，2仍表示跳过本阶段。
 jobs_clean_read_selection_review() (
   emulate -L zsh
-  local key="" prefix="" direction="" terminal_mode=""
+  local key="" prefix="" direction="" terminal_mode="" REPLY=""
   local -i has_text=0
+  jobs_clean_prepare_line_prompt "$1" || return $?
   local interrupted='确认已取消：终端输入已结束。'
   if [[ -t 0 ]]; then
     terminal_mode="$(/bin/stty -g <&0)" || { print -u2 -r -- '确认已取消：无法读取终端设置。'; return 130; }
@@ -1246,7 +1271,7 @@ jobs_clean_read_selection_review() (
     trap 'exit 129' HUP
     /bin/stty -icanon -echo -isig min 1 time 0 <&0 || { print -u2 -r -- '确认已取消：无法切换终端输入模式。'; return 130; }
   fi
-  print -u2 -n -r -- "$(jobs_prompt_render "$1")"
+  print -u2 -n -r -- "$REPLY"
   while IFS= builtin read -rsk1 -u 0 key; do
     case "$key" in
       $'\r'|$'\n') print -u2; return "$(( has_text ? 2 : 0 ))" ;;
@@ -1284,15 +1309,30 @@ jobs_clean_cache_matches_original() {
   done < "$snapshot"
   return 0
 }
+# 倒序删除时用最后才会删除的同 inode 名称，核对本次 unlink 只改变了链接数与 ctime。
+jobs_clean_cache_unlink_shared() {
+  local entry="$1" before="$2" peer="$3" after=""
+  [[ -n "$peer" && "$peer" != "$entry" ]] && jobs_disk_clean_reliable_path "$peer" &&
+    [[ "$peer" -ef "$entry" ]] || return 75
+  /bin/rm -- "$entry" || return $?
+  after="$(/usr/bin/stat -f '%d|%i|%Lp|%u|%f|%HT|%z|%Fm|%Fc|%l' "$peer")" || return 75
+  [[ "${after%|*|*}" == "${before%|*|*}" && "${after##*|}" == "$(( ${before##*|} - 1 ))" ]] || return 75
+  REPLY="$after"
+}
 # 仅删除授权快照中的原成员；目录仅rmdir，新生成内容不会被递归删除。
 jobs_clean_cache_remove_snapshot() {
   emulate -L zsh
-  local target="$1" snapshot="$2" entry="" expected="" metadata="" current=""
+  local target="$1" snapshot="$2" entry="" expected="" metadata="" REPLY=""
+  local -A link_state=() link_peer=()
   local -a entries=() identities=() fields=()
   local -i position=0 result=0 code=0
   while IFS= read -r -d '' entry && IFS= read -r -d '' expected; do
     entries+=("$entry")
     identities+=("$expected")
+    fields=("${(@s:|:)expected}")
+    if (( ${#fields} == 10 && fields[10] > 1 )) && [[ -z "${link_peer[$expected]:-}" ]]; then
+      link_peer[$expected]="$entry"
+    fi
   done < "$snapshot"
   for (( position=${#entries}; position >= 1; position-- )); do
     entry="${entries[$position]}"
@@ -1301,19 +1341,37 @@ jobs_clean_cache_remove_snapshot() {
     if ! jobs_disk_clean_reliable_path "$entry" ||
        [[ "$(/usr/bin/stat -f '%d:%i' "$target" 2>/dev/null)" != "${JOBS_CLEAN_CACHE_PENDING[$target]}" ]]; then
       print -u2 -r -- "删除前路径身份变化，保留未完成成员：${(q)entry}"
-      return 1
+      return 75
     fi
-    metadata="$(/usr/bin/stat -f '%d|%i|%Lp|%u|%f|%HT|%z|%Fm|%Fc' "$entry" 2>/dev/null)" || return 1
+    metadata="$(/usr/bin/stat -f '%d|%i|%Lp|%u|%f|%HT|%z|%Fm|%Fc|%l' "$entry" 2>/dev/null)" || return 1
     fields=("${(@s:|:)metadata}")
     [[ ! -d "$entry" ]] || metadata="${(j:|:)fields[1,6]}"
-    [[ "$metadata" == "${identities[$position]}" ]] || { print -u2 -r -- "删除前成员已被替换或修改，保留：${(q)entry}"; return 1; }
+    expected="${identities[$position]}"
+    [[ "$metadata" == "${link_state[$expected]:-$expected}" ]] || {
+      print -u2 -r -- "删除前成员已被替换或修改，保留：${(q)entry}"
+      return 75
+    }
+    code=0
     if [[ -d "$entry" ]]; then
-      code=0; /bin/rmdir -- "$entry" || code=$?
+      /bin/rmdir -- "$entry" || code=$?
     elif [[ -f "$entry" && ! -L "$entry" ]]; then
-      code=0; /bin/rm -f -- "$entry" || code=$?
+      if (( fields[10] > 1 )); then
+        jobs_clean_cache_unlink_shared "$entry" "$metadata" "${link_peer[$expected]:-}" || code=$?
+        if (( code == 75 )); then
+          print -u2 -r -- "硬链接状态异常，保留剩余成员：${(q)entry}"
+          return 75
+        fi
+        case "$code" in
+          0) link_state[$expected]="$REPLY" ;;
+          129|130|143) return "$code" ;;
+          *) result=1; break ;;
+        esac
+      else
+        /bin/rm -f -- "$entry" || code=$?
+      fi
     else
       print -u2 -r -- "删除前成员类型变化，保留：${(q)entry}"
-      return 1
+      return 75
     fi
     case "$code" in
       129|130|143) return "$code" ;;
@@ -1321,6 +1379,13 @@ jobs_clean_cache_remove_snapshot() {
       *) result=1 ;;
     esac
   done
+  # 实际删除失败时只更新已核实过的硬链接状态，重试仍逐个核对原路径。
+  if (( result && ${#link_state} )); then
+    for entry in "${entries[@]}"; do
+      expected="${JOBS_CLEAN_CACHE_ORIGINAL[$entry]}"
+      [[ -z "${link_state[$expected]:-}" ]] || JOBS_CLEAN_CACHE_ORIGINAL[$entry]="${link_state[$expected]}"
+    done
+  fi
   return "$result"
 }
 # 已确认项复检不通过时退出本次重试队列，保留未完成状态。
@@ -1329,6 +1394,19 @@ jobs_clean_cache_retain_for_reselection() {
   JOBS_CLEAN_CACHE_RESELECT_REQUIRED[$item]=1
   unset "JOBS_CLEAN_CACHE_PENDING[$item]"
 }
+# 按 NUL 读取本用户打开的路径，只记录缓存根下的顶层候选，不把进程文件表写入日志。
+jobs_clean_cache_open_items() {
+  emulate -L zsh
+  setopt PIPE_FAIL
+  local root="$1" field="" relative=""
+  open_caches=()
+  /usr/sbin/lsof -nP -w -a -u "$EUID" -F0n |
+    while IFS= read -r -d '' field; do
+      [[ "$field" == "n$root/"* ]] || continue
+      relative="${field#"n$root/"}"
+      open_caches[$root/${relative%%/*}]=1
+    done
+}
 # 先选择再检查并确认缓存；只重试已授权树中尚未完成的原候选。
 jobs_clean_user_caches() {
   emulate -L zsh
@@ -1336,7 +1414,7 @@ jobs_clean_user_caches() {
   (( JOBS_CLEAN_CONFIRMED == 1 )) || return 1
   local cache_dir="$HOME/Library/Caches" item="" plan="" cache_id="" work="" selected="" index="" entry="" metadata=""
   local -i removed=0 failed=0 protected=0 absent=0 count=0 code=0 first_plan=0
-  local -A candidates=() candidate_ids=()
+  local -A candidates=() candidate_ids=() open_caches=()
   if (( ! ${+JOBS_CLEAN_CACHE_PLAN_READY} )); then
     local -i JOBS_CLEAN_CACHE_PLAN_READY=0
     local JOBS_CLEAN_CACHE_ROOT_ID=""
@@ -1444,6 +1522,20 @@ jobs_clean_user_caches() {
         fi
       done
       if (( first_plan && ${#JOBS_CLEAN_CACHE_PENDING} )); then
+        jobs_clean_cache_open_items "$cache_dir" || {
+          code=$?
+          JOBS_CLEAN_CACHE_PLAN_READY=-1
+          error_echo '无法核验缓存占用情况，未授权删除，请重新运行。'
+          return "$code"
+        }
+        for item in "${(@k)JOBS_CLEAN_CACHE_PENDING}"; do
+          [[ -n "${open_caches[$item]:-}" ]] || continue
+          warn_echo "缓存正在使用，已从待确认清单排除：${(q)item}"
+          unset "JOBS_CLEAN_CACHE_PENDING[$item]"
+          ((protected += 1))
+        done
+      fi
+      if (( first_plan && ${#JOBS_CLEAN_CACHE_PENDING} )); then
         note_echo '以下是本次已选且通过检查的准确范围；删除后不可从废纸篓恢复：'
         for item in "${(@ok)JOBS_CLEAN_CACHE_PENDING}"; do
           note_echo "${(q)item}"
@@ -1462,7 +1554,20 @@ jobs_clean_user_caches() {
       fi
       break
     done
+    if (( ${#JOBS_CLEAN_CACHE_PENDING} )); then
+      jobs_clean_cache_open_items "$cache_dir" || {
+        code=$?
+        error_echo '无法复核缓存占用情况，保留本轮待清理内容。'
+        return "$code"
+      }
+    fi
     for item in "${(@k)JOBS_CLEAN_CACHE_PENDING}"; do
+      if [[ -n "${open_caches[$item]:-}" ]]; then
+        warn_echo "确认后缓存正在使用，保留剩余内容：${(q)item}"
+        jobs_clean_cache_retain_for_reselection "$item"
+        ((protected += 1))
+        continue
+      fi
       code=0
       jobs_clean_run_logged jobs_clean_cache_snapshot "$item" "${cache_id%%:*}" "$work/snapshot" || code=$?
       case "$code" in
@@ -1496,6 +1601,11 @@ jobs_clean_user_caches() {
       case "$code" in
         129|130|143) return "$code" ;;
         0) ((removed += 1)); unset "JOBS_CLEAN_CACHE_PENDING[$item]" ;;
+        75)
+          warn_echo "删除期间缓存已变化，保留剩余内容，需重新选择：${(q)item}"
+          jobs_clean_cache_retain_for_reselection "$item"
+          ((protected += 1))
+          ;;
         *) warn_echo "缓存删除失败，继续其它项目：$item"; ((failed += 1)) ;;
       esac
     done
@@ -2025,7 +2135,7 @@ clean() {
     warn_echo "仍有 ${#JOBS_CLEAN_CACHE_RESELECT_REQUIRED} 项已确认的用户缓存因复检未通过而保留。若需再次尝试，请重新运行清理、选择并确认当前范围。"
     result=1
   fi
-  if (( result == 0 && attempt == 1 && ${JOBS_CLEAN_XCODE_RESULT:-0} == 0 && ${JOBS_CLEAN_EMULATOR_RESULT:-0} == 0 && ${JOBS_CLEAN_DEVELOPER_RESULT:-0} == 0 )); then
+  if (( result == 0 && attempt == 1 && ${JOBS_CLEAN_XCODE_PROTECTED:-0} == 0 && ${JOBS_CLEAN_XCODE_RESULT:-0} == 0 && ${JOBS_CLEAN_EMULATOR_RESULT:-0} == 0 && ${JOBS_CLEAN_DEVELOPER_RESULT:-0} == 0 )); then
     printf '\033[H\033[2J\033[3J\033]1337;ClearScrollback\007\033[H'
   fi
   note_echo "常规清理结束。退出码：$result；日志：$LOG_FILE"
@@ -2101,7 +2211,11 @@ jobs_xcode_safe_path() {
     current+="/$part"
     [[ ! -L "$current" && -e "$current" ]] || return 1
   done
-  [[ "${candidate:A}" == "$candidate" && -O "$candidate" ]]
+  [[ "${candidate:A}" == "$candidate" ]] || return 1
+  [[ -O "$candidate" ]] && return 0
+  # 仅允许从可控父目录隔离开发目录，不放宽归档、模拟器、工程根或废纸篓的所有权。
+  [[ "${2:-}" == directory && -d "$candidate" && -O "${candidate:h}" && -w "${candidate:h}" &&
+     "$(/usr/bin/stat -f '%u' "$candidate")" == 0 ]]
 }
 # 单独列出 Xcode 服务缓存与模拟器日志，避免常规全选绕过开发阶段选择。
 jobs_xcode_auxiliary_cache_paths() {
@@ -2136,8 +2250,9 @@ jobs_xcode_manifest() {
 }
 jobs_xcode_add() {
   local group="$1" kind="$2" target="$3" reference="${4:-}" label="${5:-}" identity="" size=""
-  jobs_xcode_safe_path "$target" || { print -u2 -r -- "保留链接、越界或不可读路径：$target"; return 0; }
-  [[ -d "$target" && -r "$target" && -x "$target" && "${target:t}" != .JobsXcodeClean.* ]] || return 0
+  jobs_xcode_safe_path "$target" "$kind" || { print -u2 -r -- "保留链接、越界或不可读路径：$target"; return 0; }
+  [[ -d "$target" && -r "$target" && -x "$target" ]] || return 0
+  [[ "${target:t}" != .JobsXcodeClean.* || "$reference" == npm-residue ]] || return 0
   identity="$(jobs_xcode_identity "$target")" || return 1
   print -r -- "正在扫描 $group：${target#"${HOME:A}/"}"
   size="$(/usr/bin/du -skx "$target" 2>> "$xwork/scan.log")" || { print -u2 -r -- "无法完整统计，保留：$target"; return 0; }
@@ -2159,12 +2274,62 @@ jobs_xcode_snapshot() {
     jobs_xcode_safe_path "${target:h}" && [[ ! -e "$target" && ! -L "$target" ]]
     return $?
   fi
-  jobs_xcode_safe_path "$target" && [[ "$(jobs_xcode_identity "$target")" == "$identity" ]] || return 1
+  jobs_xcode_safe_path "$target" "${xkinds[$index]}" && [[ "$(jobs_xcode_identity "$target")" == "$identity" ]] || return 1
+  if [[ "${xrefs[$index]}" == npm-residue ]]; then
+    jobs_developer_npm_residue "$target" || return 1
+  fi
   print -r -- "正在复核所选项目：${xlabels[$index]}"
   jobs_xcode_manifest "$target" "$xwork/manifest-$index" || return 1
-  jobs_xcode_safe_path "$target" && [[ "$(jobs_xcode_identity "$target")" == "$identity" ]]
+  if [[ "${xkinds[$index]}" == directory ]]; then
+    xroot[$index]=user
+    local root_dir=""
+    root_dir="$(jobs_xcode_root_directory "$target")" || return 1
+    if [[ -n "$root_dir" ]]; then
+      jobs_xcode_check_root_tree "$target" || return 1
+      xroot[$index]=pending
+    fi
+  fi
+  jobs_xcode_safe_path "$target" "${xkinds[$index]}" && [[ "$(jobs_xcode_identity "$target")" == "$identity" ]]
 }
-
+# 删除需要父目录写权限，单个 root 文件或普通删除错误不触发 sudo。
+jobs_xcode_root_directory() {
+  /usr/bin/find -P -x "$1" -type d -uid 0 ! -empty ! -exec /bin/test -w {} \; -print -quit
+}
+# 管理员删除仅处理本用户与 root 的普通目录和独占文件，不接受链接、设备或混入的其他用户。
+jobs_xcode_check_root_tree() {
+  local target="$1" unsafe=""
+  [[ -O "${target:h}" && -w "${target:h}" ]] || return 1
+  unsafe="$(/usr/bin/find -P -x "$target" \( ! -type d ! -type f -o -type f -links +1 \
+    -o ! -uid "$EUID" ! -uid 0 -o -name '*[[:cntrl:]]*' \) -print -quit)" || return 1
+  [[ -z "$unsafe" ]] || { print -u2 -r -- "不对链接、特殊文件或未知属主使用 sudo，已保留：${(V)unsafe}"; return 1; }
+}
+# 整组只在最终选择之后申请一次，口令由 sudo 直接在终端读取，认证后仍需复检。
+jobs_xcode_confirm_root_items() {
+  local index="" REPLY="" decision=skip
+  local -a pending=()
+  for index in "$@"; do
+    [[ "${xroot[$index]:-}" == pending ]] && pending+=("$index")
+  done
+  (( ${#pending} )) || return 0
+  print -r -- '以下项目中有 root 拥有的目录，当前账号无法写入。使用 sudo 将永久删除所列项目，无法撤销。'
+  for index in "${pending[@]}"; do
+    print -r -- "  ${xpaths[$index]}"
+  done | /usr/bin/tee "$xwork/sudo-selected.txt" || return 1
+  jobs_xcode_interactive || return 130
+  jobs_xcode_read '允许 sudo 清理以上项目？[输入大写 YES 确认 / 回车或其他输入保留]：' || return 130
+  if [[ "$REPLY" == YES ]]; then
+    if ! /usr/bin/sudo -v; then
+      print -r -- 'sudo 认证失败，尚未移动或删除上述目录。' | /usr/bin/tee -a "$xwork/action.log" >&2
+      return 1
+    fi
+    decision=authorized
+  fi
+  for index in "${pending[@]}"; do
+    xroot[$index]="$decision"
+  done
+  return 0
+}
+# 只把本次复核成功的项目送到最终确认页。
 jobs_xcode_prepare_selection() {
   local index="" code=0 result=0
   for index in ${(on)${(k)xselected}}; do
@@ -2253,7 +2418,9 @@ jobs_xcode_scan_devices() {
   while IFS=$'\t' read -r uuid state name; do
     [[ -n "$uuid" ]] || continue
     if [[ "$state" != Shutdown ]]; then
-      print -r -- "保留正在运行或状态未稳定的设备：$name / $uuid [$state]"
+      (( xprotected += 1 ))
+      print -r -- "保留正在运行或状态未稳定的设备：$name / $uuid [$state] · $group" |
+        /usr/bin/tee -a "$xwork/scan.log" || return 1
       continue
     fi
     kind=simulator
@@ -2344,23 +2511,34 @@ jobs_xcode_scan() {
   done
   return "$result"
 }
+# 用隐藏的 ALL 标识判断操作行，搜索后排在首位的普通项仍只切换勾选。
+jobs_clean_pick_rows() {
+  local picker="$1"
+  shift
+  FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' FZF_DEFAULT_COMMAND='' "$picker" \
+    --multi --no-sort --reverse --delimiter=$'\t' --with-nth=2.. --with-shell='/bin/sh -c' \
+    --bind='load:pos(1),up:up,down:down,tab:down,shift-tab:up' \
+    --bind='enter:transform:if [ x{1} = xALL ]; then echo clear-multi+accept-non-empty; else echo toggle; fi' \
+    --bind='space:transform:if [ x{1} = xALL ]; then echo clear-multi+accept-non-empty; else echo accept-non-empty; fi' \
+    --footer='全选行按回车或空格直接提交；单项回车勾选/取消，空格提交已选，未勾选则取当前行' "$@"
+}
+# 将本组全选或单项编号映射到本轮扫描清单。
 jobs_xcode_pick_group() {
   local group="$1" index="" picked="" line="" key="" found=0
   local -a indices=()
   for index in ${(on)${(k)xpaths}}; do
     [[ "${xgroups[$index]}" == "$group" ]] && indices+=("$index")
   done
-  (( ${#indices} )) || { print -r -- "$group：无可清理项目，已跳过。"; return 0; }
+  (( ${#indices} )) || { print -r -- "$group：无符合清理条件的候选，已跳过。"; return 0; }
   {
-    print -r -- $'ALL\tALL — 当前组全部项目'
+    print -r -- $'ALL\t全选当前组（ALL）'
     for index in "${indices[@]}"; do
       print -r -- "$index"$'\t'"${xsizes[$index]} KiB"$'\t'"${xlabels[$index]}"
     done
     print -r -- $'SKIP\t跳过当前组'
   } > "$xwork/picker.rows" || return 1
-  picked="$(FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' "$xfzf" --multi --no-sort --reverse --delimiter=$'\t' --with-nth=2.. \
-    --bind='up:up,down:down,tab:down,shift-tab:up,enter:toggle,space:accept-non-empty,esc:abort,left:abort' \
-    --header="$group：首行 ALL 默认高亮；↑↓/Tab移动；Enter勾选；Space确认，未勾选则取当前行；Esc/←取消整个阶段" \
+  picked="$(jobs_clean_pick_rows "$xfzf" --bind='esc:abort,left:abort' \
+    --header="$group：↑↓/Tab 移动；全选按回车或空格；单项回车勾选，空格确认；Esc/← 取消整个阶段" \
     --prompt="$group > " < "$xwork/picker.rows")" || return 130
   [[ -n "$picked" ]] || return 130
   [[ "$picked" != SKIP$'\t'* && "$picked" != *$'\n'SKIP$'\t'* ]] || return 0
@@ -2374,10 +2552,40 @@ jobs_xcode_pick_group() {
     xselected[$key]=1
   done <<< "$picked"
 }
+# 固定工作目录后再复检。管理员命令只接收当前私有隔离目录内的固定名称，不解析外层路径。
+jobs_xcode_remove_payload() (
+  local index="$1" staging="$2" staging_id="$3" tree=./payload payload_id=""
+  jobs_xcode_safe_path "$staging" && builtin cd -P -- "$staging" || return 1
+  [[ -O . && "$(/usr/bin/stat -f '%d:%i:%Lp' .)" == "${staging_id}:700" &&
+     -d ./payload && ! -L ./payload ]] || return 1
+  payload_id="$(/usr/bin/stat -f '%d:%i' ./payload)" || return 1
+  [[ "${xrefs[$index]}" != npm-residue ]] || tree=.
+  if [[ "${xroot[$index]:-}" == authorized || "$tree" == . ]]; then
+    jobs_xcode_manifest "$tree" "$xwork/pinned-$index" &&
+      /usr/bin/cmp -s "$xwork/manifest-$index" "$xwork/pinned-$index" || return 1
+  fi
+  if [[ "${xroot[$index]:-}" == authorized ]]; then
+    jobs_xcode_check_root_tree "$tree" || return 1
+    print -r -- "已授权 sudo，清理已复核的隔离内容：$staging/payload"
+    # sudo 策略可能另设工作目录，提权后只接受刚刚核验过的两个设备号与 inode。
+    /usr/bin/sudo -n /bin/sh -p -c '
+      [ -d ./payload ] && [ ! -L ./payload ] &&
+        [ "$(/usr/bin/stat -f %d:%i .)" = "$1" ] &&
+        [ "$(/usr/bin/stat -f %d:%i ./payload)" = "$2" ] ||
+        { echo "隔离目录或 payload 身份变化，取消管理员删除。" >&2; exit 1; }
+      exec /bin/rm -rx -- ./payload
+    ' jobs-clean "$staging_id" "$payload_id" </dev/null || return $?
+  else
+    /bin/rm -rfx -- ./payload || return $?
+  fi
+  [[ ! -e ./payload && ! -L ./payload ]]
+)
 # 普通目录先原位改名隔离，再复检身份；归档保留在私有废纸篓，其它项明确不可逆。
 jobs_xcode_execute_path() {
   local index="$1" target="${xpaths[$1]}" identity="" staged="" staging="" parent="" trash="" comparison=0
-  jobs_xcode_safe_path "$target" || return 1
+  local staging_id="" code=0
+  [[ "${xroot[$index]:-user}" == (user|authorized) ]] || return 1
+  jobs_xcode_safe_path "$target" "${xkinds[$index]}" || return 1
   identity="$(jobs_xcode_identity "$target")" || return 1
   if [[ "$identity" != "${xids[$index]}" ]]; then
     if [[ "${xgroups[$index]}" == DerivedData && "${identity%:*:*:*}" == "${xids[$index]%:*:*:*}" ]]; then
@@ -2395,11 +2603,21 @@ jobs_xcode_execute_path() {
     return 1
   fi
   (( comparison == 0 )) || { print -u2 -r -- "无法比较复检清单，保留：$target"; return 1; }
+  if [[ "${xrefs[$index]}" == npm-residue ]]; then
+    # 旧目录本身就是隔离区，失败时保留原名，避免再嵌套一层。
+    jobs_developer_npm_residue "$target" || return 1
+    staging_id="${identity%:*:*:*}"
+    jobs_xcode_remove_payload "$index" "$target" "$staging_id" || return $?
+    [[ "$(/usr/bin/stat -f '%d:%i' "$target")" == "$staging_id" ]] && /bin/rmdir -- "$target" || return 1
+    print -r -- "已删除 npm 清理残留：$target"
+    return 0
+  fi
   parent="${target:h}"
   staging="$(/usr/bin/mktemp -d "$parent/.JobsXcodeClean.XXXXXXXX")" || return 1
+  staging_id="$(/usr/bin/stat -f '%d:%i' "$staging")" || return 1
   staged="$staging/payload"
-  jobs_xcode_safe_path "$target" && [[ "$(jobs_xcode_identity "$target")" == "$identity" ]] || { /bin/rmdir "$staging"; return 1; }
-  /bin/mv -n -- "$target" "$staged" || return 1
+  jobs_xcode_safe_path "$target" "${xkinds[$index]}" && [[ "$(jobs_xcode_identity "$target")" == "$identity" ]] || { /bin/rmdir "$staging"; return 1; }
+  /bin/mv -n -- "$target" "$staged" || { /bin/rmdir "$staging"; return 1; }
   [[ ! -e "$target" && ! -L "$target" && -d "$staged" && ! -L "$staged" && "$(/usr/bin/stat -f '%d:%i' "$staged")" == "${identity%%:*}:${${identity#*:}%%:*}" ]] || { print -u2 -r -- "隔离后身份异常，保留：$staging"; return 1; }
   if ! jobs_xcode_manifest "$staged" "$xwork/staged-$index" || ! /usr/bin/cmp -s "$xwork/manifest-$index" "$xwork/staged-$index"; then
     [[ -e "$target" || -L "$target" ]] || /bin/mv -n -- "$staged" "$target"
@@ -2419,7 +2637,18 @@ jobs_xcode_execute_path() {
     /bin/mv -n -- "$staged" "$xrecovery/$index-${target:t}" || return 1
     print -r -- "归档可恢复（尚未释放容量）：$xrecovery/$index-${target:t}"
   else
-    /bin/rm -rf -- "$staged" || return 1
+    jobs_xcode_remove_payload "$index" "$staging" "$staging_id" || code=$?
+    if (( code )); then
+      if [[ ! -e "$target" && ! -L "$target" && ! -L "$staged" &&
+            "$(/usr/bin/stat -f '%d:%i' "$staging")" == "$staging_id" &&
+            "$(/usr/bin/stat -f '%d:%i' "$staged")" == "${identity%:*:*:*}" ]] &&
+         /bin/mv -n -- "$staged" "$target" && /bin/rmdir -- "$staging"; then
+        print -u2 -r -- "清理未完成，剩余内容已移回：$target"
+      else
+        print -u2 -r -- "清理未完成，请检查隔离目录：$staging"
+      fi
+      return "$code"
+    fi
     print -r -- "已删除：$target"
   fi
   /bin/rmdir -- "$staging"
@@ -2483,6 +2712,10 @@ jobs_xcode_execute_simulator() {
 # 执行单项并显示本次追加的诊断，保留真实操作状态。
 jobs_xcode_execute_index() {
   local index="$1" code=0 action_log_start=0
+  if [[ "${xroot[$index]:-}" == skip ]]; then
+    print -r -- "未授权 sudo，已保留：${xpaths[$index]}" | /usr/bin/tee -a "$xwork/action.log"
+    return 0
+  fi
   print -r -- "正在核对并清理 ${xgroups[$index]}：${xlabels[$index]}"
   if [[ -f "$xwork/action.log" ]]; then
     action_log_start="$(/usr/bin/stat -f '%z' "$xwork/action.log")" || return 1
@@ -2518,7 +2751,7 @@ jobs_xcode_retry_changed_derived_data() {
     target="${xpaths[$index]}"
     old_identity="${xids[$index]}"
     before="$xcounter"
-    if jobs_xcode_safe_path "$target" &&
+    if jobs_xcode_safe_path "$target" directory &&
        identity="$(jobs_xcode_identity "$target")" &&
        [[ "${identity%:*:*:*}" == "${old_identity%:*:*:*}" ]] &&
        jobs_xcode_add DerivedData directory "$target" &&
@@ -2535,18 +2768,13 @@ jobs_xcode_retry_changed_derived_data() {
   for index in "${retry_indices[@]}"; do
     print -r -- "DerivedData | ${xsizes[$index]} KiB | ${xpaths[$index]}"
   done | /usr/bin/tee "$xwork/derived-data-retry.txt" || return 1
-  jobs_clean_discard_pending_input || code=$?
-  case "$code" in
-    0) ;;
-    129|130|143) return "$code" ;;
-    *) print -u2 -r -- '无法准备终端输入，已取消本轮清理。'; return 130 ;;
-  esac
   jobs_clean_read_selection_review '继续清理以上 DerivedData？[回车继续清理 / 输入任意字符后回车保留 / Esc 或 Ctrl+C 取消]：' || code=$?
   case "$code" in
     0) ;;
     129|130|143) return "$code" ;;
     *) return 1 ;;
   esac
+  jobs_xcode_confirm_root_items "${retry_indices[@]}" || return $?
   for index in "${retry_indices[@]}"; do
     code=0
     jobs_xcode_execute_index "$index" || code=$?
@@ -2559,13 +2787,21 @@ jobs_xcode_retry_changed_derived_data() {
   done
   return "$result"
 }
+# 私有状态 3 表示成功结束且有扫描时受保护的设备，由阶段编排器转成提示。
+jobs_xcode_stage_result() {
+  local result="$1"
+  (( result == 0 )) || return "$result"
+  (( xprotected == 0 )) || return 3
+  return 0
+}
 # 逐组选择、确认与执行，保留开发阶段的实际结果。
 jobs_clean_xcode_stage() (
   emulate -L zsh
   setopt NO_NOMATCH PIPE_FAIL
   local REPLY="" xwork="" xsimctl="" xfzf="" index="" group="" code=0 result=0 xrecovery="" lock="" lock_identity=""
-  local -i xcounter=0 scan_started=0 total_kib=0
+  local -i xcounter=0 xprotected=0 scan_started=0 total_kib=0
   local -a changed_derived_data=()
+  local -A xroot=()
   local -A xpaths=() xids=() xgroups=() xkinds=() xrefs=() xsizes=() xlabels=() xselected=()
   print -r -- 'Xcode 六组清理：Device Support / Simulators / SwiftUI Previews / DerivedData / Archives / Caches。'
   print -r -- '回车进入扫描和选择。Xcode 和 iOS 模拟器可以保持打开，运行中的设备会保留。'
@@ -2585,32 +2821,44 @@ jobs_clean_xcode_stage() (
   trap 'exit 129' HUP
   xwork="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/JobsXcodeCleanup.XXXXXXXX")" || return 1
   print -r -- "Xcode 本次日志／清单：$xwork"
-  scan_started="$SECONDS"
-  if [[ -d "$HOME/Library/Developer/CoreSimulator/Devices" ||
-        -d "$HOME/Library/Developer/Xcode/UserData/Previews/Simulator Devices" ]]; then
-    xsimctl="$(/usr/bin/xcrun --find simctl 2>/dev/null)" || xsimctl=""
-  fi
-  code=0
-  jobs_xcode_scan || code=$?
-  case "$code" in
-    129|130|143) return "$code" ;;
-    0) ;;
-    *)
-      print -u2 -r -- "部分 Xcode 范围未完成扫描，仍可选择已核验的候选。诊断：$xwork"
-      result=1
-      ;;
-  esac
-  for index in "${(@k)xpaths}"; do
-    (( total_kib += xsizes[$index] ))
+  while true; do
+    xpaths=() xids=() xgroups=() xkinds=() xrefs=() xsizes=() xlabels=()
+    xcounter=0 xprotected=0 total_kib=0 result=0 code=0
+    scan_started="$SECONDS"
+    xsimctl=""
+    if [[ -d "$HOME/Library/Developer/CoreSimulator/Devices" ||
+          -d "$HOME/Library/Developer/Xcode/UserData/Previews/Simulator Devices" ]]; then
+      xsimctl="$(/usr/bin/xcrun --find simctl 2>/dev/null)" || xsimctl=""
+    fi
+    jobs_xcode_scan || code=$?
+    case "$code" in
+      129|130|143) return "$code" ;;
+      0) ;;
+      *)
+        print -u2 -r -- "部分 Xcode 范围未完成扫描，仍可选择已核验的候选。诊断：$xwork"
+        result=1
+        ;;
+    esac
+    for index in "${(@k)xpaths}"; do
+      (( total_kib += xsizes[$index] ))
+    done
+    printf 'Xcode 预览完成：可清理 %d 项，约 %.2f GiB（磁盘占用估算），用时 %d 秒。选中后生成复检清单。\n' \
+      "$xcounter" "$(( total_kib / 1048576.0 ))" "$(( SECONDS - scan_started ))"
+    (( xprotected > 0 )) || break
+    print -r -- "扫描时保留 $xprotected 个正在运行或状态未稳定的模拟器设备。需清理时，请先手动关机。"
+    jobs_xcode_read '是否重新扫描 Xcode？[回车沿用当前清单 / R 后回车重新扫描]：' || return 130
+    [[ "$REPLY" == [rR] ]] || break
   done
-  printf 'Xcode 预览完成：%d 项，约 %.2f GiB（磁盘占用估算），用时 %d 秒。选中后生成复检清单。\n' \
-    "$xcounter" "$(( total_kib / 1048576.0 ))" "$(( SECONDS - scan_started ))"
   while true; do
     xselected=()
     for group in 'Device Support' Simulators 'SwiftUI Previews' DerivedData Archives Caches; do
       jobs_xcode_pick_group "$group" || return $?
     done
-    (( ${#xselected} )) || { print -r -- '六组均无选中项目，未清理。'; return "$result"; }
+    if (( ${#xselected} == 0 )); then
+      print -r -- 'Xcode 本轮没有选中项目，未执行清理。'
+      jobs_xcode_stage_result "$result"
+      return $?
+    fi
     code=0
     jobs_xcode_prepare_selection || code=$?
     case "$code" in
@@ -2618,7 +2866,10 @@ jobs_clean_xcode_stage() (
       0) ;;
       *) result=1 ;;
     esac
-    (( ${#xselected} )) || return "$result"
+    if (( ${#xselected} == 0 )); then
+      print -r -- 'Xcode 所选项目均未通过复检，未执行清理。'
+      return "$result"
+    fi
     print -r -- '最终范围如下；除 Archives 进入废纸篓可恢复外，所选目录与模拟器数据会永久删除。'
     print -r -- '删除 Device Support 后调试需重新准备；DerivedData/缓存需重建；模拟器已安装App与数据不可恢复，Runtime保留。'
     print -r -- '请先完成所选工程正在进行的构建、测试或调试。脚本会保留复检发现变化的项目。'
@@ -2629,11 +2880,16 @@ jobs_clean_xcode_stage() (
     jobs_clean_read_selection_review '确认仅执行以上 Xcode 范围？[回车确认清理 / ← 返回重选 / 任意字符后回车跳过 / Esc 或 Ctrl+C 取消]：' || code=$?
     case "$code" in
       0) break ;;
-      2) print -r -- '已取消本次 Xcode 清理，继续常规清理；未删除所选项目。'; return 0 ;;
+      2)
+        print -r -- '已取消本次 Xcode 清理，继续常规清理；未删除所选项目。'
+        jobs_xcode_stage_result 0
+        return $?
+        ;;
       20) : > "$xwork/selected.txt" || return 1 ;;
       *) return "$code" ;;
     esac
   done
+  jobs_xcode_confirm_root_items ${(on)${(k)xselected}} || return $?
   for index in ${(on)${(k)xselected}}; do
     code=0
     jobs_xcode_execute_index "$index" || code=$?
@@ -2655,7 +2911,7 @@ jobs_clean_xcode_stage() (
   fi
   print -r -- "Xcode 阶段退出码：$result；日志：$xwork/action.log"
   [[ -z "$xrecovery" ]] || print -r -- "Archives 恢复目录：$xrecovery（未清空废纸篓，不算立即释放空间）"
-  return "$result"
+  jobs_xcode_stage_result "$result"
 )
 # END JOBS_XCODE_CLEANUP_PHASE
 # BEGIN JOBS_EMULATOR_CLEANUP_PHASE
@@ -3062,10 +3318,9 @@ jobs_emulator_select_rows() {
   local -i select_all=0
   local -a indices=()
   executable="$(command -v fzf 2>/dev/null)" && "$executable" --version >/dev/null 2>&1 || return 1
-  picked="$(FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' FZF_DEFAULT_COMMAND='' "$executable" \
-    --multi --no-sort --reverse --delimiter=$'\t' --with-nth=2.. \
-    --expect=esc,left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-shift-left,ctrl-alt-left,ctrl-alt-shift-left --bind='load:pos(1),up:up,down:down,tab:down,shift-tab:up,enter:toggle,space:accept-non-empty' \
-    --header='首行全选、次行跳过；↑↓/Tab 移动；Enter 勾选；Space 确认，未勾选则取当前行；← 返回上一页；Esc 跳过；Ctrl+C 取消' \
+  picked="$(jobs_clean_pick_rows "$executable" \
+    --expect=esc,left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-shift-left,ctrl-alt-left,ctrl-alt-shift-left \
+    --header='↑↓/Tab 移动；全选按回车或空格；单项回车勾选，空格确认；← 返回上一页；Esc 跳过；Ctrl+C 取消' \
     --prompt="$title > ")" || code=$?
   if [[ "$code" == 0 || "$code" == 1 ]]; then
     case "${picked%%$'\n'*}" in
@@ -3228,6 +3483,55 @@ jobs_clean_emulator_stage() {
 }
 # END JOBS_EMULATOR_CLEANUP_PHASE
 # BEGIN JOBS_DEVELOPER_CLEANUP_PHASE
+# 历史清理没有收据，仅接纳 npm 根下本用户的私有隔离目录，核对全部层级和散列文件名。
+jobs_developer_npm_residue() (
+  emulate -L zsh
+  setopt PIPE_FAIL
+  local target="$1" npm_home="${npm_config_cache:-${NPM_CONFIG_CACHE:-${HOME:A}/.npm}}"
+  [[ "${target:h}" == "${HOME:A}/.npm" || "${target:h}" == "${npm_home%/}" ]] || return 1
+  [[ "${target:t}" =~ '^\.JobsXcodeClean\.[A-Za-z0-9]{8}$' ]] || return 1
+  jobs_xcode_safe_path "${target:h}" && jobs_xcode_safe_path "$target" && builtin cd -P -- "$target" || return 1
+  [[ -O . && "$(/usr/bin/stat -f '%Lp' .)" == 700 && -d payload && ! -L payload ]] || return 1
+  /usr/bin/find -P . -xdev -print0 | /usr/bin/perl -0 -e '
+    use strict;
+    my $device = (stat ".")[0];
+    my $files = 0;
+    while (<STDIN>) {
+      chomp;
+      my @s = lstat($_);
+      exit 1 unless @s && $s[0] == $device && ($s[4] == $< || $s[4] == 0);
+      if (-d _) {
+        next if $_ eq "." || $_ eq "./payload" || $_ eq "./payload/content-v2";
+        next if m{\A\./payload/(?:content-v2/sha512|index-v5)(?:/[a-f0-9]{2}){0,2}\z};
+      } elsif (-f _ && $s[3] == 1) {
+        if (m{\A\./payload/(?:content-v2/sha512/[a-f0-9]{2}/[a-f0-9]{2}/[a-f0-9]{124}|index-v5/[a-f0-9]{2}/[a-f0-9]{2}/[a-f0-9]{60})\z}) {
+          ++$files;
+          next;
+        }
+      }
+      exit 1;
+    }
+    exit($files ? 0 : 1);
+  '
+)
+# 即使 _cacache 已被移走或用户切换过 npm 缓存位置，仍可单独选择历史残留。
+jobs_developer_scan_npm_residues() {
+  local root="" target=""
+  local -aU roots=("${HOME:A}/.npm" "${npm_config_cache:-${NPM_CONFIG_CACHE:-${HOME:A}/.npm}}")
+  for root in "${roots[@]}"; do
+    root="${root%/}"
+    [[ -d "$root" ]] && jobs_xcode_safe_path "$root" || continue
+    for target in "$root"/.JobsXcodeClean.????????(N/); do
+      if jobs_developer_npm_residue "$target"; then
+        jobs_developer_add 'npm 清理残留' "$target" npm-residue || return 1
+      else
+        print -u2 -r -- "无法核实为 npm 清理残留，已保留：${(V)target}"
+      fi
+    done
+  done
+  return 0
+}
+# 列出各工具可重建的共享缓存。
 jobs_developer_cache_rows() {
   setopt localoptions NULL_GLOB EXTENDED_GLOB
   local user_home="${HOME:A}" gradle_home="" npm_home="" pub_home="" target="" metro_tmp=""
@@ -3258,6 +3562,7 @@ jobs_developer_cache_rows() {
 # 缓存总入口按目录字符串预留此范围，包含候选的父目录也不得整项删除。
 jobs_developer_managed_cache() {
   local candidate="$1" target="" configured="" user_home="${HOME:A}"
+  [[ "${candidate:t}" == .JobsXcodeClean.* ]] && return 0
   for configured in "$user_home/Library/Caches/CocoaPods" \
       "${GRADLE_USER_HOME:-$user_home/.gradle}/caches" \
       "${npm_config_cache:-${NPM_CONFIG_CACHE:-$user_home/.npm}}/_cacache" \
@@ -3316,16 +3621,16 @@ jobs_developer_project_path() (
   local -x GIT_OPTIONAL_LOCKS=0
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
   # 含已跟踪文件的输出、强制加入的依赖和未忽略的目录均保留。
-  jobs_xcode_safe_path "$target" || return 1
+  jobs_xcode_safe_path "$target" directory || return 1
   /usr/bin/git -c core.fsmonitor=false -C "$parent" check-ignore -q -- "${target:t}" 2>/dev/null || return 1
   tracked="$(/usr/bin/git -c core.fsmonitor=false -C "$parent" ls-files -- "${target:t}" 2>/dev/null)" || return 1
   [[ -z "$tracked" ]]
 )
 
 jobs_developer_add() {
-  local group="$1" target="$2" source="${3:-shared}" seen="" target_device="" parent_device=""
+  local group="$1" target="$2" source="${3:-shared}" seen="" target_device="" parent_device="" code=0
   [[ -d "$target" && -z "${xseen[$target]:-}" ]] || return 0
-  jobs_xcode_safe_path "$target" || return 0
+  jobs_xcode_safe_path "$target" directory || return 0
   [[ "$source" != project ]] || jobs_developer_project_path "$target" || return 0
   for seen in "${(@k)xseen}"; do
     if [[ "$target" == "$seen/"* || "$seen" == "$target/"* ]]; then
@@ -3335,6 +3640,14 @@ jobs_developer_add() {
   target_device="$(/usr/bin/stat -f '%d' "$target")" || return 1
   parent_device="$(/usr/bin/stat -f '%d' "${target:h}")" || return 1
   [[ "$target_device" == "$parent_device" ]] || return 0
+  if [[ "$source" == project ]]; then
+    jobs_developer_check_contents "$target" || code=$?
+    case "$code" in
+      0) ;;
+      3) return 0 ;;
+      *) return "$code" ;;
+    esac
+  fi
   xseen[$target]=1
   jobs_xcode_add "$group" directory "$target" "$source"
 }
@@ -3387,6 +3700,7 @@ jobs_developer_scan() {
   local -A projects=()
   local -a roots=()
   roots=("${(@f)$(jobs_developer_roots)}")
+  jobs_developer_scan_npm_residues || result=1
   while IFS=$'\t' read -r group target; do
     [[ -n "$group" && -n "$target" ]] || continue
     jobs_developer_add "$group" "$target" || result=1
@@ -3418,13 +3732,27 @@ jobs_developer_scan() {
   return "$result"
 }
 
-# 不读取包内容。所选项目发现独立仓、归档或签名材料时整项保留。
-jobs_developer_recheck_project() {
+# 仅按名称识别受保护内容。扫描时返回 3 排除整项，检查出错仍报告失败。
+jobs_developer_check_contents() {
   local target="$1" protected=""
-  jobs_developer_project_path "$target" || return 1
-  protected="$(/usr/bin/find -P -x "$target" \( -name .git -o -name '*.xcarchive' -o -name '*.ipa' \
-    -o -name '*.keystore' -o -name '*.jks' -o -name '*.p12' -o -name '*.mobileprovision' \) -print -quit)" || return 1
-  [[ -z "$protected" ]]
+  protected="$(/usr/bin/find -P -x "$target" \( -iname .git -o -iname '*.xcarchive' -o -iname '*.ipa' \
+    -o -iname '*.keystore' -o -iname '*.jks' -o -iname '*.p12' -o -iname '*.mobileprovision' \) -print -quit)" || {
+    print -r -- "无法完整检查工程目录，已保留：$target" | /usr/bin/tee -a "$xwork/scan.log" >&2
+    return 1
+  }
+  [[ -n "$protected" ]] || return 0
+  protected="${protected#"$target/"}"
+  print -r -- "保护保留：$target（含 ${(V)protected}）" | /usr/bin/tee -a "$xwork/scan.log" >&2 || return 1
+  return 3
+}
+
+# 扫描通过后再出现受保护内容，属于范围变化，不能当作预期跳过。
+jobs_developer_recheck_project() {
+  jobs_developer_project_path "$1" || {
+    print -r -- "工程范围已变化或 Git 核验失败，已保留：$1" | /usr/bin/tee -a "$xwork/scan.log" >&2
+    return 1
+  }
+  jobs_developer_check_contents "$1" || return 1
 }
 
 # 用一次本机进程文件表查询，保留正在使用的所选目录。
@@ -3443,6 +3771,26 @@ jobs_developer_open_paths() {
       END { for (item in used) print item }' "$xwork/selected-paths" -
 }
 
+# 先排除被占用的目标。输入管理员口令后再次检查，避免清理刚刚打开的文件。
+jobs_developer_exclude_open() {
+  local open_paths="" used_path="" index=""
+  local -A in_use=()
+  open_paths="$(jobs_developer_open_paths)" || {
+    print -u2 -r -- '无法核验正在使用的目录，保留所选开发缓存和构建产物。'
+    return 1
+  }
+  for used_path in "${(@f)open_paths}"; do
+    [[ -z "$used_path" ]] || in_use[$used_path]=1
+  done
+  for index in "${(@k)xselected}"; do
+    [[ -n "${in_use[${xpaths[$index]}]:-}" ]] || continue
+    print -u2 -r -- "有进程正在使用所选目录，已保留：${xpaths[$index]}"
+    unset "xselected[$index]"
+    result=1
+  done
+  return 0
+}
+# 输出本轮实际扫描到的候选。
 jobs_developer_show_inventory() {
   local index="" total=0
   for index in ${(on)${(k)xpaths}}; do
@@ -3472,11 +3820,10 @@ jobs_clean_developer_stage() (
   emulate -L zsh
   setopt PIPE_FAIL
   local REPLY="" xwork="" xfzf="" xrecovery="" lock="" lock_identity="" group="" index="" code=0 result=0
-  local open_paths="" used_path=""
   local -i xcounter=0 developer_scan_started=0
   local -A xpaths=() xids=() xgroups=() xkinds=() xrefs=() xsizes=() xlabels=() xselected=() xseen=()
   local -a groups=()
-  local -A in_use=()
+  local -A xroot=()
   jobs_xcode_interactive || return 130
   jobs_xcode_read '是否扫描开发构建产物及可重建依赖？[输入 s 后回车扫描 / 回车跳过]：' || return 130
   [[ "$REPLY" == [sS] ]] || { print -r -- '已跳过开发构建与依赖清理。'; return 0; }
@@ -3505,7 +3852,6 @@ jobs_clean_developer_stage() (
     for index in "${(@k)xselected}"; do
       [[ "${xrefs[$index]}" == project ]] || continue
       if ! jobs_developer_recheck_project "${xpaths[$index]}"; then
-        print -u2 -r -- "包含归档、签名材料或独立仓，或工程范围已变化，保留：${xpaths[$index]}"
         unset "xselected[$index]"
         result=1
       fi
@@ -3531,21 +3877,14 @@ jobs_clean_developer_stage() (
       *) return "$code" ;;
     esac
   done
-  open_paths="$(jobs_developer_open_paths)" || {
-    print -u2 -r -- '无法核验正在使用的目录，保留所选开发缓存和构建产物。'
-    return 1
-  }
-  for used_path in "${(@f)open_paths}"; do
-    [[ -z "$used_path" ]] || in_use[$used_path]=1
-  done
+  jobs_developer_exclude_open || return 1
+  (( ${#xselected} )) || return "$result"
+  jobs_xcode_confirm_root_items ${(on)${(k)xselected}} || return $?
+  if [[ -n "${xroot[(r)authorized]:-}" ]]; then
+    jobs_developer_exclude_open || return 1
+  fi
   for index in ${(on)${(k)xselected}}; do
-    if [[ -n "${in_use[${xpaths[$index]}]:-}" ]]; then
-      print -u2 -r -- "有进程正在使用所选目录，已保留：${xpaths[$index]}"
-      result=1
-      continue
-    fi
-    if [[ "${xrefs[$index]}" == project ]] && ! jobs_developer_project_path "${xpaths[$index]}"; then
-      print -u2 -r -- "项目保留，当前已被 Git 跟踪或无法核验：${xpaths[$index]}"
+    if [[ "${xrefs[$index]}" == project ]] && ! jobs_developer_recheck_project "${xpaths[$index]}"; then
       result=1
       continue
     fi
@@ -3564,9 +3903,14 @@ jobs_clean_developer_stage() (
 # 区分开发阶段普通失败与用户中止，普通失败留待最终汇总。
 jobs_clean_run_xcode_stage() {
   JOBS_CLEAN_XCODE_RESULT=0
+  JOBS_CLEAN_XCODE_PROTECTED=0
   jobs_clean_xcode_stage || JOBS_CLEAN_XCODE_RESULT=$?
   case "$JOBS_CLEAN_XCODE_RESULT" in
     129|130|143) return "$JOBS_CLEAN_XCODE_RESULT" ;;
+    3)
+      JOBS_CLEAN_XCODE_PROTECTED=1
+      JOBS_CLEAN_XCODE_RESULT=0
+      ;;
     0) ;;
     *) print -u2 -r -- "Xcode 阶段未全部完成（退出码 $JOBS_CLEAN_XCODE_RESULT），继续进入常规清理；最终保留失败状态。" ;;
   esac
@@ -3598,7 +3942,10 @@ jobs_clean_run_regular_stage() {
   clean "$@" || regular_code=$?
   case "$regular_code" in 129|130|143) return "$regular_code" ;; esac
   if (( JOBS_CLEAN_XCODE_RESULT || JOBS_CLEAN_EMULATOR_RESULT || JOBS_CLEAN_DEVELOPER_RESULT || regular_code )); then
-    warn_echo "清理结果：Xcode $JOBS_CLEAN_XCODE_RESULT，模拟器 $JOBS_CLEAN_EMULATOR_RESULT，开发构建与依赖 $JOBS_CLEAN_DEVELOPER_RESULT，常规清理 $regular_code。"
+    warn_echo "清理阶段退出码：Xcode $JOBS_CLEAN_XCODE_RESULT，Android／鸿蒙模拟器 $JOBS_CLEAN_EMULATOR_RESULT，开发构建与依赖 $JOBS_CLEAN_DEVELOPER_RESULT，常规清理 $regular_code。"
+  fi
+  if (( JOBS_CLEAN_XCODE_PROTECTED )); then
+    note_echo 'Xcode：本轮保留了扫描时正在运行或状态未稳定的设备。需要清理时，请在设备关机后重新扫描并选择。'
   fi
   (( regular_code == 0 )) || return "$regular_code"
   (( JOBS_CLEAN_XCODE_RESULT == 0 )) || return "$JOBS_CLEAN_XCODE_RESULT"
@@ -3607,7 +3954,7 @@ jobs_clean_run_regular_stage() {
 }
 # 常规清理锁及信号处理留在此次调用的子进程内。
 jobs_clean_run_stages() (
-  local JOBS_CLEAN_XCODE_RESULT=0 JOBS_CLEAN_EMULATOR_RESULT=0 JOBS_CLEAN_DEVELOPER_RESULT=0
+  local JOBS_CLEAN_XCODE_RESULT=0 JOBS_CLEAN_XCODE_PROTECTED=0 JOBS_CLEAN_EMULATOR_RESULT=0 JOBS_CLEAN_DEVELOPER_RESULT=0
   local JOBS_DISK_CLEAN_LOCK="" JOBS_DISK_CLEAN_LOCK_ID="" JOBS_DISK_CLEAN_HOME_ID=""
   JOBS_CLEAN_CONFIRMED=0
   jobs_clean_confirm_start || return $?
@@ -3628,7 +3975,7 @@ jobs_disk_clean_dispatch() {
     0:) jobs_clean_run_stages ;;
     1:--scan-developer) jobs_developer_inventory ;;
     1:--help|1:-h)
-      print -r -- '磁盘清理：无参数进入 Xcode 六组、Android／鸿蒙模拟器、开发构建与依赖及常规清理。Xcode 和 iOS 模拟器可保持打开，运行中的设备保留。各阶段核对所选范围后才执行。--scan-developer 只读扫描开发构建与依赖，--help 显示本说明。'
+      print -r -- '磁盘清理：无参数进入 Xcode 六组、Android／鸿蒙模拟器、开发构建与依赖及常规清理。Xcode 和 iOS 模拟器可保持打开，运行中的设备保留。各阶段核对所选范围后才执行。--scan-developer 只读扫描开发构建与依赖，包含 npm 清理残留。含不可写的非空 root 目录时，确认范围后另输入大写 YES 才使用 sudo。--help 显示本说明。'
       ;;
     *) print -u2 '只接受 --help 或 --scan-developer；清理请交互运行。'; return 2 ;;
   esac

@@ -22,7 +22,7 @@
 		</data>
 		<key>Resources/Payload.sha256</key>
 		<data>
-		Mk/8agub8E9R/1uIyuP8qYUJGGc=
+		OekLale3fxuJWxnsPiOhXfC+PAY=
 		</data>
 		<key>Resources/package/Sys/.bash_profile</key>
 		<data>
@@ -58,7 +58,7 @@
 		</data>
 		<key>Resources/package/scripts/README.md</key>
 		<data>
-		72dATQ85P+qG8m3cW5/jej4+OXs=
+		ATIoavZkyIWSZ+ElwF3ETLgqP1A=
 		</data>
 		<key>Resources/package/scripts/_lib/README.md</key>
 		<data>
@@ -106,11 +106,11 @@
 		</data>
 		<key>Resources/package/scripts/_lib/【MacOS】FlutterSDK网络选路.zsh/README.md</key>
 		<data>
-		Cuf4INMZAbAK4YVb0dwj9OS5BPQ=
+		KSvNaSkmSedViYTLRfj/Vci7E1I=
 		</data>
 		<key>Resources/package/scripts/_lib/【MacOS】FlutterSDK网络选路.zsh/【MacOS】FlutterSDK网络选路.zsh</key>
 		<data>
-		sc9GDWOSgGBvBIt8OCaPwQPaZeI=
+		oyf/XDCC+ZJlNgaQ3jjj+Zvp9Ww=
 		</data>
 		<key>Resources/package/scripts/_lib/【MacOS】SDK获取重试.zsh/README.md</key>
 		<data>
@@ -202,11 +202,11 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】clean.command/README.md</key>
 		<data>
-		QqjhHE7zc2ixmHjwZtJHSHtrl6c=
+		f6nU7WwmGMYxbknJDAIA+qxHZ/g=
 		</data>
 		<key>Resources/package/scripts/【MacOS】clean.command/【MacOS】clean.command</key>
 		<data>
-		xIvlgBaXy3J+8Ms5Aux9HSq0ETU=
+		155dLGjW2avktd1TK++ESA0qYxQ=
 		</data>
 		<key>Resources/package/scripts/【MacOS】clr.command/README.md</key>
 		<data>
@@ -278,11 +278,23 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】download.command/README.md</key>
 		<data>
-		Dt0atEcN+pAnyX8pQ3Y27aegio0=
+		hA16w0MBWwoyXcHSTr/aKaAXcVU=
 		</data>
 		<key>Resources/package/scripts/【MacOS】download.command/【MacOS】download.command</key>
 		<data>
-		X+mzk1CYz4t0o+j3/yJPd7jl7vQ=
+		eCv+pdo2NvlYZC5XWaE61BS+C7E=
+		</data>
+		<key>Resources/package/scripts/【MacOS】download.command/【WindowsOS】download.ps1/README.md</key>
+		<data>
+		oS8vliX/YwrDXKY19qvWc5ga+5g=
+		</data>
+		<key>Resources/package/scripts/【MacOS】download.command/【WindowsOS】download.ps1/download.cmd</key>
+		<data>
+		ru2zUPn0j+lgNB7LDp0oAOiYX3w=
+		</data>
+		<key>Resources/package/scripts/【MacOS】download.command/【WindowsOS】download.ps1/【WindowsOS】download.ps1</key>
+		<data>
+		D5ombF4OF/PBpGjnreqnnDpoq4E=
 		</data>
 		<key>Resources/package/scripts/【MacOS】dq.command/README.md</key>
 		<data>
@@ -594,11 +606,11 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】update.command/README.md</key>
 		<data>
-		WbFR95WzcRO2mcFfQwj4Y8Xmu5A=
+		VdUUINjvxuI7qzzWUQWZkumbiaQ=
 		</data>
 		<key>Resources/package/scripts/【MacOS】update.command/【MacOS】update.command</key>
 		<data>
-		J/8JHRvcjYDZZ7/xfOlItMRTvqc=
+		32fFzvu15QsMFKCOKdIxKCOrjxc=
 		</data>
 		<key>Resources/package/scripts/【MacOS】x.command/README.md</key>
 		<data>
@@ -759,7 +771,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			kfuus5Hq7tul93d4b0B5DqBsKhCWbNwnAEHO2HIKLGI=
+			bAhcdwanZKJ+YJFjdS0x8ghiUuYo0S2/q/9L79R+ChU=
 			</data>
 		</dict>
 		<key>Resources/package/Sys/.bash_profile</key>
@@ -822,7 +834,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			zDDKJrBJ4ezeU2lOXW3yfeX+M8dtwmJy9uLyE532Apg=
+			vxuHZiScwoS+s3Xg0kVloJ2rRYQ1aOIXOv0LFEOTO/c=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/_lib/README.md</key>
@@ -906,14 +918,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			HK4a+I5SuV8JVlN1r1aLfe0nUm3Q2JugtYbYNtLZnXs=
+			cHIsWlCcZ7dh9E5+cvI/a/yFGcsgD3AN1sqZ/Zooa6s=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/_lib/【MacOS】FlutterSDK网络选路.zsh/【MacOS】FlutterSDK网络选路.zsh</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			NdrQeJGlDVtUxHi7jOu+nyBCgOETiJEj7/tzgUmsw9k=
+			p81AFoKvBs2w+V43zRXZ1C4wuFwSPFSPQhDRYAwRJvw=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/_lib/【MacOS】SDK获取重试.zsh/README.md</key>
@@ -1074,14 +1086,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			8WE6FLBfZ4KIHrih2jMRIP9bvtN5an2+0JvxS9/eGlI=
+			8pycTeyJFM+xeTKm2Cw9/9eAqZrbKJIDVE7+VVc2HAU=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】clean.command/【MacOS】clean.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			JsP3bTpF//VMaJzHeRmxhUdJ58ZPzOiZdyjsTEh9gfE=
+			g8VNAsKYgHNazjpQdZIatTY4YQm66zkOcXAfnHxDi50=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】clr.command/README.md</key>
@@ -1207,14 +1219,35 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			aqVKd3beNUA3KLRBLCNODH9/2EJGGI1eZw4m1lheD2Y=
+			QGyYe5O16EkcTNvccGnp/QLG1+hmZ/Xzxdybc2Pjfdc=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】download.command/【MacOS】download.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			Z6q8vzp0/7fnXvxhxmxIICgovnYPKcUsZdfYFEj7K0s=
+			7E1XRE001FD45ZORUVHTAZ4FkiuAVvA9kf4DIzD3UMQ=
+			</data>
+		</dict>
+		<key>Resources/package/scripts/【MacOS】download.command/【WindowsOS】download.ps1/README.md</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			TNNRq+y0WSFYJseg4O7zXbIUN4646hn6q4w99NgIfvc=
+			</data>
+		</dict>
+		<key>Resources/package/scripts/【MacOS】download.command/【WindowsOS】download.ps1/download.cmd</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			o4+e+um4TPRcc8QwpjLHQTNC/JkbrmIfcfGVAqNA5mg=
+			</data>
+		</dict>
+		<key>Resources/package/scripts/【MacOS】download.command/【WindowsOS】download.ps1/【WindowsOS】download.ps1</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			Ku5V5ChZhprA+ZhvIVdFPCVCDaU8Wsx68tpYDkXXo8w=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】dq.command/README.md</key>
@@ -1760,14 +1793,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			hf2SWemP72lpM1hVogJUMP3FBtsoCSTG0hmIlxwlVoo=
+			5OZ3HxBWeGX8dEKOtvG0z30SIcxD+75IfMensXvFupg=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】update.command/【MacOS】update.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			lp85C9ZisKeGrFNazfHBbCntnGWCy79XI5EjgJN1FGA=
+			bKEWYqJtAIdzi5pwLQLuifwgg+PQTHCYfwPjxLq2fb4=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】x.command/README.md</key>

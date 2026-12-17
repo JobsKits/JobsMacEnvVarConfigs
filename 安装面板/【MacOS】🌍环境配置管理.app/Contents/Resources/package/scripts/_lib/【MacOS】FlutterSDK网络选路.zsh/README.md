@@ -10,7 +10,7 @@
 
 ## 调用契约
 
-- `jobs_flutter_sdk_retry 标题 日志 SDK根 目标版本 命令 参数…`：SDK获取失败持续重试，失败后使选路缓存失效并重新检测；Ctrl+C / TERM / HUP 只清理本轮自有子树。调用方只传 `fvm install/use`、`flutter --version/precache/upgrade` 或可重复执行的SDK下载步骤，不能包装整个业务构建。
+- `jobs_flutter_sdk_retry 标题 日志 SDK根 目标版本 命令 参数…` 在网络获取失败后使选路缓存失效并重新检测。若 Flutter 明确报告本地文件冲突、无法核对工作区、版本标签未知或分支没有上游，保留原退出码并结束该项，不再换源。Ctrl+C / TERM / HUP 只清理本轮自有子树。调用方只传 `fvm install/use`、`flutter --version/precache/upgrade` 或可重复执行的 SDK 下载步骤，不能包装整个业务构建。
 - `jobs_flutter_sdk_once 标题 日志 SDK根 目标版本 命令 参数…`：网络准备等待可用路线，真实命令只执行一次，原码返回。普通 pub/run/analyze/build 应先单独准备SDK，再通过此接口运行一次。
 - `jobs_flutter_route_prepare SDK根 目标版本 日志 [dart|platform|archive|git|source]` 是低层接口，成功后导出当前进程的选路环境。它只供已在子进程内的调用方使用，不能直接在用户交互Shell顶层调用。`jobs_flutter_route_invalidate` 仅移除本模块本次路线缓存，不清SDK或下载片段。
 - 普通wrapper在父层只管理私有缓存路径，网络选路和SDK命令都在子进程内，返回后不遗留SDK源或代理到用户Shell。stdin、stdout和逐个参数保留；提示走stderr，机器输出不混入探测日志。

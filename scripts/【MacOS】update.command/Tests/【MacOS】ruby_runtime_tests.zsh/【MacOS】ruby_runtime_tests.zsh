@@ -545,7 +545,7 @@ initialize_tests() {
   print -r -- 'Ruby 运行时隔离回归：只运行专属夹具，不联网、不升级。'
   TEST_ROOT="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/jobs-ruby-runtime.XXXXXXXX")" || return 1
   export JOBS_MAC_ENV_SOURCE_MODE=1
-  source "${TEST_SCRIPT_DIR:h:h}/【MacOS】update.command" || return 1
+  source "${JOBS_UPDATE_TEST_SCRIPT:-${TEST_SCRIPT_DIR:h:h}/【MacOS】update.command}" || return 1
   /bin/mkdir -p "$TEST_ROOT/bin" "$TEST_ROOT/Cellar/ruby/4.0.9/bin" "$TEST_ROOT/gems/bin" || return 1
   /bin/cat > "$TEST_ROOT/Cellar/ruby/4.0.9/bin/ruby" <<'MOCK_RUBY'
 #!/bin/zsh

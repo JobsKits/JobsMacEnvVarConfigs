@@ -1,9 +1,275 @@
 #!/bin/zsh
+# shell: zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】download.command
-# - 核心用途：执行媒体下载；默认优先使用 yt-dlp，失败后可自动兜底到自建 cobalt API。
+# - 核心用途：传入网页或媒体地址，识别静态和动态视频。单个直接保存，多个按页面归档。
+# - 优先复用已获授权的同网址标签页；--current-tab 限定原页，--no-browser-scan 禁用浏览器扫描。
 # - 影响范围：会在当前目录写入下载文件，并通过网络访问目标媒体站点或已配置的 cobalt API。
-# - 运行提示：按回车开始。下载中按 Ctrl+C 停止，自动删除本轮未完成的文件。
+# - 运行提示：按回车确认。每轮结束直接粘贴下一个网址。网址为空或无效时重新询问，Ctrl+C 停止。
+
+# >>> Jobs Homebrew regional downloads >>>
+# 仅在已决定下载时查出口。响应只取地区码，不记录 IP。
+jobs_brew_region() {
+  local region="" trace=""
+  trace="$(/usr/bin/curl -q -fsS --proto '=https' --connect-timeout 2 --max-time 3 --max-filesize 4096 \
+    https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null)" || trace=""
+  region="$(printf '%s\n' "$trace" | LC_ALL=C /usr/bin/awk '/^loc=/{n++; if ($0 ~ /^loc=[A-Z][A-Z]$/) code=substr($0,5)} END{if (n==1) print code}')"
+  case "$region" in XX|T1|'') printf '%s\n' unknown ;; *) printf '%s\n' "$region" ;; esac
+}
+
+# 保留用户环境和 brew.env 中的源、认证、代理与空值，不转发凭据。
+jobs_brew_pinned() {
+  local prefix="$1" cfg base="${XDG_CONFIG_HOME:-${HOMEBREW_XDG_CONFIG_HOME:-}}"
+  local keys='HOMEBREW_(API_DOMAIN|BOTTLE_DOMAIN|ARTIFACT_DOMAIN(_NO_FALLBACK)?|BREW_GIT_REMOTE|CORE_GIT_REMOTE|NO_INSTALL_FROM_API|CURLRC|CURL_PATH|CURL_SPEED_(TIME|LIMIT)|DOCKER_REGISTRY_(BASIC_AUTH_)?TOKEN|GITHUB_PACKAGES_AUTH)'
+  [ -z "${HOMEBREW_API_DOMAIN+x}\
+${HOMEBREW_BOTTLE_DOMAIN+x}\
+${HOMEBREW_ARTIFACT_DOMAIN+x}\
+${HOMEBREW_ARTIFACT_DOMAIN_NO_FALLBACK+x}\
+${HOMEBREW_CURLRC+x}\
+${HOMEBREW_CURL_PATH+x}\
+${HOMEBREW_DOCKER_REGISTRY_TOKEN+x}\
+${HOMEBREW_DOCKER_REGISTRY_BASIC_AUTH_TOKEN+x}\
+${HOMEBREW_GITHUB_PACKAGES_AUTH+x}\
+${HOMEBREW_BREW_GIT_REMOTE+x}\
+${HOMEBREW_CORE_GIT_REMOTE+x}\
+${HOMEBREW_NO_INSTALL_FROM_API+x}\
+${HOMEBREW_CURL_SPEED_TIME+x}\
+${HOMEBREW_CURL_SPEED_LIMIT+x}" ] || return 0
+  if [ -n "$base" ]; then base="$base/homebrew"; else base="$HOME/.homebrew"; fi
+  for cfg in /etc/homebrew/brew.env "$prefix/etc/homebrew/brew.env" "$base/brew.env"; do
+    [ -e "$cfg" ] || continue
+    [ -r "$cfg" ] || return 0
+    /usr/bin/grep -Eiq "^[[:space:]]*(export[[:space:]]+)?($keys|(http|https|all|no)_proxy)[[:space:]]*(=|$)" "$cfg" && return 0
+  done
+  return 1
+}
+
+# 只采信完整的首段与文件类型。探测样本不写入 Homebrew 缓存。
+jobs_brew_sample() {
+  local url="$1" family="$2" sample="$3" stats magic
+  shift 3
+  case "$url" in
+    https://ghcr.io/v2/homebrew/core/*) set -- -H 'Authorization: Bearer QQ==' ;;
+    *) set -- ;;
+  esac
+  stats="$(/usr/bin/curl -q -fsSL --proto '=https' --proto-redir '=https' "--$family" "$@" \
+    --connect-timeout 2 --max-time 4 --range 0-65535 --max-filesize 65536 \
+    -D "$sample.headers" -o "$sample" -w '%{http_code} %{size_download} %{speed_download}' "$url" 2>/dev/null)" || return 1
+  case "$stats" in '206 65536 '*) ;; *) return 1 ;; esac
+  LC_ALL=C /usr/bin/grep -Eiq '^content-range:[[:space:]]*bytes 0-65535/[0-9]+[[:space:]]*$' "$sample.headers" || return 1
+  magic="$(/usr/bin/od -An -tx1 -N2 "$sample" | /usr/bin/tr -d '[:space:]')"
+  case "$url/$magic" in *.json/7b*|*.json/5b*|*.tar.gz/1f8b|*/blobs/sha256:*/1f8b) ;; *) return 1 ;; esac
+  stats="${stats##* }"
+  printf '%s\n' "${stats%%.*}"
+}
+
+# 从当前 brew 解析的实际包名和摘要构造等价探测。未识别时仅验证 API。
+jobs_brew_object() {
+  local binary="$1" action="$2" item="" filename="" tag="" blob="" cached
+  local cache="${HOMEBREW_CACHE:-$HOME/Library/Caches/Homebrew}"
+  shift 2
+  for cached in "$cache"/api/internal/packages.*.jws.json; do
+    [ -f "$cached" ] || continue
+    cached="${cached##*/}"
+    case "$cached" in *[!a-zA-Z0-9._-]*) continue ;; esac
+    mirror_path="api/internal/$cached"
+    direct="https://formulae.brew.sh/$mirror_path"
+    break
+  done
+  case "$action" in install|upgrade|reinstall|fetch) ;; *) return 0 ;; esac
+  for item in "$@"; do
+    case "$item" in --cask|--build-from-source|-s) return 0 ;; -*) item=""; continue ;; *) break ;; esac
+  done
+  if [ -z "$item" ] && [ "$action" = upgrade ]; then
+    item="$("$binary" outdated --formula --quiet 2>/dev/null | /usr/bin/sed -n '1p')" || return 0
+  fi
+  item="${item#homebrew/core/}"
+  case "$item" in ''|-*|*[!a-zA-Z0-9_.@-]*) return 0 ;; esac
+  filename="$("$binary" --cache --formula "$item" 2>/dev/null)" || return 0
+  filename="${filename##*/}"
+  case "$filename" in *[!a-zA-Z0-9_.@-]*) return 0 ;; *--"$item"--*.bottle*.tar.gz) ;; *) return 0 ;; esac
+  filename="${filename#*--}"
+  tag="${filename%.bottle*}"
+  tag="${tag##*.}"
+  [ -x /usr/bin/jq ] || return 0
+  blob="$("$binary" info --formula --json=v2 "$item" 2>/dev/null | /usr/bin/jq -er --arg tag "$tag" --arg name "$item" '
+    .formulae[0] | select(.tap=="homebrew/core" and .name==$name) | .bottle.stable.files[$tag] |
+    select(.sha256 | test("^[a-f0-9]{64}$")) | select(.url==("https://ghcr.io/v2/homebrew/core/"+($name | gsub("@";"/"))+"/blobs/sha256:"+ .sha256)) | .url' 2>/dev/null)" || return 0
+  direct="$blob"
+  mirror_path="${item//@/%40}-${filename#*--}"
+}
+
+# 同一组 IPv4/IPv6 并行试取。仅明确大陆出口时探测境内镜像，重试也遵守地区限制。
+jobs_brew_routes() (
+  [ -z "${ZSH_VERSION:-}" ] || setopt LOCAL_OPTIONS NO_NOMATCH
+  local IFS=" " url=""
+  local binary="$1" prefix region group groups root family work speed best=0 pid pids="" n=0
+  local mirror_path=api/formula.jws.json direct=https://formulae.brew.sh/api/formula.jws.json
+  local tuna=https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles ustc=https://mirrors.ustc.edu.cn/homebrew-bottles
+  export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_API_AUTO_UPDATE_SECS=86400
+  prefix="$("$binary" --prefix 2>/dev/null)" || return 1
+  case "$prefix" in /*) ;; *) return 1 ;; esac
+  if jobs_brew_pinned "$prefix"; then printf '%s\n' pinned; return 0; fi
+  for url in "$@"; do
+    case "$url" in
+      "$binary"|homebrew/core/*|homebrew/cask/*) ;;
+      */*|--dry-run|--help) printf '%s\n' pinned; return 0 ;;
+    esac
+  done
+  region="${JOBS_DOWNLOAD_REGION:-$(jobs_brew_region)}"
+  groups=direct
+  case "$region" in
+    CN|cn)
+      groups="mirror direct"
+      [ -z "${JOBS_BREW_AVOID:-}" ] && [ "${JOBS_BREW_RETRY_ROUND:-1}" = 1 ] || groups=all ;;
+  esac
+  jobs_brew_object "$@" || return 1
+  work="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/jobs-brew-probe.XXXXXXXX")" || return 1
+  trap '/bin/rm -f -- "$work"/probe*; /bin/rmdir "$work" 2>/dev/null || :' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  printf 'Homebrew 出口 %s，探测 %s\n' "$region" "$mirror_path" >&2
+  : > "$work/probe0.ok" || return 1
+  for group in $(printf '%s\n' "$groups"); do
+    pids=""
+    for root in official "$tuna" "$ustc"; do
+      case "$group/$root" in direct/https:*|mirror/official) continue ;; esac
+      [ "$groups" = direct ] || [ "$root" != "${JOBS_BREW_AVOID:-}" ] || continue
+      url="$root/$mirror_path"
+      [ "$root" != official ] || url="$direct"
+      for family in ipv4 ipv6; do
+        n=$((n+1))
+        (
+          speed="$(jobs_brew_sample "$url" "$family" "$work/probe$n")" || exit 0
+          case "$speed" in ''|*[!0-9]*|0) exit 0 ;; esac
+          printf '%s %s %s\n' "$speed" "$root" "$family" > "$work/probe$n.ok"
+        ) &
+        pids="$pids $!"
+      done
+    done
+    for pid in $(printf '%s\n' "$pids"); do wait "$pid" || :; done
+    best="$(/usr/bin/awk '($1>m){m=$1} END{printf "%.0f",m+0}' "$work"/probe*.ok 2>/dev/null)" || best=0
+    [ "$best" -lt 131072 ] || break
+    [ "$group" != mirror ] || printf 'Homebrew 首选线路不可用或低于 128 KiB/s，检测备用源。\n' >&2
+  done
+  [ "$best" -gt 0 ] || return 1
+  LC_ALL=C /usr/bin/sort -nr "$work"/probe*.ok
+)
+# 下载配置仅在这次调用有效。原执行器留在当前 Shell，保留停止标记和安装归属。
+jobs_brew_via_route() {
+  local jobs_routes="" jobs_family="" jobs_source="" jobs_bps="" jobs_rc="" jobs_result=0
+  local jobs_round="${JOBS_BREW_RETRY_ROUND:-1}" jobs_limit=32768 jobs_seconds=25
+  local -a jobs_invocation
+  jobs_invocation=("$@")
+  while [ "$#" -gt 0 ]; do
+    case "${1##*/}" in brew) break ;; esac
+    shift
+  done
+  case "${2:-}" in
+    update|upgrade|install|fetch|reinstall)
+      jobs_routes="$(jobs_brew_routes "$@")" || {
+        jobs_result=$?
+        case "$jobs_result" in 129|130|143) return "$jobs_result" ;; esac
+        printf '%s\n' 'Homebrew 未取得有效样本，沿用原下载配置。' >&2
+      }
+      ;;
+  esac
+  if [ -z "$jobs_routes" ] || [ "$jobs_routes" = pinned ]; then
+    "${jobs_invocation[@]}"
+    return $?
+  fi
+  case "$jobs_round" in ''|*[!0-9]*) jobs_round=1 ;; esac
+  if [ "$jobs_round" -ge 3 ] && [ "$((jobs_round%3))" -eq 0 ]; then
+    printf '%s\n' 'Homebrew 本轮使用原下载路径和默认速度限制。' >&2
+    "${jobs_invocation[@]}"
+    return $?
+  fi
+  if [ "$jobs_round" -gt 1 ]; then
+    jobs_limit=8192
+    jobs_seconds=45
+    case "$jobs_routes" in *$'\n'*) jobs_routes="${jobs_routes#*$'\n'}" ;; esac
+  fi
+  IFS=' ' read -r jobs_bps jobs_source jobs_family <<< "${jobs_routes%%$'\n'*}"
+  case "$jobs_source" in
+    https://mirrors.*)
+      local -x HOMEBREW_API_DOMAIN="$jobs_source/api"
+      case " $* " in *' --cask '*|*' update '*) ;; *) local -x HOMEBREW_BOTTLE_DOMAIN="$jobs_source" ;; esac
+      ;;
+  esac
+  printf 'Homebrew %s → %s (%s, %s KiB/s)\n' "$2" "$jobs_source" "$jobs_family" "$((jobs_bps/1024))" >&2
+  jobs_rc="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/jobs-brew-curl.XXXXXXXX")" || return 1
+  if ! printf '%s\n' "--$jobs_family" '--connect-timeout 10' "--speed-time $jobs_seconds" "--speed-limit $jobs_limit" > "$jobs_rc"; then
+    /bin/rm -f -- "$jobs_rc"
+    return 1
+  fi
+  local -x HOMEBREW_CURLRC="$jobs_rc"
+  "${jobs_invocation[@]}" || jobs_result=$?
+  /bin/rm -f -- "$jobs_rc"
+  return "$jobs_result"
+}
+# 镜像安装器只在与独立官方内容逐字节一致后交给原安装路径。
+jobs_brew_installer() (
+  local download_status=0 dir official=https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh region
+  dir="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/jobs-installer.XXXXXXXX")" || return 1
+  trap '/bin/rm -f -- "$dir/main" "$dir/mirror"; /bin/rmdir "$dir" 2>/dev/null || :' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  region="${JOBS_DOWNLOAD_REGION:-$(jobs_brew_region)}"
+  set -- -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 15 --speed-limit 8192 --speed-time 6
+  [ "$region" != cn ] || region=CN
+  if [ "$region" != CN ]; then
+    /usr/bin/curl "$@" "$official" -o "$dir/main" || {
+      download_status=$?
+      case "$download_status" in 129|130|143) return "$download_status" ;; esac
+      /bin/rm -f -- "$dir/main"
+    }
+    if [ "$download_status" -eq 0 ] && [ ! -s "$dir/main" ]; then
+      printf '%s\n' 'Homebrew 官方安装器响应为空，内容校验失败，未执行安装。' >&2
+      return 65
+    fi
+  fi
+  if [ ! -s "$dir/main" ]; then
+    if [ "$region" = CN ]; then
+      /usr/bin/curl "$@" https://mirrors.ustc.edu.cn/misc/brew-install.sh -o "$dir/mirror" || {
+        download_status=$?
+        case "$download_status" in 129|130|143) return "$download_status" ;; esac
+        /bin/rm -f -- "$dir/mirror"
+      }
+    fi
+    /usr/bin/curl "$@" -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/Homebrew/install/contents/install.sh?ref=HEAD' -o "$dir/main" || {
+      download_status=$?
+      case "$download_status" in 129|130|143) return "$download_status" ;; esac
+      /usr/bin/curl "$@" "$official" -o "$dir/main" || return $?
+    }
+    if [ -s "$dir/mirror" ] && /usr/bin/cmp -s "$dir/main" "$dir/mirror"; then
+      /bin/mv "$dir/mirror" "$dir/main" || return 1
+      printf '%s\n' 'Homebrew 中科大安装器已通过官方内容核对。' >&2
+    fi
+  fi
+  if [ "$(/usr/bin/head -1 "$dir/main")" != '#!/bin/bash' ] || ! /bin/bash -n "$dir/main"; then
+    printf '%s\n' 'Homebrew 官方安装器内容校验失败，未执行安装。' >&2
+    return 65
+  fi
+  /bin/cat "$dir/main"
+)
+# 官方元数据只用于锁定标签。镜像只取对应对象，暂存仓的 origin 保持不变。
+jobs_brew_release_route() {
+  local version="$1" round="$2" revision="" region="" mirror=""
+  [ -x /usr/bin/jq ] || return 0
+  jobs_brew_pinned "${HOMEBREW_PREFIX:-/usr/local}" && return 0
+  region="${JOBS_DOWNLOAD_REGION:-$(jobs_brew_region)}"
+  case "$region" in CN|cn) ;; *) return 0 ;; esac
+  case "$((round%3))" in
+    1) mirror=https://mirrors.tuna.tsinghua.edu.cn/git/homebrew/brew.git ;;
+    2) mirror=https://mirrors.ustc.edu.cn/brew.git ;;
+    *) return 0 ;;
+  esac
+  revision="$(/usr/bin/curl -q -fsS --max-time 5 --max-filesize 16384 "https://api.github.com/repos/Homebrew/brew/git/ref/tags/$version" 2>/dev/null |
+    /usr/bin/jq -er --arg tag "$version" 'select(.ref=="refs/tags/"+$tag) | .object.sha | select(test("^[0-9a-f]{40}$"))' 2>/dev/null)" || return 0
+  release_remote="$mirror"
+  release_ref="$revision"
+}
+# <<< Jobs Homebrew regional downloads <<<
 
 # >>> Jobs terminal style protection v1 >>>
 # 临时保护当前终端配色，业务进程自行管理原有退出清理。
@@ -679,6 +945,16 @@ jobs_url_format() {
         urlStarts[offset + at] = 1; urlEnds[offset + at + length(url) - 1] = 1
         offset += at + length(url) - 1; rest = substr(visible, offset + 1)
       }
+      for (key in exitStarts) delete exitStarts[key]
+      for (key in exitEnds) delete exitEnds[key]
+      rest = visible; offset = 0
+      while (match(rest, /(退出码|退出状态码|[Ee]xit [Cc]ode|命令返回)[[:space:]:=：为]*-?[0-9]+/)) {
+        at = RSTART; size = RLENGTH; token = substr(rest, at, size)
+        match(token, /-?[0-9]+$/); token = substr(token, RSTART)
+        offset += at + size - 1
+        exitStarts[offset - length(token) + 1] = (token + 0 == 0 ? "[1;32m" : "[1;31m")
+        exitEnds[offset] = 1; rest = substr(visible, offset + 1)
+      }
       output = ""; inURL = 0
       for (idx = 1; idx <= length(visible) + 1; idx++) {
         if (idx in urlStyles) {
@@ -687,7 +963,9 @@ jobs_url_format() {
         }
         if (idx > length(visible)) break
         if (idx in urlStarts) { output = output esc "[32;4m"; inURL = 1 }
+        if (!inURL && idx in exitStarts) output = output esc exitStarts[idx]
         output = output substr(visible, idx, 1)
+        if (!inURL && idx in exitEnds) output = output esc "[0m" urlActive
         if (idx in urlEnds) { output = output esc "[0m" urlActive; inURL = 0 }
       }
       return output
@@ -800,6 +1078,16 @@ jobs_prompt_format() {
         urlStarts[offset + at] = 1; urlEnds[offset + at + length(url) - 1] = 1
         offset += at + length(url) - 1; rest = substr(visible, offset + 1)
       }
+      for (key in exitStarts) delete exitStarts[key]
+      for (key in exitEnds) delete exitEnds[key]
+      rest = visible; offset = 0
+      while (match(rest, /(退出码|退出状态码|[Ee]xit [Cc]ode|命令返回)[[:space:]:=：为]*-?[0-9]+/)) {
+        at = RSTART; size = RLENGTH; token = substr(rest, at, size)
+        match(token, /-?[0-9]+$/); token = substr(token, RSTART)
+        offset += at + size - 1
+        exitStarts[offset - length(token) + 1] = (token + 0 == 0 ? "[1;32m" : "[1;31m")
+        exitEnds[offset] = 1; rest = substr(visible, offset + 1)
+      }
       output = ""; inURL = 0
       for (idx = 1; idx <= length(visible) + 1; idx++) {
         if (idx in urlStyles) {
@@ -808,7 +1096,9 @@ jobs_prompt_format() {
         }
         if (idx > length(visible)) break
         if (idx in urlStarts) { output = output esc "[32;4m"; inURL = 1 }
+        if (!inURL && idx in exitStarts) output = output esc exitStarts[idx]
         output = output substr(visible, idx, 1)
+        if (!inURL && idx in exitEnds) output = output esc "[0m" urlActive
         if (idx in urlEnds) { output = output esc "[0m" urlActive; inURL = 0 }
       }
       return output
@@ -1044,7 +1334,7 @@ jobs_brew_download_file() {
         jobs_brew_note "下载${description}（第 $retry_round 轮，第 $attempt 次）：$download_url"
         download_result=0
         http_code="$(curl -q -fsSL --proto '=https' --proto-redir '=https' \
-          --connect-timeout 10 --max-time 30 "${request_headers[@]}" \
+          --connect-timeout 10 --max-time 30 --speed-time 8 --speed-limit 4096 "${request_headers[@]}" \
           --write-out '%{http_code}' "$download_url" -o "$destination" \
           2> >(tee -a "${LOG_FILE:-/dev/null}" >&2))" || download_result=$?
         if (( download_result == 0 )); then
@@ -1113,13 +1403,15 @@ jobs_brew_fetch_release() {
   trap 'interrupted=143; [[ -z "$task_pid" ]] || jobs_brew_stop_acquisition_tree "$task_pid"' TERM
   trap 'interrupted=129; [[ -z "$task_pid" ]] || jobs_brew_stop_acquisition_tree "$task_pid"' HUP
   while true; do
-    jobs_brew_note "获取 Homebrew 官方版本 $release_tag（第 $attempt 次）：https://github.com/Homebrew/brew.git → $target；失败自动重试，Ctrl+C 取消。"
+    local release_remote=origin release_ref="refs/tags/$release_tag"
+    jobs_brew_release_route "$release_tag" "$attempt"
+    jobs_brew_note "获取 Homebrew 官方版本 $release_tag（第 $attempt 次）：$release_remote → $target；失败自动重试，Ctrl+C 取消。"
     : > "$attempt_log" || return 1
     print -r -- "━━ Homebrew $release_tag：第 $attempt 次 ━━" >> "$history" || return 1
     (
       local -a acquisition_statuses
       LC_ALL=C GIT_TERMINAL_PROMPT=0 "$git_bin" -C "$target" -c color.ui=false \
-        -c http.lowSpeedLimit=1 -c http.lowSpeedTime=60 fetch --progress --depth 1 origin "refs/tags/$release_tag" 2>&1 |
+        -c http.lowSpeedLimit=32768 -c http.lowSpeedTime=25 fetch --progress --depth 1 "$release_remote" "$release_ref" 2>&1 |
         jobs_prompt_tee "$history" | jobs_prompt_tee "${LOG_FILE:-/dev/null}" | jobs_prompt_tee "$attempt_log" >&2
       acquisition_statuses=("${pipestatus[@]}")
       (( acquisition_statuses[2] == 0 && acquisition_statuses[3] == 0 && acquisition_statuses[4] == 0 )) || exit 74
@@ -1140,6 +1432,11 @@ jobs_brew_fetch_release() {
       129|130|131|137|143|126|127) return "$result" ;;
     esac
     failure="$(/usr/bin/tail -c 65536 "$attempt_log")" || return 1
+    if [[ "$release_remote" != origin ]] && print -r -- "$failure" | /usr/bin/grep -Eqi "not our ref|couldn.t find remote ref|repository .* not found|returned error: (403|404)"; then
+      jobs_brew_note '镜像未同步该版本，改用下一条来源。'
+      (( attempt += 1 ))
+      continue
+    fi
     if print -r -- "$failure" | /usr/bin/grep -Eqi \
       'Permission denied|Operation not permitted|No space left on device|Read-only file system|File exists|already exists and is not an empty directory|Bad CPU type|Exec format error|unknown option|unrecognized option|invalid argument|couldn.t find remote ref|Remote branch .* not found|repository .* not found|Authentication failed|could not read Username|terminal prompts disabled|HTTP[^[:cntrl:]]*(401|403|404)|returned error: (401|403|404)|SSL certificate problem|certificate verify failed|unable to get local issuer certificate'; then
       jobs_brew_note "Homebrew 官方版本获取遇到本地、认证、证书或版本确定错误（$result），已停止；请核对日志：${LOG_FILE:-$history}。"
@@ -1169,9 +1466,14 @@ jobs_brew_install_system() {
   local installer system_prefix="$(jobs_brew_system_prefix)" installer_result=0
   command -v curl >/dev/null 2>&1 || { jobs_brew_note "缺少 curl，无法获取官方安装器。"; return 1; }
   installer="$(mktemp "${TMPDIR:-/tmp}/jobs-homebrew-install.XXXXXX")" || return 1
-  if jobs_brew_download_file "$installer" 'Homebrew 官方安装器' \
+  if jobs_brew_installer > "$installer" || {
+    installer_result=$?
+    case "$installer_result" in 65|129|130|143) /bin/rm -f -- "$installer"; return "$installer_result" ;; esac
+    installer_result=0
+    jobs_brew_download_file "$installer" 'Homebrew 官方安装器' \
       https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh \
-      'https://api.github.com/repos/Homebrew/install/contents/install.sh?ref=HEAD'; then
+      'https://api.github.com/repos/Homebrew/install/contents/install.sh?ref=HEAD'
+  }; then
     if [[ ! -s "$installer" || "$(head -n 1 "$installer")" != '#!/bin/bash' ]] || ! /bin/bash -n "$installer"; then
       rm -f -- "$installer"
       jobs_brew_note '官方安装器响应为空或内容校验失败（可能是 HTML / JSON 错误页）；未执行安装。'
@@ -1372,7 +1674,7 @@ jobs_brew_install_required_package() (
       action=reinstall
     fi
     jobs_brew_note "正在执行 brew $action $package_kind $package。"
-    LC_ALL=C "$brew_bin" "$action" "$package_kind" "$package" 2>&1 | /usr/bin/tee "$attempt_log" >&2
+    LC_ALL=C jobs_brew_via_route "$brew_bin" "$action" "$package_kind" "$package" 2>&1 | /usr/bin/tee "$attempt_log" >&2
     results=("${pipestatus[@]}")
     result="${results[1]}"
     (( results[2] == 0 )) || return "${results[2]}"
@@ -1416,7 +1718,12 @@ show_script_intro_and_wait() {
   fi
   print -r -- "============================== 脚本内置自述 ==============================" | jobs_intro_style title
   print -r -- "脚本名称：【MacOS】download.command" | jobs_intro_style title
-  print -r -- "核心用途：媒体下载；默认 yt-dlp 优先，失败后可兜底自建 cobalt API。" | jobs_intro_style body
+  print -r -- "核心用途：输入网页或媒体地址，单个视频直接保存，多个视频归入同一文件夹。" | jobs_intro_style body
+  print -r -- "连续下载：每轮结束后直接粘贴下一个网址，沿用首次选项。网址为空或无效时重新询问，按 Ctrl+C 退出。" | jobs_intro_style body
+  print -r -- "网页识别：优先只读复用已授权的同网址标签页。--current-tab 只用原页，--no-browser-scan 关闭扫描。" | jobs_intro_style body
+  print -r -- "网页视频：HLS 默认由 FFmpeg 封装成 MP4。同页有可用视频流时，跳过疑似播放器测试用的微型无声片段。" | jobs_intro_style body
+  print -r -- "登录状态：原标签页不刷新、不另开登录窗口。Chrome 可在 chrome://inspect/#remote-debugging 授权连接。" | jobs_intro_style body
+  print -r -- "其他网页：自动模式可用临时浏览器静音扫描。yt-dlp 默认可读日常浏览器 Cookie，--no-cookies-from-browser 禁止导入。" | jobs_intro_style body
   print -r -- "运行策略：download URL 保持原 yt-dlp 体验；download --cobalt URL 可强制 cobalt。" | jobs_intro_style body
   print -r -- "依赖准备：使用 yt-dlp 路线时复用健康 CLI，缺失或损坏时通过 Homebrew 补齐；cobalt 路线使用系统 curl。" | jobs_intro_style body
   print -r -- "影响范围：会在当前目录写入下载文件，并访问目标站点或配置的 API。" | jobs_intro_style body
@@ -1438,11 +1745,17 @@ jobs_download_print_usage() {
   cat <<'EOFUSAGE' | jobs_prompt_filter
 usage:
   download <url> [yt-dlp 参数...]
+  download --current-tab <url>         只读复用已授权、完整网址唯一匹配的标签页，兼容 --browser-login
+  download --new-browser-login <url>   明确选择独立登录窗口，最多等待 180 秒
+  download --no-browser-scan <url>     仅使用网页源码和 yt-dlp 原生解析
   download --backend auto <url>
   download --backend yt-dlp <url> [yt-dlp 参数...]
   download --backend cobalt <url>
   download --cobalt <url>
 
+可直接输入网页 URL。单视频直接保存，多视频按页放进一个文件夹，-P 可指定保存根目录。
+交互下载单个网址时，每轮结束直接粘贴下一条 URL 并回车，沿用首次选项。首次和后续输入为空或无效时都会重新询问。
+自定义 -o 模板按原样执行。动态页面需 Chrome、Edge 或 Chromium，可用 JOBS_DOWNLOAD_BROWSER 指定可执行文件。
 下载中按 Ctrl+C 停止。本轮未完成的文件会自动删除，已完成的文件会保留。
 
 backend:
@@ -1501,6 +1814,7 @@ jobs_download_parse_args() {
   emulate -L zsh
 
   JOBS_DOWNLOAD_FORWARD_ARGS=()
+  JOBS_DOWNLOAD_SCAN="${JOBS_DOWNLOAD_SCAN:-auto}"
   JOBS_DOWNLOAD_BACKEND_EFFECTIVE="${JOBS_DOWNLOAD_BACKEND:-auto}"
   JOBS_DOWNLOAD_SOURCE_URL=""
   JOBS_DOWNLOAD_SHOW_HELP="0"
@@ -1515,6 +1829,18 @@ jobs_download_parse_args() {
   while (( $# > 0 )); do
     arg="$1"
     case "$arg" in
+      --no-browser-scan)
+        JOBS_DOWNLOAD_SCAN=off
+        shift
+        ;;
+      --current-tab|--browser-login)
+        JOBS_DOWNLOAD_SCAN=tab
+        shift
+        ;;
+      --new-browser-login)
+        JOBS_DOWNLOAD_SCAN=fresh
+        shift
+        ;;
       -h|--help)
         JOBS_DOWNLOAD_SHOW_HELP="1"
         shift
@@ -1628,9 +1954,19 @@ jobs_download_parse_args() {
   done
 
   jobs_download_pick_source_url
-  jobs_download_normalize_backend
+  jobs_download_normalize_backend || return $?
+  [[ "$JOBS_DOWNLOAD_SCAN" == login ]] && JOBS_DOWNLOAD_SCAN=tab
+  if [[ "$JOBS_DOWNLOAD_SCAN" != (auto|off|tab|fresh) ]]; then
+    error_echo 'download: JOBS_DOWNLOAD_SCAN 仅支持 auto、off、tab、fresh，兼容 login。'
+    return 2
+  fi
+  if [[ "$JOBS_DOWNLOAD_SCAN" == (tab|fresh) && "$JOBS_DOWNLOAD_BACKEND_EFFECTIVE" == cobalt ]]; then
+    error_echo 'download: 复用标签页或独立登录需要 yt-dlp，不能与 --cobalt 一起使用。'
+    return 2
+  fi
+  return 0
 }
-# 从透传参数中提取第一个 http/https URL，供 cobalt API 使用。
+# 只把唯一明确的 HTTP(S) 地址交给 cobalt，避免混入 Referer 等参数值。
 jobs_download_pick_source_url() {
   emulate -L zsh
 
@@ -1638,8 +1974,11 @@ jobs_download_pick_source_url() {
   for item in "${JOBS_DOWNLOAD_FORWARD_ARGS[@]}"; do
     case "$item" in
       http://*|https://*)
+        if [[ -n "$JOBS_DOWNLOAD_SOURCE_URL" ]]; then
+          JOBS_DOWNLOAD_SOURCE_URL=""
+          return 0
+        fi
         JOBS_DOWNLOAD_SOURCE_URL="$item"
-        return 0
         ;;
     esac
   done
@@ -1677,7 +2016,7 @@ jobs_download_cobalt_api_url() {
   local api="${JOBS_DOWNLOAD_COBALT_API_EFFECTIVE:-}"
   if [[ -z "$api" && "${JOBS_DOWNLOAD_ALLOW_PUBLIC_COBALT:-}" == "1" ]]; then
     api="https://api.cobalt.tools/"
-    warn_echo "已按 JOBS_DOWNLOAD_ALLOW_PUBLIC_COBALT=1 使用公开 cobalt API；官方不建议把公开实例作为项目默认后端。"
+    warn_echo "已按 JOBS_DOWNLOAD_ALLOW_PUBLIC_COBALT=1 使用公开 cobalt API；官方不建议把公开实例作为项目默认后端。" >&2
   fi
   [[ -z "$api" ]] && return 1
   [[ "$api" != */ ]] && api="${api}/"
@@ -1847,7 +2186,7 @@ jobs_download_fetch_url() {
   fi
 
   while true; do
-    target_path="$(jobs_download_unique_path "$PWD/$safe_filename")"
+    target_path="$(jobs_download_unique_path "${cobalt_output:-$PWD}/$safe_filename")"
     if /bin/link "$staged_file" "$target_path" 2>/dev/null ||
        jobs_download_move_without_link "$staged_file" "$target_path"; then
       success_echo "cobalt: 已保存 ${target_path}"
@@ -1877,6 +2216,13 @@ jobs_download_handle_cobalt_picker() {
   local response_file="$1"
   local index=0 failed=0 total=0 transfer_status
   local item_url item_type ext filename audio_url audio_filename
+  local cobalt_output="$PWD"
+  if [[ -n "$(jobs_download_json_get "$response_file" picker.1.url || true)" ||
+        ( -n "$(jobs_download_json_get "$response_file" picker.0.url || true)" &&
+          -n "$(jobs_download_json_get "$response_file" audio || true)" ) ]]; then
+    cobalt_output="$(mktemp -d "$PWD/cobalt-picker.XXXXXXXX")" || return 1
+    info_echo "cobalt: 多项保存到 $cobalt_output"
+  fi
 
   while item_url="$(jobs_download_json_get "$response_file" "picker.${index}.url" || true)"; [[ -n "$item_url" ]]; do
     item_type="$(jobs_download_json_get "$response_file" "picker.${index}.type" || true)"
@@ -1951,12 +2297,19 @@ jobs_download_handle_cobalt_response() {
 jobs_download_prepare_ytdlp_plugin() {
   local plugin_dir="$download_work/plugins/jobs-download/yt_dlp_plugins/postprocessor"
   command mkdir -p -- "$plugin_dir" || return 1
-  command cat > "$plugin_dir/jobs_download_staging.py" <<'EOFPLUGIN'
+  command cat > "$plugin_dir/jobs_download_staging.py" <<'EOFPLUGIN' || return 1
+import atexit
+import hashlib
 import os
+import re
+import shutil
 import signal
 import tempfile
+from pathlib import Path
 
 from yt_dlp.postprocessor.common import PostProcessor
+from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
+from yt_dlp.utils import DEFAULT_OUTTMPL, ExtractorError, sanitize_filename
 
 
 class JobsDownloadStagingPP(PostProcessor):
@@ -1964,9 +2317,58 @@ class JobsDownloadStagingPP(PostProcessor):
         super().__init__(downloader)
         self.output_path = downloader.get_output_path
         self.stages = {}
-        self.registry = os.path.join(os.environ['JOBS_DOWNLOAD_WORK'], 'stages')
+        self.work = Path(os.environ['JOBS_DOWNLOAD_WORK'])
+        self.filename = downloader._prepare_filename
+        downloader._prepare_filename = self.group_filename
+        self.groups = {}
+        for method in ('to_screen', 'to_stderr'):
+            setattr(downloader, method, self.redacted(getattr(downloader, method)))
+        self.registry = self.work / 'stages'
         downloader.get_output_path = self.staged_output_path
         signal.signal(signal.SIGINT, self.interrupt)
+
+    @staticmethod
+    def redacted(write):
+        def display(message, *args, **kwargs):
+            message = re.sub(r'(https?://)[^/\s]+@', r'\1', message)
+            return write(re.sub(r'(https?://[^\s?#]+)[?#]\S+', r'\1', message), *args, **kwargs)
+        return display
+
+    def group_filename(self, info, *, outtmpl=None, tmpl_type=None):
+        name = self.filename(info, outtmpl=outtmpl, tmpl_type=tmpl_type)
+        if not name or name == '-' or outtmpl is not None or not info.get('playlist_index'):
+            return name
+        count = info.get('n_entries') or info.get('playlist_count')
+        if count == 1:
+            return name
+        if not self.groups:
+            (self.work / 'grouped').touch()
+        # Custom templates (including absolute paths) own their complete location.
+        default = DEFAULT_OUTTMPL['default']
+        if self.get_param('outtmpl')['default'] not in (default, default.replace(' ', '-')):
+            return name
+        if tmpl_type and self.get_param('outtmpl').get(tmpl_type):
+            return name
+        title = info.get('playlist_title') or info.get('playlist') or 'Videos'
+        source = info.get('playlist_webpage_url') or info.get('playlist_id') or title
+        if source not in self.groups:
+            label = sanitize_filename(str(title), restricted=self.get_param('restrictfilenames')).strip(' .') or 'Videos'
+            key = hashlib.sha256(str(source).encode()).hexdigest()[:8]
+            folder = f'{label[:48]} [{key}]'
+            target = self.output_path(filename=folder)
+            if os.path.islink(target) or (os.path.lexists(target) and not os.path.isdir(target)):
+                raise OSError('媒体目录已被文件或符号链接占用')
+            self.groups[source] = folder
+            self.to_screen(f'同页多项保存到 {target}')
+        return os.path.join(self.groups[source], f"{info['playlist_index']:03d} - {name}")
+
+    @staticmethod
+    def remove_stage(stage, identity):
+        try:
+            if not os.path.islink(stage) and os.path.samestat(os.stat(stage), identity):
+                shutil.rmtree(stage)
+        except FileNotFoundError:
+            pass
 
     @staticmethod
     def interrupt(signum, _frame):
@@ -1990,6 +2392,7 @@ class JobsDownloadStagingPP(PostProcessor):
             stage = tempfile.mkdtemp(prefix='.jobs-download.', dir=temp_dir)
             try:
                 identity = os.stat(stage)
+                atexit.register(self.remove_stage, stage, identity)
                 record = os.fsencode(stage) + f'\0{identity.st_dev}:{identity.st_ino}\0'.encode()
                 with open(self.registry, 'ab', buffering=0) as registry:
                     registry.write(record)
@@ -2000,8 +2403,694 @@ class JobsDownloadStagingPP(PostProcessor):
         return os.path.join(self.stages[directory], name)
 
     def run(self, info):
+        # 自定义参数可以指定另一套工具。缺少转封装能力时，在下载前停止。
+        if ((info.get('protocol') or '').startswith('m3u8') and info.get('ext') in ('mp4', 'm4a')
+                and not any(self.get_param(key) for key in ('simulate', 'skip_download', 'hls_use_mpegts'))
+                and self.get_param('fixup') not in ('never', 'ignore', 'warn')):
+            tools = FFmpegPostProcessor(self._downloader)
+            if not tools.available or not tools.probe_available:
+                raise ExtractorError('HLS 转封装需要 FFmpeg 和 ffprobe，请检查 --ffmpeg-location。', expected=True)
         return [], info
 EOFPLUGIN
+  local extractor_dir="${plugin_dir:h}/extractor"
+  command mkdir -p -- "$extractor_dir" || return 1
+  command cat > "$extractor_dir/jobs_web.py" <<'EOFEXTRACTOR'
+"""Extend only yt-dlp's generic HTML extractor. Site extractors and direct media stay native."""
+import contextlib
+import hashlib
+import html
+import inspect
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse as urlparse
+from html.parser import HTMLParser
+from pathlib import Path
+
+from yt_dlp.extractor.generic import GenericIE
+from yt_dlp.networking import Request
+from yt_dlp.networking.exceptions import RequestError
+from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
+from yt_dlp.utils import ExtractorError, determine_ext, mimetype2ext, unsmuggle_url
+
+VIDEO = {'mp4', 'm4v', 'webm', 'mov', 'mkv', 'flv', 'avi', 'ogv', '3gp'}
+STREAM = {'m3u8', 'mpd'}
+MIME = {'application/vnd.apple.mpegurl': 'm3u8', 'application/x-mpegurl': 'm3u8',
+        'application/dash+xml': 'mpd', 'audio/mpegurl': 'm3u8'}
+SIGNATURE = re.compile(r'(?i)^(?:token|signature|sig|expires?|e|x-amz-.+|x-goog-.+|policy|key-pair-id)=')
+
+
+def media_key(url):
+    # Keep content selectors (e.g. ?id=2) intact. Only compare without expiring credentials.
+    url, _ = unsmuggle_url(url, {})
+    parts = urlparse.urlsplit(url)
+    query = '&'.join(item for item in parts.query.split('&') if not SIGNATURE.match(item))
+    return parts._replace(fragment='', query=query).geturl()
+
+
+class PageMedia(HTMLParser):
+    def __init__(self, url):
+        super().__init__()
+        self.url = self.base = url
+        self.items = {}
+        self.declared = set()
+        self.video = None
+        self.script = False
+        self.dynamic = False
+        self.login = False
+
+    def add(self, value, referer=None, mime='', *, player=False, declared=False, group=None):
+        if not isinstance(value, str) or not value.strip() or len(value) > 32768:
+            return
+        try:
+            url = urlparse.urljoin(self.base, value.strip()).split('#', 1)[0]
+            parts = urlparse.urlsplit(url)
+            if parts.scheme not in ('http', 'https') or not parts.hostname or parts.username:
+                return
+            if url == self.url or re.search(r'[\x00-\x1f<>\\{}]', url):
+                return
+            ext = determine_ext(url, None)
+            mime = mime.partition(';')[0].lower()
+            if ext in ('ts', 'm4s', 'cmfv', 'cmfa', 'm4a', 'vtt') or re.search(
+                    r'(?i)/(?:seg(?:ment)?|chunk|frag(?:ment)?|init)[-_\d.][^/]*\.mp4$', parts.path):
+                return
+            if ext not in VIDEO | STREAM:
+                ext = MIME.get(mime) or (mimetype2ext(mime) if mime.startswith('video/') else None)
+                if not ext and player and '.' not in parts.path.split('/')[-1]:
+                    ext = 'mp4'
+            if ext not in VIDEO | STREAM:
+                return
+            key = media_key(url)
+        except ValueError:
+            return
+        if player or declared:
+            self.declared.add(key)
+        target = group if group is not None else self.items.setdefault(key, {})
+        target[key] = (url, referer or self.url, ext)
+
+    def handle_starttag(self, tag, attrs):
+        data = {k: v for k, v in attrs if v}
+        if tag == 'base' and 'href' in data:
+            with contextlib.suppress(ValueError):
+                self.base = urlparse.urljoin(self.url, data['href'])
+        if tag in ('script', 'iframe') or any(attr.startswith('on') for attr in data):
+            self.dynamic = True
+        if tag == 'script':
+            self.script = True
+        if tag == 'video':
+            self.video = {}
+        if tag == 'video' or (tag == 'source' and self.video is not None):
+            self.add(data.get('src'), mime=data.get('type', ''), player=True, group=self.video)
+        elif tag == 'meta' and data.get('property', data.get('name', '')).lower() in (
+                'og:video', 'og:video:url', 'og:video:secure_url', 'twitter:player:stream'):
+            self.add(data.get('content'), declared=True)
+        elif tag in ('a', 'embed', 'object', 'iframe', 'link'):
+            self.add(data.get({'a': 'href', 'link': 'href', 'object': 'data'}.get(tag, 'src')), declared=True)
+        for attr, value in data.items():
+            if attr.startswith('data-'):
+                if value.startswith(('{', '[')):
+                    self.script_urls(value)
+                else:
+                    self.add(value, declared=tag in ('video', 'source'),
+                             group=self.video if tag in ('video', 'source') else None)
+
+    def handle_endtag(self, tag):
+        if tag == 'video':
+            if self.video:
+                self.items[next(iter(self.video))] = self.video
+            self.video = None
+        if tag == 'script':
+            self.script = False
+
+    def handle_data(self, text):
+        if self.script:
+            self.script_urls(text)
+
+    def script_urls(self, text):
+        # Read quoted player configuration, including escaped JSON. Never execute it here.
+        text = re.sub(r'\\(?:u00|x)(2f|3a|3f|3d|26)', lambda m: chr(int(m[1], 16)),
+                      text.replace(r'\/', '/'), flags=re.I)
+        for match in re.finditer(r"""["'`]([^"'`<>\s\\]{1,32768})["'`]""", text):
+            value = match[1]
+            if '.' in value and not re.match(r'^(?:[?#]|\.[a-z0-9]+$)', value, re.I):
+                self.add(html.unescape(value))
+
+
+def browser_path():
+    override = os.environ.get('JOBS_DOWNLOAD_BROWSER')
+    if override:
+        return override if os.path.isabs(override) and os.path.isfile(override) else None
+    if os.name == 'nt':
+        for location in ('PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA'):
+            if location not in os.environ:
+                continue
+            for program in ('Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe',
+                            'Chromium/Application/chrome.exe'):
+                path = Path(os.environ[location]) / program
+                if path.is_file():
+                    return str(path)
+    else:
+        for name in ('Google Chrome', 'Microsoft Edge', 'Chromium'):
+            for root in (Path('/Applications'), Path.home() / 'Applications'):
+                path = root / f'{name}.app/Contents/MacOS/{name}'
+                if path.is_file():
+                    return str(path)
+        return shutil.which('chromium') or shutil.which('google-chrome')
+
+
+# Inspect the live DOM in each frame, including open shadow roots. Do not click page controls.
+SNAPSHOT = r"""(() => {
+  const media = [], roots = [document];
+  for (const root of roots) {
+    for (const node of root.querySelectorAll('*')) {
+      if (node.shadowRoot) roots.push(node.shadowRoot);
+      if (node.tagName === 'IFRAME') node.loading = 'eager';
+      if (node.tagName !== 'VIDEO') continue;
+      if (node.loading === 'lazy') node.loading = 'eager';
+      media.push([node.currentSrc, node.src, ...Array.from(node.querySelectorAll('source'), s => s.src)]);
+      if (node.paused && !node.ended) {
+        node.muted = true;
+        node.play().catch(() => {});
+      }
+    }
+  }
+  return {url: location.href, media,
+    login: /登录后开始学习|学习页需要登录|sign in to (watch|continue)/i.test(document.body?.innerText || '')};
+})()"""
+
+
+def observe(ws, page, login):
+    """Watch only this new browser's page and its frame targets, never an existing profile."""
+    serial = 0
+    contexts, pending, responses = set(), set(), {}
+    targets, referrers = {}, {}
+    started = last_match = next_poll = time.monotonic()
+    deadline = started + (180 if login else 16)
+    root = None
+    ready = False
+    scroll_step = 0
+
+    def send(method, session=None, **params):
+        nonlocal serial
+        serial += 1
+        msg = {'id': serial, 'method': method, 'params': params}
+        if session:
+            msg['sessionId'] = session
+        ws.send(json.dumps(msg))
+        return serial
+
+    def watch(session):
+        send('Network.enable', session)
+        send('Runtime.enable', session)
+        send('Target.setAutoAttach', session, autoAttach=True, waitForDebuggerOnStart=False, flatten=True)
+
+    send('Browser.setDownloadBehavior', behavior='deny')
+    listing = send('Target.getTargets')
+    attach = None
+    while time.monotonic() < deadline:
+        now = time.monotonic()
+        if now >= next_poll:
+            next_poll = now + 0.6
+            # Traverse one page height in auto mode for IntersectionObserver-based players.
+            if root and ready and not login and scroll_step < 5:
+                scroll_step += 1
+                send('Runtime.evaluate', root, expression=(
+                    f'window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * {scroll_step}/5)'))
+            for session, context in list(contexts):
+                pending.add(send('Runtime.evaluate', session, contextId=context, expression=SNAPSHOT,
+                                 returnByValue=True, timeout=1500))
+            if (ready and not page.login and (responses or targets) and (login or scroll_step == 5)
+                    and now - last_match > 3 and now - started > 5):
+                break
+            if page.login and not login and now - started > 5:
+                break
+        try:
+            msg = json.loads(ws.recv(timeout=0.4))
+        except TimeoutError:
+            continue
+        event, params = msg.get('method'), msg.get('params', {})
+        session, mid, result = msg.get('sessionId'), msg.get('id'), msg.get('result', {})
+        if mid == listing:
+            target = next((t for t in result['targetInfos'] if t['type'] == 'page'), None)
+            if not target:
+                time.sleep(0.1)
+                listing = send('Target.getTargets')
+                continue
+            attach = send('Target.attachToTarget', targetId=target['targetId'], flatten=True)
+        elif mid is not None and mid == attach:
+            root = result['sessionId']
+            watch(root)
+            send('Page.enable', root)
+            send('Page.navigate', root, url=page.url)
+        elif event == 'Target.attachedToTarget' and params['targetInfo']['type'] == 'iframe':
+            watch(params['sessionId'])
+        elif event == 'Page.loadEventFired' and session == root:
+            ready = True
+        elif event == 'Runtime.executionContextCreated':
+            ctx = params['context']
+            if ctx.get('auxData', {}).get('isDefault'):
+                contexts.add((session, ctx['id']))
+        elif event == 'Runtime.executionContextsCleared' or event == 'Target.detachedFromTarget':
+            closed = params.get('sessionId', session)
+            contexts = {pair for pair in contexts if pair[0] != closed}
+            if event == 'Target.detachedFromTarget' and closed == root and login:
+                raise SystemExit(130)
+        elif event == 'Runtime.executionContextDestroyed':
+            contexts.discard((session, params['executionContextId']))
+        elif event == 'Network.requestWillBeSent':
+            req = params['request']
+            if req.get('method') == 'GET':
+                referrers[session, params['requestId']] = (
+                    req.get('headers', {}).get('Referer') or params.get('documentURL'))
+        elif event == 'Network.responseReceived':
+            response = params['response']
+            ref = referrers.pop((session, params['requestId']), None)
+            if not ref or not 200 <= response['status'] < 300:
+                continue
+            mime = response['mimeType'].lower()
+            if mime.startswith(('text/html', 'application/json', 'image/')):
+                continue
+            if mime in MIME or (params['type'] in ('Media', 'Fetch', 'XHR', 'Other')
+                                and (mime.startswith('video/') or determine_ext(response['url']) in VIDEO | STREAM)):
+                before = len(responses)
+                page.add(response['url'], ref, mime, group=responses)
+                if len(responses) > before:
+                    last_match = now
+        elif mid in pending:
+            pending.discard(mid)
+            snap = result.get('result', {}).get('value')
+            if not snap or not snap['url'].startswith(('http://', 'https://')):
+                continue
+            if session == root:
+                page.login = snap['login']
+            for values in snap['media']:
+                group = {}
+                for value in values:
+                    page.add(value, snap['url'], player=True, group=group)
+                if group:
+                    key = next(iter(group))
+                    if key not in targets:
+                        last_match = now
+                    targets[key] = group
+    if login and page.login:
+        raise ExtractorError('登录或播放等待超时，请重新运行。', expected=True)
+    for key, group in targets.items():
+        for item in group:
+            if item in responses:
+                group[item] = responses[item]
+        page.items[key] = group
+    for key, value in responses.items():
+        page.items.setdefault(key, {key: value})
+
+
+def render(ie, page, login):
+    program = browser_path()
+    if not program:
+        if login:
+            raise ExtractorError('请先安装 Chrome、Edge 或 Chromium，或设置 JOBS_DOWNLOAD_BROWSER。', expected=True)
+        ie.report_warning('找不到 Chrome、Edge 或 Chromium，已跳过动态扫描。可设置 JOBS_DOWNLOAD_BROWSER 指向浏览器可执行文件。')
+        return
+    try:
+        from websockets.sync.client import connect
+        from websockets.exceptions import ConnectionClosed
+    except ImportError:
+        if login:
+            raise ExtractorError('登录窗口需要包含 websockets.sync 的完整版 yt-dlp。', expected=True)
+        ie.report_warning('当前 yt-dlp 缺少 websockets.sync，动态扫描需要完整版 yt-dlp。')
+        return
+    profile = Path(tempfile.mkdtemp(prefix='browser-', dir=os.environ['JOBS_DOWNLOAD_WORK']))
+    args = [program, f'--user-data-dir={profile}', '--remote-debugging-port=0', '--no-first-run',
+            '--no-default-browser-check', '--disable-background-networking', '--mute-audio', 'about:blank']
+    if login:
+        ie.to_screen('请在临时浏览器窗口登录并播放目标视频，最多等待 180 秒。关闭窗口或 Ctrl+C 取消。')
+    else:
+        args.insert(1, '--headless=new')
+        if sys.platform == 'darwin':
+            # The disposable public-page scanner has no need for the user's keychain.
+            args.insert(1, '--use-mock-keychain')
+        ie.to_screen('正在用临时浏览器检查播放器、内嵌页面和媒体请求…')
+    proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        port_file = profile / 'DevToolsActivePort'
+        for _ in range(100):
+            if port_file.is_file() or proc.poll() is not None:
+                break
+            time.sleep(0.1)
+        port, path = port_file.read_text().splitlines()[:2]
+        opts = {'proxy': None} if 'proxy' in inspect.signature(connect).parameters else {}
+        with connect(f'ws://127.0.0.1:{int(port)}{path}', open_timeout=4, close_timeout=1, **opts) as ws:
+            try:
+                observe(ws, page, login)
+            except ConnectionClosed:
+                if login:
+                    raise SystemExit(130)
+                raise
+            finally:
+                with contextlib.suppress(Exception):
+                    ws.send(json.dumps({'id': 0, 'method': 'Browser.close'}))
+    finally:
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
+# The user's tab is read-only. Never run the temporary browser's playback or navigation code here.
+TAB_MEDIA = r"""(() => {
+  const media = [], roots = [document];
+  for (const root of roots) {
+    for (const node of root.querySelectorAll('*')) {
+      if (node.shadowRoot) roots.push(node.shadowRoot);
+      if (node.tagName === 'VIDEO') {
+        media.push([node.currentSrc, node.src, ...Array.from(node.querySelectorAll('source'), s => s.src)]);
+      }
+    }
+  }
+  const resources = performance.getEntriesByType('resource')
+    .filter(r => /^(video|fetch|xmlhttprequest|other)$/.test(r.initiatorType)
+      && (/^video\//.test(r.contentType || '') || /mpegurl|dash\+xml/i.test(r.contentType || '')
+          || /\.(?:mp4|m4v|mov|webm|mpd|m3u8)(?:[?#]|$)/i.test(r.name)))
+    .map(r => [r.name, r.contentType || '']);
+  return {url: location.href, title: document.title, media, resources};
+})()"""
+
+
+def active_browsers():
+    if os.name == 'nt':
+        if not os.environ.get('LOCALAPPDATA'):
+            return
+        base = Path(os.environ['LOCALAPPDATA'])
+        folders = ('Google/Chrome/User Data', 'Microsoft/Edge/User Data', 'Chromium/User Data')
+    else:
+        base = Path.home() / 'Library/Application Support'
+        folders = ('Google/Chrome', 'Microsoft Edge', 'Chromium')
+    for name, folder in zip(('Chrome', 'Edge', 'Chromium'), folders):
+        metadata = base / folder / 'DevToolsActivePort'
+        try:
+            if metadata.is_symlink() or not metadata.is_file():
+                continue
+            with metadata.open(encoding='ascii') as file:
+                port, _, path = file.read(256).partition('\n')
+                path = path.strip() or '/devtools/browser'
+            if 0 < int(port) < 65536 and re.fullmatch(r'/devtools/browser(?:/[a-zA-Z0-9-]+)?', path):
+                yield name, f'ws://127.0.0.1:{int(port)}{path}'
+        except (ValueError, OSError):
+            continue
+
+
+def read_tab(ie, ws, page):
+    serial = 0
+
+    def call(method, session=None, **params):
+        nonlocal serial
+        serial += 1
+        message = {'id': serial, 'method': method, 'params': params}
+        if session:
+            message['sessionId'] = session
+        ws.send(json.dumps(message))
+        deadline = time.monotonic() + 4
+        while True:
+            reply = json.loads(ws.recv(timeout=max(0, deadline - time.monotonic())))
+            if reply.get('id') == serial:
+                if 'error' in reply:
+                    raise RuntimeError(method)
+                return reply['result']
+
+    matches = [t for t in call('Target.getTargets')['targetInfos']
+               if t['type'] == 'page' and t['url'] == page.url]
+    if not matches:
+        return False
+    (Path(os.environ['JOBS_DOWNLOAD_WORK']) / 'current-tab').touch()
+    if len(matches) != 1:
+        raise ExtractorError('发现多个同网址标签页，请只保留要下载的那一个后重试。', expected=True)
+    target = matches[0]['targetId']
+    session = call('Target.attachToTarget', targetId=target, flatten=True)['sessionId']
+    ie.to_screen('已连接同网址标签页。若视频尚未加载，请在原页面播放。')
+    deadline = time.monotonic() + (45 if sys.stdin and sys.stdin.isatty() else 10)
+    settled = None
+    while time.monotonic() < deadline:
+        tree = call('Page.getFrameTree', session)['frameTree']
+        frames = [tree]
+        before = len(page.items)
+        for frame in frames:
+            frames.extend(frame.get('childFrames', []))
+            try:
+                world = call('Page.createIsolatedWorld', session, frameId=frame['frame']['id'],
+                             worldName='JobsDownloadMedia')
+                reply = call('Runtime.evaluate', session, contextId=world['executionContextId'],
+                             expression=TAB_MEDIA, returnByValue=True, timeout=1500)
+                snap = reply['result']['value']
+            except (KeyError, RuntimeError):
+                if frame is tree:
+                    raise
+                continue
+            if frame is tree:
+                if snap['url'] != page.url:
+                    raise ExtractorError('原标签页已跳转，请复制当前完整网址后再试。', expected=True)
+                page.title = snap['title']
+            if not snap['url'].startswith(('http://', 'https://')):
+                continue
+            for values in snap['media']:
+                group = {}
+                for value in values:
+                    page.add(value, snap['url'], player=True, group=group)
+                if group:
+                    page.items[next(iter(group))] = group
+            for value, mime in snap['resources']:
+                page.add(value, snap['url'], mime)
+        if len(page.items) > before:
+            settled = time.monotonic() + 2
+        if settled and time.monotonic() >= settled:
+            break
+        time.sleep(0.5)
+    if call('Target.getTargetInfo', targetId=target)['targetInfo']['url'] != page.url:
+        raise ExtractorError('原标签页已跳转，请核对网址后重试。', expected=True)
+    if not page.items:
+        raise ExtractorError('当前标签页尚未发现可下载的媒体，请在原页面播放后重试。', expected=True)
+    return True
+
+
+TAB_HELP = ('请保留已登录的标签页，复制地址栏完整网址。在 Chrome 的 chrome://inspect/#remote-debugging '
+            '启用远程调试，允许本次连接，再用 download --current-tab "网页地址"。')
+
+
+def current_page(ie, url, required):
+    # The browser owns the permission dialog and settings. Never launch or restart it here.
+    browsers = list(active_browsers())
+    if (required and not browsers and sys.stdin and sys.stdin.isatty()
+            and sys.stderr and sys.stderr.isatty() and not ie.get_param('simulate')):
+        ie.to_screen('请保留课程标签页，在 Chrome 的 chrome://inspect/#remote-debugging 启用远程调试。')
+        prompt = '启用后按回车重新连接，Ctrl+C 取消：'
+        if 'NO_COLOR' not in os.environ and os.environ.get('TERM') not in (None, '', 'dumb'):
+            prompt = f'\033[1;31m{prompt}\033[0m'
+        print(prompt, end='', file=sys.stderr, flush=True)
+        if not sys.stdin.readline():
+            raise SystemExit(130)
+        browsers = list(active_browsers())
+    for name, endpoint in browsers:
+        try:
+            from websockets.sync.client import connect
+        except ImportError:
+            if not required:
+                ie.report_warning('缺少 websockets.sync，无法复用原标签页。')
+                return None
+            raise ExtractorError('复用标签页需要包含 websockets.sync 的完整版 yt-dlp。', expected=True)
+        ie.to_screen(f'正在检查 {name} 中的同网址标签页，请在浏览器中允许本次连接。')
+        page = PageMedia(url)
+        try:
+            options = {'proxy': None} if 'proxy' in inspect.signature(connect).parameters else {}
+            with connect(endpoint, open_timeout=25, close_timeout=1, **options) as ws:
+                if read_tab(ie, ws, page):
+                    return page
+        except ExtractorError:
+            raise
+        except Exception as exc:
+            if (Path(os.environ['JOBS_DOWNLOAD_WORK']) / 'current-tab').exists():
+                raise ExtractorError('原标签页连接中断。' + TAB_HELP, expected=True) from exc
+            ie.report_warning(f'{name} 当前标签页连接不可用 ({type(exc).__name__})')
+    if required:
+        raise ExtractorError('未连接到唯一匹配的标签页。' + TAB_HELP, expected=True)
+    return None
+
+
+def urls_in(entry):
+    for item in [entry, *(entry.get('formats') or [])]:
+        for key in ('url', 'manifest_url'):
+            if item.get(key):
+                yield item[key]
+        # A DASH initialization file or segment is not an extra video.
+        if item.get('manifest_url') and isinstance(item.get('fragments'), list):
+            for fragment in item['fragments']:
+                if fragment.get('url'):
+                    yield fragment['url']
+
+
+class JobsWebIE(GenericIE, plugin_name='JobsWeb'):
+    @staticmethod
+    def _generic_id(url):
+        # On extensionless pages yt-dlp may include the decoded query in logs and filenames.
+        original = GenericIE._generic_id(url)
+        path = re.split(r'[?#]', url, maxsplit=1)[0]
+        if path != url and original != GenericIE._generic_id(path):
+            return hashlib.sha256(media_key(url).encode()).hexdigest()[:12]
+        return original
+
+    def _real_extract(self, url):
+        mode = os.environ.get('JOBS_DOWNLOAD_SCAN', 'auto')
+        required = mode in ('tab', 'login')
+        # Only a URL supplied by the caller can select an open tab, never a site's redirect.
+        if required and not url.startswith(('https://', 'http://')):
+            raise ExtractorError('标签页模式只接受完整 HTTP(S) 网页地址。', expected=True)
+        if required or (mode == 'auto' and url in sys.argv and url.startswith(('https://', 'http://'))
+                        and determine_ext(url) not in VIDEO | STREAM):
+            page = current_page(self, url, required)
+            if page:
+                title = page.title or self._generic_title(url)
+                entries = self.media_entries(page, [], title)
+                if not entries:
+                    raise ExtractorError('当前标签页没有可用的视频格式。', expected=True)
+                if len(entries) == 1:
+                    return entries[0]
+                return self.playlist_result(entries, self._generic_id(url), title)
+        return super()._real_extract(url)
+
+    def _extract_embeds(self, url, webpage, *, urlh=None, info_dict=None):
+        # Only extend a real HTML response; some site extractors delegate fragments to Generic.
+        if not urlh or not urlh.url.startswith(('https://', 'http://')):
+            return super()._extract_embeds(url, webpage, urlh=urlh, info_dict=info_dict or {})
+        page = PageMedia(urlh.url)
+        with contextlib.suppress(ValueError, AssertionError):
+            page.feed(webpage)
+            page.close()
+        try:
+            native = list(super()._extract_embeds(url, webpage, urlh=urlh, info_dict=info_dict or {}))
+        except ExtractorError as exc:
+            self.report_warning(f'内置网页解析未完成，继续检查播放器 ({type(exc).__name__})')
+            native = []
+
+        mode = os.environ.get('JOBS_DOWNLOAD_SCAN', 'auto')
+        if mode == 'fresh' or (mode == 'auto' and page.dynamic):
+            login = mode == 'fresh'
+            try:
+                render(self, page, login)
+            except ExtractorError:
+                raise
+            except Exception as exc:
+                if login:
+                    raise ExtractorError('临时浏览器已关闭或无法连接，请重新运行。', expected=True) from exc
+                self.report_warning(f'动态扫描未完成 ({type(exc).__name__})，继续使用已解析的地址。')
+
+        title = (info_dict or {}).get('title') or self._generic_title(url)
+        return self.media_entries(page, native, title)
+
+    def is_test_clip(self, source, referer):
+        """只探测附带的微型 MP4。读取不全或无法判断时保留该项。"""
+        limit = 8192
+        probe = FFmpegPostProcessor(self._downloader).probe_executable
+        if not probe:
+            return False
+        try:
+            request = Request(source, headers={'Referer': referer, 'Range': f'bytes=0-{limit}'},
+                              extensions={'timeout': 4})
+            with self._downloader.urlopen(request) as response:
+                if response.status == 206:
+                    size = int(response.headers.get('Content-Range', '').split('/')[-1])
+                else:
+                    size = int(response.headers.get('Content-Length', '0'))
+                if not 0 < size <= limit:
+                    return False
+                data = response.read(size + 1)
+            if len(data) != size or data[4:8] != b'ftyp':
+                return False
+            # ffprobe 只解析管道里的 MP4，不能跟随外部地址。
+            result = subprocess.run([
+                probe, '-v', 'error', '-protocol_whitelist', 'pipe', '-f', 'mov',
+                '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json', 'pipe:0',
+            ], input=data, capture_output=True, timeout=4, check=True)
+            info = json.loads(result.stdout)
+            video, = info['streams']
+            return (video['codec_type'] == 'video' and 0 < video['width'] <= 320
+                    and 0 < video['height'] <= 240 and 0 < float(info['format']['duration']) <= 2)
+        except (RequestError, OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
+            return False
+
+    def media_entries(self, page, native, title):
+        entries, seen, candidates = [], set(), {}
+        for entry in native:
+            urls = list(urls_in(entry))
+            if urls and all(u.startswith(('blob:', 'data:')) for u in urls):
+                continue
+            keys = {media_key(u) for u in urls}
+            if keys and keys <= seen:
+                continue
+            # Separate HTML5 extractors also derive their own IDs from the full page URL.
+            if re.search(r'[?#]', str(entry.get('id', ''))):
+                entry['id'] = f'{self._generic_id(page.url)}-{len(entries) + 1}'
+            entries.append(entry)
+            seen.update(keys)
+        for group in page.items.values():
+            if seen.intersection(group):
+                seen.update(group)
+                continue
+            key = next(iter(group))
+            vid = hashlib.sha256(key.encode()).hexdigest()[:12]
+            formats, subtitles = [], {}
+            for source, referer, ext in group.values():
+                headers = {'Referer': referer}
+                if ext not in STREAM:
+                    formats.append({'url': source, 'ext': ext, 'http_headers': headers})
+                    continue
+                if ext == 'm3u8':
+                    fmts, subs = self._extract_m3u8_formats_and_subtitles(source, vid, headers=headers, fatal=False)
+                    # 媒体清单可能没有 ext。yt-dlp 依赖成品扩展名触发 TS 转封装。
+                    for fmt in fmts:
+                        if not fmt.get('ext') or fmt['ext'] == 'm3u8':
+                            fmt['ext'] = 'm4a' if fmt.get('vcodec') == 'none' else 'mp4'
+                else:
+                    fmts, subs = self._extract_mpd_formats_and_subtitles(source, vid, headers=headers, fatal=False)
+                formats.extend(fmts)
+                self._merge_subtitles(subs, target=subtitles)
+            if not formats:
+                self.report_warning('播放清单没有可用格式，已跳过。')
+                continue
+            entry = {'id': vid, 'title': title, 'formats': formats, 'subtitles': subtitles,
+                     'http_headers': {'Referer': next(iter(group.values()))[1]}}
+            entries.append(entry)
+            # 不预读独立播放器、显式链接、多清晰度组或临时签名地址。
+            if len(group) == 1 and key not in page.declared:
+                source, referer, ext = group[key]
+                if ext == 'mp4' and source == key:
+                    candidates[vid] = (source, referer)
+            seen.update(group)
+            seen.update(media_key(u) for u in urls_in(entry))
+        if candidates and '1' not in self._configuration_arg('keep_short', ie_key='generic') and any(
+                (fmt.get('protocol') or '').startswith('m3u8')
+                and fmt.get('vcodec') != 'none' and not fmt.get('has_drm')
+                for entry in entries for fmt in entry.get('formats') or []):
+            skipped = {vid for vid, args in candidates.items() if self.is_test_clip(*args)}
+            if skipped:
+                self.to_screen(f'同页有 HLS 视频，跳过 {len(skipped)} 个疑似播放器测试用的微型无声片段')
+                entries = [entry for entry in entries if entry.get('id') not in skipped]
+        if not entries and page.login:
+            # Leave a non-sensitive marker so auto mode won't submit this URL to another service.
+            (Path(os.environ['JOBS_DOWNLOAD_WORK']) / 'login-required').touch()
+            raise ExtractorError('页面提示登录后才能播放。' + TAB_HELP, expected=True)
+        if not entries:
+            self.report_warning('未发现可下载的视频。请在原标签页点击播放，再用 --current-tab 重试。')
+        else:
+            self.to_screen(f'识别到 {len(entries)} 个媒体项目')
+        return entries
+EOFEXTRACTOR
 }
 # 找到可执行的 yt-dlp，跳过 PATH 中损坏的同名命令。
 jobs_download_find_ytdlp() {
@@ -2021,7 +3110,7 @@ jobs_download_find_ytdlp() {
   done
   return 1
 }
-# 默认菜单路线可合并分离的音视频轨，FFmpeg 与探测器必须来自同一套可用工具。
+# 默认网址下载需要转封装和合并音视频轨，FFmpeg 与探测器必须来自同一套可用工具。
 jobs_download_find_muxer() {
   local candidate directory prefix
   local -a candidates=("${(@f)$(whence -pa ffmpeg 2>/dev/null)}")
@@ -2063,23 +3152,31 @@ jobs_download_run_ytdlp() {
   local YTDLP_BIN='' muxer_dir=''
   local -a muxer_args=()
   YTDLP_BIN="$(jobs_download_prepare_tool yt-dlp jobs_download_find_ytdlp)" || return $?
-  if [[ "${download_prepare_muxer:-0}" == 1 ]]; then
+  if [[ "$#" == 1 && -n "$JOBS_DOWNLOAD_SOURCE_URL" ]]; then
     muxer_dir="$(jobs_download_prepare_tool ffmpeg jobs_download_find_muxer)" || return $?
     muxer_args=(--ffmpeg-location "$muxer_dir")
   fi
 
-  local browser
-  browser="$(jobs_detect_default_browser_for_ytdlp)"
-  if [[ -z "$browser" ]]; then
-    warn_echo "download: 未识别默认浏览器，回退使用 chrome cookies"
-    browser="chrome"
+  local browser arg auto_cookies=1
+  local -a cookie_args=()
+  for arg in "$@"; do
+    case "$arg" in
+      --cookies|--cookies=*|--no-cookies|--cookies-from-browser|--cookies-from-browser=*|--no-cookies-from-browser)
+        auto_cookies=0 ;;
+    esac
+  done
+  if [[ "$JOBS_DOWNLOAD_SCAN" == tab ]]; then
+    muxer_args+=(--force-generic-extractor)
+  elif [[ "$auto_cookies" == 1 && "$JOBS_DOWNLOAD_SCAN" != fresh ]]; then
+    browser="$(jobs_detect_default_browser_for_ytdlp)"
+    cookie_args=(--cookies-from-browser "${browser:-chrome}")
+    info_echo "download: yt-dlp 使用 ${browser:-chrome} 的 Cookie"
   fi
-  info_echo "download: using yt-dlp cookies from browser: $browser"
   if ! jobs_download_prepare_ytdlp_plugin; then
     error_echo "download: 无法准备 yt-dlp 下载暂存"
     return 1
   fi
-  JOBS_DOWNLOAD_WORK="$download_work" "$YTDLP_BIN" --cookies-from-browser "$browser" "${muxer_args[@]}" "$@" \
+  JOBS_DOWNLOAD_SCAN="$JOBS_DOWNLOAD_SCAN" JOBS_DOWNLOAD_WORK="$download_work" "$YTDLP_BIN" "${cookie_args[@]}" "${muxer_args[@]}" "$@" \
     --plugin-dirs "$download_work/plugins" --use-postprocessor JobsDownloadStaging:when=video
 }
 # 调用已配置的 cobalt API，并把响应里的媒体文件下载到当前目录。
@@ -2087,7 +3184,7 @@ jobs_download_run_cobalt() {
   emulate -L zsh
 
   if [[ -z "$JOBS_DOWNLOAD_SOURCE_URL" ]]; then
-    error_echo "cobalt: 需要传入 http/https URL"
+    error_echo "cobalt: 请只传一个 HTTP(S) 媒体或网页地址"
     return 2
   fi
   if ! /usr/bin/curl --version >/dev/null 2>&1; then
@@ -2118,7 +3215,8 @@ jobs_download_run_cobalt() {
   fi
   curl_args+=("$api")
 
-  info_echo "cobalt: POST ${api}"
+  local api_display="${api%%[\?#]*}"
+  info_echo "cobalt: POST ${api_display%%://*}://${${api_display#*://}##*@}"
   /usr/bin/curl "${curl_args[@]}"
   curl_status=$?
   if (( curl_status != 0 )); then
@@ -2139,7 +3237,16 @@ jobs_download_run_auto() {
     129|130|143) return "$ytdlp_status" ;;
   esac
   warn_echo "download: yt-dlp 路线失败，exit=${ytdlp_status}"
+  if [[ -e "$download_work/grouped" || -e "$download_work/login-required" ||
+        -e "$download_work/current-tab" || "$JOBS_DOWNLOAD_SCAN" == (tab|fresh) ]]; then
+    warn_echo "download: 多项任务、已连接的标签页或需要登录的页面不会再次提交给 cobalt。"
+    return "$ytdlp_status"
+  fi
 
+  if [[ -z "$JOBS_DOWNLOAD_SOURCE_URL" ]]; then
+    warn_echo "download: 无法确定唯一网页地址，未转交 cobalt。"
+    return "$ytdlp_status"
+  fi
   if jobs_download_has_cobalt_api; then
     warn_echo "download: 尝试切换到 cobalt API 兜底。"
     jobs_download_run_cobalt
@@ -2193,17 +3300,11 @@ jobs_download_cleanup() {
     command rm -rf -- "$download_work" || error_echo "download: 无法清理暂存目录 $download_work"
   fi
 }
-# 在独立子 Shell 执行下载，退出清理不会改动调用方的信号处理。
-download() (
+# 每轮单独回收暂存、插件与分组标记，再等待下一个网址。
+jobs_download_run_once() (
   emulate -L zsh
 
   local download_work="" cobalt_stage=""
-  jobs_download_parse_args "$@" || return $?
-  if [[ "$JOBS_DOWNLOAD_SHOW_HELP" == 1 || ${#JOBS_DOWNLOAD_FORWARD_ARGS} == 0 ]]; then
-    jobs_download_dispatch
-    return $?
-  fi
-
   trap 'jobs_download_cleanup' EXIT
   trap 'exit 129' HUP
   trap 'exit 130' INT
@@ -2213,6 +3314,59 @@ download() (
     return 1
   fi
   jobs_download_dispatch
+)
+# 仅在前台终端复用单一下载目标，避免重放批量任务或把请求头带给下一站。
+jobs_download_can_continue() {
+  [[ -t 0 && -t 1 && -t 2 && -n "$JOBS_DOWNLOAD_SOURCE_URL" ]] || return 1
+  local item
+  for item in "${JOBS_DOWNLOAD_FORWARD_ARGS[@]}"; do
+    case "${item%%=*}" in
+      -|-[ausFpOgJUj]*|--batch-file|--load-info-json|--version|--update|--update-to|\
+      --simulate|--skip-download|--list-formats|--list-subs|--get-url|--dump-json|\
+      --dump-single-json|--print|--print-to-file|--add-header|--add-headers|--username|\
+      --password|--video-password|--ap-username|--ap-password|--twofactor|--referer|\
+      --proxy|--exec|--exec-before-download) return 1 ;;
+    esac
+  done
+  return 0
+}
+# 按原文读取一个地址到调用方的 REPLY，避免把粘贴内容解释成命令或选项。
+jobs_download_read_url() {
+  setopt localoptions extendedglob
+  while IFS= read -r "REPLY?$(jobs_prompt_render "$1")"; do
+    REPLY="${${REPLY##[[:space:]]#}%%[[:space:]]#}"
+    if [[ "$REPLY" =~ '^https?://[^/?#[:space:][:cntrl:]]+[^[:space:][:cntrl:]]*$' &&
+          "$REPLY" != *[\"\<\>\\]* ]]; then
+      return 0
+    fi
+    warn_echo '网址无效，请输入完整的 HTTP 或 HTTPS 网页或媒体地址。'
+  done
+  return 1
+}
+# 一次解析下载选项，后续只替换原网址。输入流断开时返回上一轮结果。
+download() (
+  emulate -L zsh
+  local JOBS_DOWNLOAD_SCAN="${JOBS_DOWNLOAD_SCAN:-auto}" REPLY
+  local -i url_index=0 result
+  jobs_download_parse_args "$@" || return $?
+  if [[ "$JOBS_DOWNLOAD_SHOW_HELP" == 1 || ${#JOBS_DOWNLOAD_FORWARD_ARGS} == 0 ]]; then
+    jobs_download_dispatch
+    return $?
+  fi
+  if jobs_download_can_continue; then
+    url_index=${JOBS_DOWNLOAD_FORWARD_ARGS[(Ie)$JOBS_DOWNLOAD_SOURCE_URL]}
+  fi
+  trap 'exit 130' INT
+  while true; do
+    result=0
+    jobs_download_run_once || result=$?
+    if (( !url_index || result == 129 || result == 130 || result == 143 )); then
+      return "$result"
+    fi
+    jobs_download_read_url '是否继续下载？粘贴下一个 URL 后回车，按 Ctrl+C 退出：' || return "$result"
+    JOBS_DOWNLOAD_FORWARD_ARGS[url_index]="$REPLY"
+    JOBS_DOWNLOAD_SOURCE_URL="$REPLY"
+  done
 )
 # 编排脚本自述和媒体下载流程。
 # 只有独立入口确认后才清空本轮日志并加载业务模块。
@@ -2225,18 +3379,10 @@ initialize_command_runtime() {
 main() {
   show_script_intro_and_wait || return $? # 打印内置自述并阻塞确认，避免误触后立即发起下载。
   initialize_command_runtime || return $? # 确认后初始化日志与业务模块。
-  local download_prepare_allowed=1 download_prepare_muxer=0 url=''
-  if [[ "${JOBS_LIST_PARENT_MENU:-}" == list && $# == 0 ]]; then
-    while true; do
-      IFS= read -r "?$(jobs_prompt_render '请输入 HTTP(S) 媒体地址（回车取消）：')" url || return $?
-      [[ -n "$url" ]] || return 130
-      if [[ "$url" == (http|https)://?* && "$url" != *[[:space:]]* ]]; then
-        download_prepare_muxer=1
-        set -- "$url"
-        break
-      fi
-      warn_echo '请输入完整的 HTTP 或 HTTPS 媒体地址。'
-    done
+  local download_prepare_allowed=1 REPLY
+  if (( $# == 0 )) || [[ $# == 1 && "$1" == (--current-tab|--browser-login|--new-browser-login|--no-browser-scan) ]]; then
+    jobs_download_read_url '请输入 HTTP(S) 网页或媒体地址，按 Ctrl+C 退出：' || return 130
+    set -- "$@" "$REPLY"
   fi
   download "$@" # 按 auto / yt-dlp / cobalt 后端策略执行媒体下载。
 }

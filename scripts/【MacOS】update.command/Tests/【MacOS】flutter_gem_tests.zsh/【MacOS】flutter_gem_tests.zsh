@@ -1,7 +1,7 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】flutter_gem_tests.zsh
-# - 核心用途：隔离验证全局 Flutter 发现、FVM 缓存保护、失败传播与 Gem 用户目录回退。
+# - 核心用途：隔离验证全局 Flutter 发现、工作区保护、网络重试、FVM 缓存及 Gem 用户目录回退。
 # - 影响范围：仅使用专属临时目录和假命令，不联网、不升级真实 SDK 或 Gem。
 # - 运行提示：自动执行回归；按 Ctrl+C 可取消。
 
@@ -525,6 +525,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # <<< Jobs terminal style protection v1 <<<
 
 TEST_SCRIPT_DIR="${${(%):-%x}:A:h:h}"
+TEST_UPDATE_SCRIPT="${JOBS_UPDATE_TEST_SCRIPT:-${TEST_SCRIPT_DIR:h}/【MacOS】update.command}"
 TEST_ROOT=''
 TEST_COUNT=0
 TEST_FAILED=0
@@ -544,10 +545,10 @@ TRAPEXIT() {
 # 使用 HOME 内的临时根验证真实的用户目录范围检查，不修改 HOME。
 initialize_tests() {
   setopt NO_NOMATCH
-  print -r -- 'Flutter / Gem 隔离回归：只运行假命令；不联网、不安装、不升级。'
+  print -r -- 'Flutter / Gem 隔离回归：只用临时 Git 仓库和模拟工具，不联网、不安装、不升级。'
   TEST_ROOT="$(/usr/bin/mktemp -d "$HOME/.jobs-flutter-gem-tests.XXXXXXXX")" || return 1
   export JOBS_MAC_ENV_SOURCE_MODE=1
-  source "${TEST_SCRIPT_DIR:h}/【MacOS】update.command" || return 1
+  source "$TEST_UPDATE_SCRIPT" || return 1
   TEST_QUARANTINE_BODY="${functions[jobs_update_flutter_release_verified_quarantine]}"
   TEST_GLOBAL_FLUTTER_BODY="${functions[jobs_update_find_global_flutter]}"
 }
@@ -589,6 +590,10 @@ case "$*" in
 esac
 MOCK_FLUTTER_SCRIPT
   /bin/chmod +x "$MOCK_FLUTTER"
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+  /usr/bin/git init -q -b stable --template= "${MOCK_FLUTTER:h:h}" || return 1
+  /bin/mkdir -p "${MOCK_FLUTTER:h:h}/.git/info" || return 1
+  printf '%s\n' /bin/ /packages/ /pubspec.yaml > "${MOCK_FLUTTER:h:h}/.git/info/exclude"
   # 网络策略由独立SDK夹具验证；本回归只执行已限定的假Flutter，避免触碰真实网络。
   function jobs_flutter_sdk_command() { "$@"; }
   function jobs_update_has() { return 1; }
@@ -744,14 +749,72 @@ test_flutter_upgrade_failure() {
   assert_no_call 'quarantine' || return 1
   assert_no_call 'flutter|doctor'
 }
-# 全局升级不得处理调用方工程依赖，也不能改变调用方工作目录。
+# 调用方和 SDK 都有 pubspec 时，升级进程不应在任一工程内。
 test_flutter_upgrade_directory() {
   local project_dir="$TEST_CASE_DIR/project"
   /bin/mkdir -p "$project_dir"
+  : > "$project_dir/pubspec.yaml"
+  : > "${MOCK_FLUTTER:h:h}/pubspec.yaml"
   builtin cd "$project_dir" || return 1
   jobs_update_fvm_flutter || return 1
-  assert_call "upgrade-cwd|${MOCK_FLUTTER:h:h}" || return 1
+  assert_call 'upgrade-cwd|/' || return 1
   [[ "$PWD" == "$project_dir" ]]
+}
+test_flutter_dirty_checkout() {
+  local sdk="${MOCK_FLUTTER:h:h}" result=0
+  print -r -- original > "$sdk/pubspec.lock"
+  /usr/bin/git -C "$sdk" add -f pubspec.lock || return 1
+  print -r -- edited > "$sdk/pubspec.lock"
+  jobs_update_fvm_flutter || result=$?
+  (( result != 0 )) && [[ "$(<"$sdk/pubspec.lock")" == edited ]] || return 1
+  [[ "$(/usr/bin/git -C "$sdk" show :pubspec.lock)" == original ]] || return 1
+  /usr/bin/grep -Fq 'pubspec.lock' "$LOG_FILE" && assert_no_call 'flutter|' && assert_no_call 'quarantine'
+}
+test_flutter_cask_dirty_checkout() {
+  local result=0
+  local -A JOBS_UPDATE_DISABLED_CASKS=()
+  /bin/mkdir -p "$TEST_CASE_DIR/share"
+  /bin/ln -s "${MOCK_FLUTTER:h:h}" "$TEST_CASE_DIR/share/flutter"
+  print -r -- edited > "${MOCK_FLUTTER:h:h}/pubspec.lock"
+  function require_brew_or_skip() { return 0; }
+  function jobs_update_run_brew_update() { return 0; }
+  function brew_cask_tap_name() { return 0; }
+  function brew() {
+    case "$*" in
+      --prefix) print -r -- "$TEST_CASE_DIR" ;;
+      'list --cask --versions flutter') return 0 ;;
+      *) return 99 ;;
+    esac
+  }
+  function jobs_update_flutter_cask_sdk() { print -r -- cask-upgrade >> "$TEST_CASE_CALLS"; }
+  jobs_update_brew_cask_one flutter || result=$?
+  (( result != 0 )) && /usr/bin/grep -Fq 'pubspec.lock' "$LOG_FILE" && assert_no_call 'cask-upgrade'
+}
+test_flutter_beta_lock_only() {
+  local sdk="${MOCK_FLUTTER:h:h}"
+  /usr/bin/git -C "$sdk" symbolic-ref HEAD refs/heads/beta || return 1
+  print -r -- edited > "$sdk/pubspec.lock"
+  jobs_update_check_flutter_checkout "$sdk" || return 1
+  print -r -- edited > "$sdk/another_pubspec.lock"
+  ! jobs_update_check_flutter_checkout "$sdk"
+}
+# 第二次测路即返回哨兵码，避免分类失效时让测试本身无限循环。
+test_flutter_upgrade_late_conflict() {
+  local result=0
+  source "${TEST_UPDATE_SCRIPT:A:h:h}/_lib/【MacOS】FlutterSDK网络选路.zsh/【MacOS】FlutterSDK网络选路.zsh" || return 1
+  local JFS_ROUTE_CACHE_DIR="$TEST_CASE_DIR"
+  function jfs_route_cache_init() { return 0; }
+  function jobs_flutter_route_prepare() {
+    [[ ! -s "$TEST_CASE_CALLS" ]] || return 98
+    print -r -- prepare >> "$TEST_CASE_CALLS"
+  }
+  function jobs_flutter_route_invalidate() { print -r -- invalidate >> "$TEST_CASE_CALLS"; }
+  function mock_upgrade() {
+    print -u2 -r -- 'Your flutter checkout has local changes that would be erased by upgrading.'
+    return 19
+  }
+  JOBS_FLUTTER_ROUTE_CAPTURE_OUTPUT=1 jobs_flutter_sdk_retry 'Flutter SDK升级' "$LOG_FILE" "${MOCK_FLUTTER:h:h}" stable mock_upgrade || result=$?
+  (( result == 19 )) && assert_call prepare && assert_no_call invalidate && /usr/bin/grep -Fq '停止换源重试' "$LOG_FILE"
 }
 # 恢复生产解析器本体；发现过程使用隔离 PATH，不执行候选 SDK。
 use_real_flutter_resolver() {
@@ -985,7 +1048,11 @@ run_tests() {
   run_case 'Homebrew RubyGems 本体保留包管理器管理' test_brew_rubygems
   run_case 'Ruby 子步骤失败不被复检覆盖' test_ruby_result
   run_case 'Flutter 升级失败停止后续 SDK 操作' test_flutter_upgrade_failure
-  run_case '全局升级脱离当前工程且保留工作目录' test_flutter_upgrade_directory
+  run_case '全局升级脱离当前工程和 SDK 工程' test_flutter_upgrade_directory
+  run_case '本地锁文件有改动时不运行 Flutter，保留暂存和工作区内容' test_flutter_dirty_checkout
+  run_case 'Homebrew 升级前保护同一 SDK' test_flutter_cask_dirty_checkout
+  run_case '非 stable 只忽略 pubspec.lock' test_flutter_beta_lock_only
+  run_case '预检后出现冲突不重试或冷却，保留退出码' test_flutter_upgrade_late_conflict
   run_case 'FVM 固定版本保护' test_fvm_pinned
   run_case 'FVM 频道缓存同样保护' test_fvm_channel
   run_case '工程 FVM 在前仍发现全局 SDK' test_flutter_project_before_global

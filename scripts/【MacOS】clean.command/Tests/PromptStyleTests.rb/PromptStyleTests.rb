@@ -9,7 +9,7 @@ require 'timeout'
 
 class PromptStyleTests < Minitest::Test
   TERMINAL = File.expand_path('../../【MacOS】clean.command', __dir__)
-  MENU = File.expand_path('../../../../../../OS@Extension/MacOS@Extension/【MacOS】JobsDiskSpaceInfo/Scripts/【MacOS】清理磁盘空间.command/【MacOS】清理磁盘空间.command', __dir__)
+  MENU = File.expand_path('../../../../../../OS@Extension/MacOS@Extension/【MacOS】磁盘空间总览（附：磁盘清理）/Scripts/【MacOS】清理磁盘空间.command/【MacOS】清理磁盘空间.command', __dir__)
   SCRIPTS = [TERMINAL, MENU].freeze
   CSI = /\e\[[0-9;]*m/.freeze
   QUESTION = '是否进入 Xcode 清理？[回车继续 / 其它输入跳过]：'

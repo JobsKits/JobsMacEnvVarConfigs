@@ -26,6 +26,8 @@
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、验证边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
+通过 `JOBS_UPDATE_TEST_SCRIPT` 分别选择终端和 Finder 入口。模拟已登记清华源的境外慢速、断网、地区未知、真实刷新超时回退 GitHub 和大陆显式固定 CDN，检查自动模式仅在大陆请求镜像。模拟 Specs 首轮超时和复测恢复，核对握手预算、HTTP/1.1、并发限制、显式配置与最终刷新失败。
+
 在本目录只读检查原生语法：
 
 ```shell

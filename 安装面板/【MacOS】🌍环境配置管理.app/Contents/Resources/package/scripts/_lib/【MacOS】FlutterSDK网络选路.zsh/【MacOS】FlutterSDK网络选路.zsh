@@ -976,12 +976,13 @@ jobs_flutter_sdk_retry() {
                 jfs_route_note "$log_file" 'ℹ 旧FVM源码已落地，按其当前engine代表制品检测；后续Git仍保持原源，不把当前engine冒称新版本。'
             fi
             jobs_flutter_route_prepare "$sdk" "$version" "$log_file" "$route_mode" || exit $?
-            jfs_route_note "$log_file" "▶ $title；SDK获取第${attempt}次，失败自动重新测路并重试。"
+            jfs_route_note "$log_file" "▶ $title；SDK获取第${attempt}次，网络失败自动重新测路并重试。"
             offset=0; [[ ! -f "$log_file" ]] || offset="$(/usr/bin/wc -c < "$log_file")"
             [[ "${JOBS_SDK_LOG_REPLACED:-0}" != 1 ]] || offset=0
             code=0
             if [[ "${JOBS_FLUTTER_ROUTE_CAPTURE_OUTPUT:-0}" == 1 ]]; then
-                "$@" > >(/usr/bin/tee -a "$log_file") 2> >(/usr/bin/tee -a "$log_file" >&2) || code=$?
+                # zsh 等待命令组的两个 tee 结束，确保短命令的最后一条错误也已落盘。
+                { "$@" } > >(/usr/bin/tee -a "$log_file") 2> >(/usr/bin/tee -a "$log_file" >&2) || code=$?
             else
                 "$@" || code=$?
             fi
@@ -990,6 +991,11 @@ jobs_flutter_sdk_retry() {
             if (( code==0 )) && print -r -- "$detail" | /usr/bin/grep -Eqi 'Failed to download|Error downloading|Unable to download|Could not download|Download failed'; then code=1; fi
             (( code!=0 )) || exit 0
             case "$code" in 126|127|129|130|131|137|143) exit "$code" ;; esac
+            # 预检后工作区仍可能变化。保留 Flutter 原始退出码，不冷却可用路线。
+            if print -r -- "$detail" | /usr/bin/grep -Eqi 'flutter checkout has local changes|unknown flutter tag\. abandoning upgrade|could not verify the status of the current flutter checkout|not tracking any remote repository|flutter checkout is currently not on a release branch|local changes .*would be overwritten by|untracked working tree files would be overwritten by'; then
+                jfs_route_note "$log_file" "✖ Flutter SDK 工作区或分支阻止升级（$code），请核对 $sdk 的 Git 状态。保留本地文件，停止换源重试。"
+                exit "$code"
+            fi
             if print -r -- "$detail" | /usr/bin/grep -Eqi 'Permission denied|Operation not permitted|No space left|Bad CPU type|No available formula|No formulae found|Failed to find package|unknown option|invalid argument|bad substitution|syntax error|read-only variable|Exec format error|license.*(not accepted|rejected)'; then exit "$code"; fi
             jobs_flutter_route_invalidate
             jfs_route_note "$log_file" "⚠ SDK获取未完成（$code），已使本轮路线缓存失效；${delay}秒后重测并重试。"

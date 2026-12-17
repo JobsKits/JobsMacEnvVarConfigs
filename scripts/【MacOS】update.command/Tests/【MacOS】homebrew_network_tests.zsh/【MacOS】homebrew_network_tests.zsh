@@ -548,6 +548,18 @@ initialize_tests() {
   export PATH="$TEST_ROOT/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   /bin/cat > "$TEST_ROOT/bin/brew" <<'MOCK_BREW'
 #!/bin/zsh
+case "$*" in
+  'outdated --cask --json=v2')
+    if [[ -n "${MOCK_INVENTORY:-}" ]]; then
+      print -r -- "$MOCK_INVENTORY"
+    else
+      print -r -- '{"casks":[{"name":"extra-app","pinned":false}]}'
+    fi
+    exit "${MOCK_INVENTORY_RC:-0}" ;;
+  'outdated --cask --quiet') [[ -z "${MOCK_ARTIFACT_DIR:-}" ]] || print -r -- motrix; exit 0 ;;
+  '--cache') print -r -- "${MOCK_ARTIFACT_DIR:-}"; exit 0 ;;
+  'info --cask --json=v2 motrix') /bin/cat "$MOCK_ARTIFACT_DIR/info"; exit $? ;;
+esac
 if [[ "${MOCK_BREW_MODE:-}" == manual-app ]]; then
   print -r -- "$*" >> "$MOCK_ROOT/calls"
   case "$1" in
@@ -584,6 +596,7 @@ if [[ "$1" == --prefix ]]; then
   exit 0
 fi
 print -r -- "$*" >> "$MOCK_ROOT/calls"
+print -r -- "${HOMEBREW_API_DOMAIN-unset}|${HOMEBREW_BOTTLE_DOMAIN-unset}|${HTTPS_PROXY-unset}" >> "$MOCK_ROOT/routes"
 print -r -- "${HOMEBREW_CURL_SPEED_LIMIT:-}|${HOMEBREW_CURL_SPEED_TIME:-}|${HOMEBREW_NO_AUTO_UPDATE:-}|${HOMEBREW_NO_INSTALL_CLEANUP:-}|${GIT_TERMINAL_PROMPT:-}" >> "$MOCK_ROOT/env"
 print -r -- "${HOMEBREW_GIT_PATH-unset}|${GIT_EXECUTABLE-unset}" >> "$MOCK_ROOT/git-env"
 [[ -f "${HOMEBREW_CURLRC:-}" ]] && /bin/cat "$HOMEBREW_CURLRC" >> "$MOCK_ROOT/configs"
@@ -591,11 +604,20 @@ integer attempt=0
 [[ -f "$MOCK_ROOT/attempt" ]] && read -r attempt < "$MOCK_ROOT/attempt"
 (( attempt += 1 ))
 print -r -- "$attempt" > "$MOCK_ROOT/attempt"
+if [[ -n "${MOCK_GIT_REPO:-}" ]]; then
+  /usr/bin/git -C "$MOCK_GIT_REPO" remote get-url origin >> "$MOCK_ROOT/git-routes" || exit 99
+  /usr/bin/git -C "$MOCK_GIT_REPO/tap" remote get-url origin >> "$MOCK_ROOT/tap-routes" || exit 99
+  /usr/bin/git -C "$MOCK_GIT_REPO" config --get jobs.existing >> "$MOCK_ROOT/git-existing" || exit 99
+fi
 case "${MOCK_BREW_MODE:-ok}" in
+  slow) (( attempt > 1 )) && exit 0; print -u2 'curl: (28) Operation too slow'; exit 28 ;;
   recover) (( attempt > 1 )) && exit 0 ;;
   api-recover) [[ "${HOMEBREW_NO_INSTALL_FROM_API:-}" == 1 ]] && exit 0 ;;
   ok) exit 0 ;;
   permission) print -r -- 'Error: Permission denied' >&2; exit 1 ;;
+  sudo-required)
+    print -u2 -rl -- 'sudo: a password is required' 'Warning: Temporary files retained at:' 'Error: jdownloader: Failure while executing'
+    exit 1 ;;
   certificate) print -r -- 'curl: (60) SSL certificate problem: certificate verify failed' >&2; exit 60 ;;
   locked|lock-recover)
     if [[ "$MOCK_BREW_MODE" == locked ]] || (( attempt == 1 )); then
@@ -611,6 +633,32 @@ case "${MOCK_BREW_MODE:-ok}" in
       update|doctor|-v) exit 0 ;;
     esac
     ;;
+  resource-*)
+    [[ "$MOCK_BREW_MODE" == resource-recover && "$attempt" == 2 ]] && exit 0
+    print -u2 -r -- 'Error: Failed to download resource "mysql"'
+    case "$MOCK_BREW_MODE" in
+      resource-disk) print -u2 -r -- 'No space left on device'; exit 23 ;;
+      resource-cancel) exit 130 ;;
+      resource-reset) print -u2 -r -- 'curl: (56) Recv failure: Connection reset by peer'; exit 56 ;;
+    esac
+    print -u2 -r -- 'curl: (92) HTTP/2 stream 1 was not closed cleanly: PROTOCOL_ERROR (err 1)'
+    print -u2 -r -- 'Error: Failed to download resource "mysql"'
+    print -r -- '==> Not upgrading mysql: installed runtime dependencies satisfy bottle metadata'
+    exit 0
+    ;;
+  batch-*)
+    [[ "$1" == update ]] && exit 0
+    [[ "$*" == 'upgrade --cask extra-app' || "$*" == 'upgrade --cask motrix' ]] || exit 99
+    print -u2 -rl -- 'Warning: The following taps are not trusted:' '  pot-app/tap'
+    print -u2 -r -- 'Warning: Not upgrading temurin@17, the latest version is already installed'
+    print -u2 -r -- 'Warning: Not upgrading qlcolorcode, it is disabled because it no longer meets the criteria for acceptable casks! It was disabled on 2026-09-27.'
+    if [[ "$MOCK_BREW_MODE" == batch-error || "$attempt" == 1 ]]; then
+      print -u2 -r -- "Error: Download failed on Cask 'codex' with message: Download failed: https://example.invalid/codex"
+      print -u2 -r -- 'curl: (28) Failed to connect to github.com port 443 after 10001 ms: Timeout was reached'
+      exit 28
+    fi
+    exit 0
+    ;;
   masked) print -r -- 'Error: Failed to download resource "qtwebengine"' >&2; exit 0 ;;
 esac
 if [[ "${MOCK_BREW_MODE:-}" == api-recover ]]; then
@@ -624,13 +672,17 @@ MOCK_BREW
 }
 # 覆盖环境探测，所有网络请求和包管理器均留在隔离夹具内。
 install_safe_wrappers() {
-  function jobs_update_select_preferred_ip_family() {
-    JOBS_UPDATE_IPV4_PROBE_SPEED=140000
-    JOBS_UPDATE_IPV6_PROBE_SPEED=460000
-    JOBS_UPDATE_PREFERRED_IP_FAMILY=ipv6
-    JOBS_UPDATE_SECONDARY_IP_FAMILY=ipv4
+  functions[fixture_region_probe]="${functions[jobs_brew_region]//\/usr\/bin\/curl/fixture_geo_curl}"
+  function jobs_brew_region() { print -r -- "$MOCK_REGION"; }
+  function jobs_brew_object() { return 0; }
+  function jobs_brew_sample() {
+    print -r -- "$2 $1" >> "$MOCK_ROOT/probes"
+    case "$1" in
+      https://mirrors.tuna.*) print -r -- "$MOCK_TUNA" ;;
+      https://mirrors.ustc.*) print -r -- "$MOCK_USTC" ;;
+      *) [[ "$2" == ipv6 ]] && print -r -- "$MOCK_DIRECT" || print -r -- 70000 ;;
+    esac
   }
-  function jobs_update_start_brew_progress_monitor() { return 0; }
   function find_brew_bin() { print -r -- "$MOCK_ROOT/bin/brew"; }
   function require_brew_or_skip() { return 0; }
   function jobs_update_trust_configured_brew_taps() { return 0; }
@@ -649,12 +701,15 @@ reset_fixture() {
   jobs_update_cleanup_network_strategy
   unset HOMEBREW_CURLRC HOMEBREW_GIT_PATH GIT_EXECUTABLE
   unset JOBS_UPDATE_BREW_LOCK_TIMEOUT_SECONDS
-  JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC_WAS_SET=0
-  JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC=''
   JOBS_UPDATE_BREW_CURLRC=''
   JOBS_UPDATE_LAST_BREW_OUTPUT_FILE=''
   JOBS_UPDATE_NETWORK_READY=0
   JOBS_UPDATE_BREW_UPDATE_RESULTS=()
+  JOBS_UPDATE_DISABLED_CASKS=()
+  JOBS_UPDATE_PINNED_CASKS=()
+  JOBS_UPDATE_BREW_CLEANUP_PENDING=0
+  unset MOCK_INVENTORY MOCK_INVENTORY_RC
+  JOBS_UPDATE_UNTRUSTED_TAPS=()
   JOBS_UPDATE_FAILURE_COUNT=0
   JOBS_UPDATE_SKIP_COUNT=0
   JOBS_UPDATE_BLOCKING_SKIP_COUNT=0
@@ -662,7 +717,11 @@ reset_fixture() {
   JOBS_UPDATE_FAILED_STEPS=0
   JOBS_UPDATE_FAILED_DESCRIPTIONS=()
   JOBS_UPDATE_DEFER_BREW_FAILURE=0
+  unset HOMEBREW_BOTTLE_DOMAIN HOMEBREW_API_DOMAIN HOMEBREW_ARTIFACT_DOMAIN HOMEBREW_DOCKER_REGISTRY_TOKEN JOBS_DOWNLOAD_REGION
+  export MOCK_REGION=US MOCK_DIRECT=460000 MOCK_TUNA=0 MOCK_USTC=0
   export MOCK_BREW_MODE=ok
+  : > "$TEST_ROOT/probes"
+  : > "$TEST_ROOT/routes"
   export JOBS_HOMEBREW_BIN="$TEST_ROOT/bin/brew"
   LOG_FILE="$TEST_ROOT/run.log"
   : > "$LOG_FILE"
@@ -693,13 +752,97 @@ assert_equal() {
   print -u2 -r -- "期望[$1]，实际[$2]"
   return 1
 }
-# 高速 API 测速不得提高 bottle 的停滞门槛。
+# 使用合成缓存名、真实 JSON 解析器和内存里的假 brew，避免测错 API 或其他版本的包。
+test_bottle_target() (
+  [[ -x /usr/bin/jq ]] || return 0
+  local direct="" mirror_path=""
+  local digest=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  local blob_url="https://ghcr.io/v2/homebrew/core/qtwebengine/blobs/sha256:$digest"
+  local HOMEBREW_CACHE="$TEST_ROOT/empty-cache"
+  setopt NO_NOMATCH
+  mock_formula() {
+    case "$1" in
+      outdated) print -r -- qtwebengine ;;
+      --cache) print -r -- "$TEST_ROOT/$digest--qtwebengine--6.140.1.arm64_sonoma.bottle.tar.gz" ;;
+      info) printf '{"formulae":[{"tap":"homebrew/core","name":"qtwebengine","bottle":{"stable":{"files":{"arm64_sonoma":{"url":"%s","sha256":"%s"}}}}}]}\n' "$blob_url" "$digest" ;;
+      *) return 1 ;;
+    esac
+  }
+  original_brew_object mock_formula upgrade --formula || return 1
+  [[ "$direct" == "$blob_url" && "$mirror_path" == qtwebengine-6.140.1.arm64_sonoma.bottle.tar.gz ]] || return 1
+  direct="" mirror_path=""
+  blob_url=https://fixture.invalid/private
+  original_brew_object mock_formula install qtwebengine || return 1
+  [[ -z "$direct$mirror_path" ]]
+)
+test_private_tap_and_dry_run() (
+  local item
+  for item in company/private/demo --dry-run; do
+    [[ "$(jobs_brew_routes "$JOBS_HOMEBREW_BIN" install "$item")" == pinned ]] || return 1
+  done
+  [[ ! -s "$TEST_ROOT/probes" ]]
+)
+# 内地先选可用镜像，境外先走直链，未知地区实测择优。
+test_region_response() (
+  local trace='' rc=0
+  function fixture_geo_curl() { print -r -- "$trace"; return "$rc"; }
+  for trace in 'loc=XX' 'loc=cn' 'loc=CN1' 'loc=T1' '' $'loc=CN\nloc=US' $'loc=HK\nloc=CN'; do
+    assert_equal unknown "$(fixture_region_probe)" || return 1
+  done
+  trace=$'fl=test\nloc=CN\ntls=TLSv1.3'
+  assert_equal CN "$(fixture_region_probe)" || return 1
+  rc=28
+  assert_equal unknown "$(fixture_region_probe)"
+)
+test_region_routes() (
+  export MOCK_REGION=CN MOCK_TUNA=200000 MOCK_USTC=650000 HTTPS_PROXY=http://fixture.invalid:9080
+  jobs_update_run_brew_update "$JOBS_HOMEBREW_BIN" || return 1
+  /usr/bin/grep -Fxq 'https://mirrors.ustc.edu.cn/homebrew-bottles/api|unset|http://fixture.invalid:9080' "$TEST_ROOT/routes" || return 1
+  jobs_update_run_brew_upgrade || return 1
+  /usr/bin/grep -Fxq 'unset|https://mirrors.ustc.edu.cn/homebrew-bottles|http://fixture.invalid:9080' "$TEST_ROOT/routes" || return 1
+  ! /usr/bin/grep -Fq formulae.brew.sh "$TEST_ROOT/probes" || return 1
+  (( ! ${+HOMEBREW_BOTTLE_DOMAIN} && ! ${+HOMEBREW_API_DOMAIN} )) || return 1
+  reset_fixture
+  MOCK_TUNA=700000
+  jobs_update_run_brew_upgrade || return 1
+  ! /usr/bin/grep -Fq mirrors "$TEST_ROOT/probes" || return 1
+  MOCK_REGION=unknown
+  jobs_update_run_brew_upgrade || return 1
+  ! /usr/bin/grep -Fq mirrors "$TEST_ROOT/probes" "$TEST_ROOT/routes"
+)
+test_slow_routes() {
+  export MOCK_DIRECT=38000 MOCK_TUNA=510000
+  jobs_update_run_brew_upgrade || return 1
+  ! /usr/bin/grep -Fq mirrors "$TEST_ROOT/probes" "$TEST_ROOT/routes" || return 1
+  reset_fixture
+  export MOCK_TUNA=610000 MOCK_BREW_MODE=slow
+  jobs_update_run_brew_upgrade || return 1
+  assert_equal 2 "$(<"$TEST_ROOT/attempt")" || return 1
+  ! /usr/bin/grep -Fq mirrors "$TEST_ROOT/probes" "$TEST_ROOT/routes" || return 1
+  reset_fixture
+  export MOCK_REGION=CN MOCK_USTC=0 MOCK_TUNA=0
+  jobs_update_run_brew_upgrade || return 1
+  /usr/bin/grep -Fq 'unset|unset|' "$TEST_ROOT/routes"
+}
+test_pinned_routes() (
+  local key
+  for key in HOMEBREW_API_DOMAIN HOMEBREW_BOTTLE_DOMAIN HOMEBREW_ARTIFACT_DOMAIN HOMEBREW_CURLRC HOMEBREW_DOCKER_REGISTRY_TOKEN; do
+    reset_fixture
+    export "$key=" MOCK_REGION=CN MOCK_TUNA=710000
+    jobs_update_run_brew_upgrade || return 1
+    [[ ! -s "$TEST_ROOT/probes" && ! -s "$TEST_ROOT/configs" ]] || return 1
+  done
+  reset_fixture
+  mkdir -p "$TEST_ROOT/prefix/etc/homebrew"
+  print -r -- 'HOMEBREW_BOTTLE_DOMAIN=' > "$TEST_ROOT/prefix/etc/homebrew/brew.env"
+  jobs_update_run_brew_upgrade || return 1
+  /bin/rm -f "$TEST_ROOT/prefix/etc/homebrew/brew.env"
+  [[ ! -s "$TEST_ROOT/probes" ]]
+)
 test_stall_guard() {
-  JOBS_UPDATE_IPV6_PROBE_SPEED=99999999
-  assert_equal 1 "$(jobs_update_adaptive_low_speed_limit_for_family ipv6)" || return 1
   jobs_update_run_brew_adaptive_cmd fixture plain brew upgrade || return 1
-  /usr/bin/grep -Fxq '1|60|1|1|0' "$TEST_ROOT/env" || return 1
-  /usr/bin/grep -Fxq -- '--speed-limit 1' "$TEST_ROOT/configs"
+  /usr/bin/grep -Fxq '65536|20|1|1|0' "$TEST_ROOT/env" || return 1
+  /usr/bin/grep -Fxq -- '--speed-limit 65536' "$TEST_ROOT/configs"
 }
 # 首轮失败后恢复不计最终失败，curl 协议会变更。
 test_recovered_retry() {
@@ -716,9 +859,16 @@ test_offline_bounded() {
   jobs_update_run_brew_adaptive_cmd fixture plain brew upgrade && return 1
   assert_equal 3 "$(<"$TEST_ROOT/attempt")" || return 1
   assert_equal 1 "$JOBS_UPDATE_FAILURE_COUNT" || return 1
-  /usr/bin/grep -Fxq '1|120|1|1|0' "$TEST_ROOT/env"
+  /usr/bin/grep -Fxq '8192|45|1|1|0' "$TEST_ROOT/env"
 }
 # 安装权限错误不能用重复下载处理。
+test_cask_missing_authorization() {
+  export MOCK_BREW_MODE=sudo-required
+  jobs_update_run_brew_cask_upgrade && return 1
+  assert_equal 1 "$(<"$TEST_ROOT/attempt")" || return 1
+  assert_equal 1 "$JOBS_UPDATE_FAILURE_COUNT" || return 1
+  /usr/bin/grep -Fq 'Homebrew 子命令未取得管理员授权' "$LOG_FILE"
+}
 test_permission_no_retry() {
   export MOCK_BREW_MODE=permission
   jobs_update_run_brew_adaptive_cmd fixture plain brew upgrade && return 1
@@ -746,12 +896,398 @@ test_masked_download_failure() {
   assert_equal 3 "$(<"$TEST_ROOT/attempt")" || return 1
   assert_equal 1 "$JOBS_UPDATE_FAILURE_COUNT"
 }
+# 重复的下载失败即使退出零也要重试，临时的 HTTP/1.1 不泄漏到后续命令。
+test_resource_recover() {
+  export MOCK_BREW_MODE=resource-recover
+  jobs_update_run_brew_upgrade || return 1
+  assert_equal 2 "$(<"$TEST_ROOT/attempt")" || return 1
+  assert_equal 0 "$JOBS_UPDATE_FAILURE_COUNT" || return 1
+  assert_equal 2 "$(/usr/bin/grep -Fxc 'upgrade --formula' "$TEST_ROOT/calls")" || return 1
+  assert_equal 1 "$(/usr/bin/grep -Fxc -- '--http1.1' "$TEST_ROOT/configs")" || return 1
+  ! /usr/bin/grep -Fq -- '--http1.1' "$JOBS_UPDATE_BREW_CURLRC" || return 1
+  /usr/bin/grep -Fq '此前下载失败的资源：mysql。本次 Homebrew 命令重试成功' "$LOG_FILE"
+}
+# 显式配置不被 HTTP 版本回退覆盖，三次断连后保留最后的退出码和资源名。
+test_resource_unresolved() {
+  export MOCK_BREW_MODE=resource-reset HOMEBREW_CURLRC="$TEST_ROOT/original config"
+  print -r -- '--http2' > "$HOMEBREW_CURLRC"
+  local result=0
+  jobs_update_run_brew_upgrade || result=$?
+  assert_equal 56 "$result" || return 1
+  assert_equal 3 "$(<"$TEST_ROOT/attempt")" || return 1
+  assert_equal 1 "$JOBS_UPDATE_FAILURE_COUNT" || return 1
+  [[ "${JOBS_UPDATE_FAILED_DESCRIPTIONS[1]}" == *mysql* ]] || return 1
+  ! /usr/bin/grep -Fq -- '--http1.1' "$TEST_ROOT/configs"
+}
+# 真实本地故障及用户取消优先于通用的下载失败标题。
+test_resource_stop() {
+  local mode result
+  for mode in resource-disk resource-cancel; do
+    reset_fixture
+    export MOCK_BREW_MODE="$mode"
+    result=0
+    jobs_update_run_brew_upgrade || result=$?
+    [[ "$mode/$result" == resource-disk/23 || "$mode/$result" == resource-cancel/130 ]] || return 1
+    assert_equal 1 "$(<"$TEST_ROOT/attempt")" || return 1
+    assert_equal 1 "$JOBS_UPDATE_FAILURE_COUNT" || return 1
+  done
+}
+# 用临时安装包、真实摘要和独立的 curl 替身检查整条下载链。
+prepare_cask_package() {
+  local mode="$1" file="$TEST_ROOT/package-$1" digest
+  export MOCK_ARTIFACT_DIR="$file" MOCK_REGION=CN MOCK_USTC=650000 MOCK_TUNA=440000
+  export MOCK_PACKAGE_URL='https://github.com/agalwood/Motrix/releases/download/v2.6.1/Motrix-2.6.1-arm64.dmg'
+  unset HOMEBREW_CASK_OPTS HOMEBREW_GITHUB_API_TOKEN
+  /bin/mkdir -p "$file/downloads" || return 1
+  /usr/sbin/mkfile -n 524288 "$file/body" || return 1
+  digest="$(/usr/bin/shasum -a 256 < "$file/body")" || return 1
+  export MOCK_SHA="${digest%% *}"
+  digest="$(printf '%s' "$MOCK_PACKAGE_URL" | /usr/bin/shasum -a 256)" || return 1
+  export MOCK_ARTIFACT_PATH="$file/downloads/${digest%% *}--${MOCK_PACKAGE_URL:t}"
+  : > "$file/probes"
+  : > "$file/downloads.log"
+  /usr/bin/jq -n --arg url "$MOCK_PACKAGE_URL" --arg sha "$MOCK_SHA" '
+    {casks:[{token:"motrix",tap:"homebrew/cask",version:"2.6.1",installed:"2.6.0",url:$url,sha256:$sha,url_specs:{}}]}' > "$file/info" || return 1
+  function jobs_update_cask_api_asset() {
+    print -r -- "$*" >> "$MOCK_ARTIFACT_DIR/api"
+    printf '1234\t524288\n'
+  }
+  function jobs_update_cask_curl() {
+    local arg url="${argv[-1]}" request="$*" output='' headers='' speed=540000
+    while (( $# )); do
+      case "$1" in
+        -o) output="$2"; shift ;;
+        -D) headers="$2"; shift ;;
+      esac
+      shift
+    done
+    [[ "$output" == "$MOCK_ARTIFACT_DIR/downloads/.jobs-cask."* ]] || return 23
+    if [[ -n "$headers" ]]; then
+      print -r -- "$url" >> "$MOCK_ARTIFACT_DIR/probes"
+      if [[ "$request" == *--ipv6* ]]; then
+        [[ "$mode" == offline ]] || return 28
+        speed=24000
+      fi
+      if [[ "$mode" == api* && "$url" != https://api.github.com/* ]]; then return 28; fi
+      [[ "$url" != https://dl.motrix.app/* ]] || speed=340000
+      [[ "$mode" != slow-direct || "$url" != https://github.com/* ]] || speed=25000
+      printf 'HTTP/2 206\r\nContent-Range: bytes 0-262143/524288\r\n' > "$headers"
+      if [[ "$mode" == html && "$url" == https://mirrors.* ]]; then
+        printf 'Content-Type: text/html\r\n' >> "$headers"
+      fi
+      /usr/sbin/mkfile -n 262144 "$output"
+      print -r -- "206 262144 $speed"
+      return 0
+    fi
+    print -r -- "$url" >> "$MOCK_ARTIFACT_DIR/downloads.log"
+    [[ "$request" == *'--speed-limit 65536 --speed-time 20 --max-filesize 524288'* ]] || return 23
+    case "$mode" in
+      cancel) return 130 ;;
+      corrupt) /usr/sbin/mkfile -n 524288 "$output"; printf X | /bin/dd of="$output" conv=notrunc 2>/dev/null; return 0 ;;
+      fallback) [[ "$url" != https://mirrors.* ]] || return 28 ;;
+      offline) return 28 ;;
+      api) [[ "$request" == *'Accept: application/octet-stream'* ]] || return 23 ;;
+    esac
+    /bin/cp "$MOCK_ARTIFACT_DIR/body" "$output"
+  }
+}
+test_cask_actual_package() (
+  local mode=mainland
+  prepare_cask_package "$mode" || return 1
+  print -r -- original > "$MOCK_ARTIFACT_PATH.incomplete"
+  jobs_update_run_brew_adaptive_cmd fixture plain brew upgrade --cask motrix || return 1
+  /usr/bin/cmp "$MOCK_ARTIFACT_PATH" "$MOCK_ARTIFACT_DIR/body" || return 1
+  assert_equal original "$(<"$MOCK_ARTIFACT_PATH.incomplete")" || return 1
+  assert_equal 'https://mirrors.sdu.edu.cn/github-release/agalwood_Motrix/v2.6.1/Motrix-2.6.1-arm64.dmg' "$(<"$MOCK_ARTIFACT_DIR/downloads.log")" || return 1
+  [[ ! -e "$MOCK_ARTIFACT_DIR/api" ]] || return 1
+  /usr/bin/grep -Fq 'motrix 下载出口 CN · https://mirrors.sdu.edu.cn' "$LOG_FILE" || return 1
+  /usr/bin/grep -Fq '索引样本' "$LOG_FILE" || return 1
+  /usr/bin/grep -Fxq 'upgrade --cask motrix' "$TEST_ROOT/calls" || return 1
+  ! /usr/bin/grep -Eq '^--ipv[46]$' "$TEST_ROOT/configs" || return 1
+  assert_equal 1 "$(<"$TEST_ROOT/attempt")"
+)
+test_cask_overseas() (
+  local mode=direct
+  prepare_cask_package "$mode" || return 1
+  export MOCK_REGION=US
+  jobs_update_run_brew_adaptive_cmd fixture plain brew upgrade --cask motrix || return 1
+  assert_equal "$MOCK_PACKAGE_URL" "$(<"$MOCK_ARTIFACT_DIR/downloads.log")" || return 1
+  ! /usr/bin/grep -Eq 'sdu|motrix.app' "$MOCK_ARTIFACT_DIR/probes"
+)
+# 海外和地区未知时，即使整包传输失败也不探测境内站点。
+test_cask_non_cn_offline() (
+  local mode=offline region result
+  for region in US HK unknown XX T1; do
+    reset_fixture
+    prepare_cask_package "offline-$region" || return 1
+    export MOCK_REGION="$region" MOCK_BREW_MODE=batch-error
+    result=0
+    jobs_update_run_brew_adaptive_cmd fixture plain brew upgrade --cask motrix || result=$?
+    assert_equal 28 "$result" || return 1
+    assert_equal 2 "$(/usr/bin/awk 'END{print NR}' "$MOCK_ARTIFACT_DIR/downloads.log")" || return 1
+    ! /usr/bin/grep -Eq 'mirrors|motrix.app' "$MOCK_ARTIFACT_DIR/probes" "$TEST_ROOT/probes" "$TEST_ROOT/routes" || return 1
+  done
+)
+# 故意令所有样本超时，检查索引、安装器及重试没有请求大陆镜像。
+test_non_cn_sources() (
+  local name region release_remote=official release_ref=tag
+  export HOME="$TEST_ROOT/public-only" XDG_CONFIG_HOME="$TEST_ROOT/public-only"
+  unset GEMRC RUBYGEMS_HOST GEM_HOST_API_KEY BUNDLE_GEMFILE
+  function curl() { print -r -- "$*" >> "$TEST_ROOT/public-sources"; return 28; }
+  function fixture_gem() { print -r -- 'https://rubygems.org/'; }
+  for name in jobs_brew_installer jobs_gem_source jobs_brew_release_route; do
+    functions[$name]="${functions[$name]//\/usr\/bin\/curl/curl}"
+  done
+  for region in US JP HK unknown; do
+    export MOCK_REGION="$region"
+    : > "$TEST_ROOT/public-sources"
+    jobs_package_source https://registry.npmjs.org https://registry.npmmirror.com npm/latest || return 1
+    jobs_gem_source fixture_gem || return 1
+    jobs_brew_installer && return 1
+    jobs_brew_release_route 5.0.0 2 || return 1
+    /usr/bin/grep -Fq registry.npmjs.org "$TEST_ROOT/public-sources" || return 1
+    /usr/bin/grep -Fq rubygems.org "$TEST_ROOT/public-sources" || return 1
+    /usr/bin/grep -Fq api.github.com/repos/Homebrew/install "$TEST_ROOT/public-sources" || return 1
+    ! /usr/bin/grep -Eq 'npmmirror|mirrors\.|/Homebrew/brew/' "$TEST_ROOT/public-sources" || return 1
+  done
+)
+test_cask_real_fallback() (
+  local mode
+  for mode in slow-direct fallback html api; do
+    reset_fixture
+    prepare_cask_package "$mode" || return 1
+    [[ "$mode" != slow-direct ]] || export MOCK_REGION=US
+    jobs_update_run_brew_adaptive_cmd fixture plain brew upgrade --cask motrix || return 1
+    /usr/bin/cmp "$MOCK_ARTIFACT_PATH" "$MOCK_ARTIFACT_DIR/body" || return 1
+    case "$mode" in
+      slow-direct)
+        ! /usr/bin/grep -Eq 'sdu|motrix.app' "$MOCK_ARTIFACT_DIR/probes" || return 1
+        assert_equal 'https://api.github.com/repos/agalwood/Motrix/releases/assets/1234' "$(<"$MOCK_ARTIFACT_DIR/downloads.log")" || return 1 ;;
+      fallback) assert_equal 2 "$(/usr/bin/awk 'END{print NR}' "$MOCK_ARTIFACT_DIR/downloads.log")" || return 1
+        /usr/bin/grep -q 'dl.motrix.app' "$MOCK_ARTIFACT_DIR/downloads.log" || return 1 ;;
+      html) assert_equal 'https://dl.motrix.app/releases/Motrix-2.6.1-arm64.dmg' "$(<"$MOCK_ARTIFACT_DIR/downloads.log")" || return 1 ;;
+      api) assert_equal 'https://api.github.com/repos/agalwood/Motrix/releases/assets/1234' "$(<"$MOCK_ARTIFACT_DIR/downloads.log")" || return 1 ;;
+    esac
+    assert_equal 1 "$(<"$TEST_ROOT/attempt")" || return 1
+  done
+)
+test_cask_fail_closed() (
+  local mode rc
+  for mode in corrupt cancel; do
+    reset_fixture
+    prepare_cask_package "$mode" || return 1
+    rc=0
+    jobs_update_run_brew_adaptive_cmd fixture plain brew upgrade --cask motrix || rc=$?
+    [[ "$rc/$mode" == 65/corrupt || "$rc/$mode" == 130/cancel ]] || return 1
+    [[ ! -e "$MOCK_ARTIFACT_PATH" && ! -s "$TEST_ROOT/calls" ]] || return 1
+    local -a leftovers=("$MOCK_ARTIFACT_DIR"/downloads/.jobs-cask.*(N))
+    (( ! ${#leftovers} && JOBS_UPDATE_FAILURE_COUNT == 1 )) || return 1
+  done
+)
+test_cask_protected_inputs() (
+  local mode expr
+  for mode in private unchecked token credentials custom cache scoped disabled; do
+    reset_fixture
+    prepare_cask_package "$mode" || return 1
+    expr='.'
+    case "$mode" in
+      private) expr='.casks[0].tap="private/repo"' ;;
+      unchecked) expr='.casks[0].sha256="no_check"' ;;
+      token) expr='.casks[0].url+="?secret=1"' ;;
+      credentials) expr='.casks[0].url_specs={"header":"private"}' ;;
+      custom) export HOMEBREW_API_DOMAIN='' ;;
+      cache) print -r -- existing > "$MOCK_ARTIFACT_PATH" ;;
+      scoped) expr='.casks[0].token="other"' ;;
+      disabled) expr='.casks[0].disabled=true' ;;
+    esac
+    /usr/bin/jq "$expr" "$MOCK_ARTIFACT_DIR/info" > "$MOCK_ARTIFACT_DIR/changed" || return 1
+    /bin/mv "$MOCK_ARTIFACT_DIR/changed" "$MOCK_ARTIFACT_DIR/info"
+    jobs_update_run_brew_adaptive_cmd fixture plain brew upgrade --cask motrix || return 1
+    [[ ! -s "$MOCK_ARTIFACT_DIR/probes" && ! -e "$MOCK_ARTIFACT_DIR/api" ]] || return 1
+    if [[ "$mode" == cache ]]; then assert_equal existing "$(<"$MOCK_ARTIFACT_PATH")" || return 1; fi
+  done
+)
+# 两种未完成文件的锁都要生效，不能覆盖并发产生的结果。
+test_cask_lock_and_race() (
+  local mode=race root key lock
+  prepare_cask_package "$mode" || return 1
+  root="$TEST_ROOT/prefix/var/homebrew/locks"
+  JOBS_UPDATE_ROUTE=official
+  for key in "${MOCK_ARTIFACT_PATH:t}" "${${MOCK_ARTIFACT_PATH:t}%%--*}"; do
+    lock="$root/$key.incomplete.download.lock"
+    (
+      jobs_update_cask_lock "$lock" || exit 1
+      jobs_update_cask_prepare brew || exit 1
+      [[ ! -s "$MOCK_ARTIFACT_DIR/probes" ]] || exit 1
+    ) || return 1
+  done
+  # 已有同一 URL 的其它文件名也让 Homebrew 优先复核。
+  local other="${MOCK_ARTIFACT_PATH%%--*}--alternate.dmg"
+  print -r -- original > "$other"
+  jobs_update_cask_prepare brew || return 1
+  [[ ! -s "$MOCK_ARTIFACT_DIR/probes" ]] || return 1
+  /bin/rm -f -- "$other"
+  function jobs_update_cask_transfer() {
+    ( jobs_update_cask_lock "$root/${MOCK_ARTIFACT_PATH:t}.incomplete.download.lock" ) && return 23
+    print -r -- winner > "$MOCK_ARTIFACT_PATH"
+  }
+  jobs_update_cask_prepare brew || return 1
+  assert_equal winner "$(<"$MOCK_ARTIFACT_PATH")" || return 1
+  ( jobs_update_cask_lock "$root/${MOCK_ARTIFACT_PATH:t}.incomplete.download.lock" )
+)
+test_cask_api_cancel() (
+  local mode=api-cancel rc=0
+  prepare_cask_package "$mode" || return 1
+  function jobs_update_cask_api_asset() { return 130; }
+  jobs_update_run_brew_adaptive_cmd fixture plain brew upgrade --cask motrix || rc=$?
+  [[ "$rc" == 130 && ! -s "$TEST_ROOT/calls" && ! -f "$MOCK_ARTIFACT_PATH" ]]
+)
+
+test_cask_no_slow_final() (
+  local mode=offline result=0
+  prepare_cask_package "$mode" || return 1
+  export MOCK_BREW_MODE=batch-error
+  jobs_update_run_brew_adaptive_cmd fixture plain brew upgrade --cask motrix || result=$?
+  assert_equal 28 "$result" || return 1
+  assert_equal 2 "$(<"$TEST_ROOT/attempt")" || return 1
+  assert_equal 1 "$JOBS_UPDATE_FAILURE_COUNT" || return 1
+  [[ ! -f "$MOCK_ARTIFACT_PATH" ]] || return 1
+  assert_equal 4 "$(/usr/bin/awk 'END{print NR}' "$MOCK_ARTIFACT_DIR/downloads.log")" || return 1
+  ! /usr/bin/grep -Eq '8192|--speed-time 45' "$TEST_ROOT/configs"
+)
+
+# 重试与逐项升级复用本轮明确的停用结果，保留未受信任仓库的原始警告。
+test_cask_batch_recover() {
+  export MOCK_BREW_MODE=batch-recover
+  jobs_update_run_brew_cask_upgrade || return 1
+  jobs_update_brew_cask_one qlcolorcode || return 1
+  assert_equal 1 "$JOBS_UPDATE_SKIP_COUNT" || return 1
+  assert_equal 0 "$JOBS_UPDATE_BLOCKING_SKIP_COUNT" || return 1
+  assert_equal 0 "$JOBS_UPDATE_FAILURE_COUNT" || return 1
+  assert_equal 2 "$(/usr/bin/grep -Fxc 'upgrade --cask extra-app' "$TEST_ROOT/calls")" || return 1
+  assert_equal 1 "$(/usr/bin/grep -Fc '忽略未信任的 tap：pot-app/tap' "$LOG_FILE")" || return 1
+  /usr/bin/grep -Fq '此前下载失败的资源：codex。' "$LOG_FILE" || return 1
+  ! /usr/bin/grep -Eq 'trust|untap|uninstall|qlcolorcode' "$TEST_ROOT/calls"
+}
+# 默认网络策略不可用的回退路径也不能让停用警告掩盖其它 cask 的失败。
+test_cask_batch_fallback() (
+  export MOCK_BREW_MODE=batch-error
+  function jobs_update_ensure_network_strategy() { return 1; }
+  local result=0
+  jobs_update_run_brew_cask_upgrade || result=$?
+  assert_equal 28 "$result" || return 1
+  assert_equal 1 "$JOBS_UPDATE_SKIP_COUNT" || return 1
+  assert_equal 1 "$JOBS_UPDATE_FAILURE_COUNT" || return 1
+  [[ "${JOBS_UPDATE_FAILED_DESCRIPTIONS[1]}" == *codex* ]]
+)
 # 全局和 Python 自检共享同一成功索引，避免再次裸 brew update。
 test_python_reuses_index() {
   jobs_update_run_brew_update "$JOBS_HOMEBREW_BIN" || return 1
   _jobs_python_update_brew_once || return 1
   assert_equal 1 "$(<"$TEST_ROOT/attempt")"
 }
+# 真实 Git 在隔离目录读取本轮映射。两份仓库使用同一 URL，证明映射不会影响 tap。
+prepare_git_fixture() {
+  export MOCK_GIT_REPO="$TEST_ROOT/模拟 Brew $1"
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=jobs.existing GIT_CONFIG_VALUE_0=preserved
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  unset HOMEBREW_GIT_PATH GIT_EXECUTABLE GIT_CONFIG_PARAMETERS GIT_DIR GIT_WORK_TREE
+  /bin/mkdir -p "$MOCK_GIT_REPO/bin" "$MOCK_GIT_REPO/tap" || return 1
+  JOBS_HOMEBREW_BIN="$MOCK_GIT_REPO/bin/brew"
+  /bin/cp "$TEST_ROOT/bin/brew" "$JOBS_HOMEBREW_BIN" || return 1
+  local dir
+  for dir in "$MOCK_GIT_REPO" "$MOCK_GIT_REPO/tap"; do
+    /usr/bin/git -C "$dir" init -q || return 1
+    /usr/bin/git -C "$dir" remote add origin https://github.com/Homebrew/brew || return 1
+  done
+  : > "$TEST_ROOT/git-routes"
+  : > "$TEST_ROOT/git-existing"
+  : > "$TEST_ROOT/tap-routes"
+  : > "$TEST_ROOT/git-probes"
+  function jobs_update_brew_git_probe() {
+    print -r -- "$1" >> "$TEST_ROOT/git-probes"
+    if [[ -n "${MOCK_GIT_CANCEL:-}" ]]; then return 130; fi
+    [[ "$1" != "${MOCK_GIT_UNAVAILABLE:-}" ]]
+  }
+}
+test_brew_git_mainland() (
+  prepare_git_fixture cn || return 1
+  export MOCK_REGION=CN MOCK_TUNA=500000 MOCK_USTC=330000 MOCK_BREW_MODE=recover
+  jobs_update_run_brew_update "$JOBS_HOMEBREW_BIN" || return 1
+  assert_equal $'https://mirrors.tuna.tsinghua.edu.cn/git/homebrew/brew.git\nhttps://mirrors.ustc.edu.cn/brew.git' "$(<"$TEST_ROOT/git-routes")" || return 1
+  assert_equal $'preserved\npreserved' "$(<"$TEST_ROOT/git-existing")" || return 1
+  assert_equal $'https://github.com/Homebrew/brew\nhttps://github.com/Homebrew/brew' "$(<"$TEST_ROOT/tap-routes")" || return 1
+  assert_equal https://github.com/Homebrew/brew "$(/usr/bin/git -C "$MOCK_GIT_REPO" remote get-url origin)" || return 1
+  local cfg="$JOBS_UPDATE_BREW_GIT_CONFIG"
+  [[ -s "$cfg" && "$GIT_CONFIG_COUNT" == 1 ]] || return 1
+  jobs_update_cleanup_network_strategy
+  [[ ! -e "$cfg" ]]
+)
+test_brew_git_overseas() (
+  prepare_git_fixture direct || return 1
+  export MOCK_REGION=US MOCK_TUNA=0 MOCK_USTC=0 MOCK_BREW_MODE=recover
+  jobs_update_run_brew_update "$JOBS_HOMEBREW_BIN" || return 1
+  assert_equal $'https://github.com/Homebrew/brew\nhttps://github.com/Homebrew/brew' "$(<"$TEST_ROOT/git-routes")" || return 1
+  ! /usr/bin/grep -Fq mirrors "$TEST_ROOT/git-probes" || return 1
+  /usr/bin/grep -Fq 'version = HTTP/1.1' "$JOBS_UPDATE_BREW_GIT_CONFIG" || return 1
+  jobs_update_cleanup_network_strategy
+)
+test_brew_git_unreachable() (
+  prepare_git_fixture fallback || return 1
+  export MOCK_GIT_UNAVAILABLE=https://github.com/Homebrew/brew MOCK_REGION=US
+  jobs_update_run_brew_update "$JOBS_HOMEBREW_BIN" || return 1
+  assert_equal 'https://github.com/Homebrew/brew' "$(<"$TEST_ROOT/git-routes")" || return 1
+  assert_equal 'https://github.com/Homebrew/brew' "$(<"$TEST_ROOT/git-probes")" || return 1
+  assert_equal 1 "$(<"$TEST_ROOT/attempt")" || return 1
+  jobs_update_cleanup_network_strategy
+)
+# 新版 Homebrew 筛掉 GIT_*。只留下白名单变量，验证工具内部仍能解析本体与 tap 的不同地址。
+test_brew_git_filtered() (
+  prepare_git_fixture filtered || return 1
+  export MOCK_REGION=CN MOCK_USTC=500000
+  unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_PARAMETERS GIT_CONFIG_NOSYSTEM XDG_CONFIG_HOME
+  export HOME="$MOCK_GIT_REPO/用户目录"
+  /bin/mkdir -p "$HOME/.homebrew" || return 1
+  /usr/bin/git config --file "$HOME/.gitconfig" jobs.original retained || return 1
+  /bin/cat > "$JOBS_HOMEBREW_BIN" <<'FILTERED'
+#!/bin/zsh
+if [[ "$1" == --prefix ]]; then print -r -- "$MOCK_ROOT/prefix"; exit 0; fi
+FILTERED_ENV=("HOME=$HOME" "HOMEBREW_CACHE=$HOMEBREW_CACHE" "HOMEBREW_LOGS=$HOMEBREW_LOGS")
+exec /usr/bin/env -i "${FILTERED_ENV[@]}" /bin/zsh -f "$MOCK_GIT_REPO/check.zsh" "$MOCK_GIT_REPO"
+FILTERED
+  /bin/cat > "$MOCK_GIT_REPO/check.zsh" <<'CHECK'
+cd "$1" || exit 1
+[[ ! -v GIT_CONFIG_COUNT && ! -v GIT_EXECUTABLE ]] || exit 2
+[[ "$(/usr/bin/git remote get-url origin)" == https://mirrors.ustc.edu.cn/brew.git ]] || exit 3
+[[ "$(/usr/bin/git config --local --get remote.origin.url)" == https://github.com/Homebrew/brew ]] || exit 4
+[[ "$(/usr/bin/git -C tap remote get-url origin)" == https://github.com/Homebrew/brew ]] || exit 5
+[[ "$(/usr/bin/git config --get jobs.original)" == retained ]] || exit 6
+[[ "$(/usr/bin/git config --get http.lowSpeedLimit)" == 65536 ]] || exit 7
+[[ "$(/usr/bin/git config --get http.lowSpeedTime)" == 20 ]] || exit 8
+[[ -d "$HOME/.homebrew" && "$HOMEBREW_CACHE" != "$HOME"/* && "$HOMEBREW_LOGS" != "$HOME"/* ]] || exit 9
+CHECK
+  jobs_update_run_brew_update "$JOBS_HOMEBREW_BIN" || return 1
+  local scratch="${JOBS_UPDATE_BREW_GIT_CONFIG:h}"
+  jobs_update_cleanup_network_strategy
+  [[ ! -e "$scratch" && -d "$HOME/.homebrew" && "$(/usr/bin/git -C "$MOCK_GIT_REPO" remote get-url origin)" == https://github.com/Homebrew/brew ]]
+)
+test_brew_git_custom() (
+  prepare_git_fixture custom || return 1
+  export MOCK_REGION=CN MOCK_TUNA=500000
+  /usr/bin/git -C "$MOCK_GIT_REPO" remote set-url origin https://example.invalid/brew || return 1
+  jobs_update_run_brew_update "$JOBS_HOMEBREW_BIN" || return 1
+  assert_equal https://example.invalid/brew "$(<"$TEST_ROOT/git-routes")" || return 1
+  [[ ! -s "$TEST_ROOT/git-probes" ]] || return 1
+  jobs_update_cleanup_network_strategy
+)
+test_brew_git_cancel() (
+  prepare_git_fixture cancel || return 1
+  export MOCK_GIT_CANCEL=1
+  local rc=0
+  jobs_update_run_brew_adaptive_cmd fixture plain "$JOBS_HOMEBREW_BIN" update || rc=$?
+  [[ "$rc" == 130 && ! -s "$TEST_ROOT/git-routes" ]] || return 1
+  jobs_update_cleanup_network_strategy
+)
 # Homebrew update 的 Shell Git 必须实际指向入口，并且不向父环境泄漏。
 test_update_git_wrapper() {
   local expected_wrapper="${SCRIPT_DIR:h}/_lib/jobs_git_network_strategy/bin/git"
@@ -918,7 +1454,9 @@ test_api_fallback_recovers() {
 test_no_cleanup_after_failure() {
   export MOCK_BREW_MODE=upgrade-failure
   jobs_update_homebrew && return 1
-  /usr/bin/grep -Fxq upgrade "$TEST_ROOT/calls" || return 1
+  /usr/bin/grep -Fxq 'upgrade --formula' "$TEST_ROOT/calls" || return 1
+  /usr/bin/grep -Fxq 'upgrade --cask extra-app' "$TEST_ROOT/calls" || return 1
+  ! /usr/bin/grep -Fxq upgrade "$TEST_ROOT/calls" || return 1
   /usr/bin/grep -Fxq doctor "$TEST_ROOT/calls" || return 1
   ! /usr/bin/grep -Fxq cleanup "$TEST_ROOT/calls"
 }
@@ -947,13 +1485,59 @@ test_restore_curlrc() {
     esac
   done
 }
+# 受管项不得被全量升级提前覆盖，额外项按名称交给同一套下载保护。
+test_cask_disjoint_targets() (
+  export MOCK_INVENTORY='{"casks":[{"name":"motrix"},{"name":"flutter"},{"name":"extra-app"},{"name":"other@2"},{"name":"extra-app"},{"name":"trex","pinned":true}]}'
+  jobs_update_run_brew_cask_upgrade || return 1
+  assert_equal 'upgrade --cask extra-app other@2' "$(<"$TEST_ROOT/calls")" || return 1
+  [[ "${JOBS_UPDATE_PINNED_CASKS[trex]:-}" == 1 ]] && assert_equal 0 "$JOBS_UPDATE_BLOCKING_SKIP_COUNT"
+)
+test_cask_empty_and_bad_list() (
+  local json rc
+  for json in '{"casks":[]}' '{"casks":[{"name":"flutter"},{"name":"motrix"}]}'; do
+    export MOCK_INVENTORY="$json"
+    jobs_update_run_brew_cask_upgrade || return 1
+  done
+  for json in '{}' '{"casks":[{"name":"extra-app"},{"name":"--force"}]}' '{"casks":[{"name":"ok","pinned":"false"}]}'; do
+    export MOCK_INVENTORY="$json"
+    if jobs_update_run_brew_cask_upgrade; then return 1; fi
+  done
+  export MOCK_INVENTORY_RC=23 MOCK_INVENTORY='{"casks":[{"name":"extra-app"}]}'
+  rc=0
+  jobs_update_run_brew_cask_upgrade || rc=$?
+  [[ "$rc" == 23 && ! -s "$TEST_ROOT/calls" && "$JOBS_UPDATE_FAILURE_COUNT" == 4 ]]
+)
+# 重放批量列出 Motrix，逐项完成或失败两种结果，同时核对最终状态与缓存。
+test_cask_final_result() (
+  local -a BREW_CASKS=(motrix)
+  local result=0 expected=0
+  function jobs_update_run_brew_update() { return 0; }
+  function jobs_update_brew_cask_one() {
+    [[ "$1" == motrix ]] || return 99
+    print -r -- "single $1" >> "$TEST_ROOT/calls"
+    return "$expected"
+  }
+  for expected in 0 1; do
+    reset_fixture
+    export MOCK_INVENTORY='{"casks":[{"name":"motrix","pinned":false}]}'
+    jobs_update_run_selected_step 'Homebrew 更新' jobs_update_homebrew
+    jobs_update_run_selected_step '逐项更新' jobs_update_brew_casks
+    result=0
+    jobs_update_print_summary 2 || result=$?
+    [[ "$result" == "$expected" && "$JOBS_UPDATE_FAILURE_COUNT" == "$expected" ]] || return 1
+    ! /usr/bin/grep -q '^upgrade --cask' "$TEST_ROOT/calls" || return 1
+    assert_equal 1 "$(/usr/bin/grep -Fxc 'single motrix' "$TEST_ROOT/calls")" || return 1
+    assert_equal "$(( 1 - expected ))" "$(/usr/bin/grep -Fxc cleanup "$TEST_ROOT/calls")" || return 1
+  done
+)
 # 独立记录各场景，失败时展示被测日志。
 run_tests() {
   export JOBS_MAC_ENV_SOURCE_MODE=1
   source "${JOBS_UPDATE_TEST_SCRIPT:-${TEST_SCRIPT_DIR:h}/【MacOS】update.command}" || return 1
+  functions -c jobs_brew_object original_brew_object || return 1
   install_safe_wrappers
   local name
-  for name in test_stall_guard test_recovered_retry test_offline_bounded test_permission_no_retry test_certificate_no_retry test_log_write_failure test_masked_download_failure test_python_reuses_index test_update_git_wrapper test_preserve_explicit_git test_lock_release_recovers test_lock_timeout_preserves_owner test_repeated_lock_is_bounded test_manual_app_current test_manual_app_current_with_separate_build test_manual_app_version_mismatch test_manual_app_invalid_metadata test_cask_not_applicable test_cask_disabled_plain_fallback test_cask_retains_real_failures test_failed_index_stops_downstream test_api_fallback_recovers test_no_cleanup_after_failure test_restore_curlrc; do
+  for name in test_bottle_target test_private_tap_and_dry_run test_region_response test_region_routes test_slow_routes test_pinned_routes test_stall_guard test_recovered_retry test_offline_bounded test_cask_missing_authorization test_permission_no_retry test_certificate_no_retry test_log_write_failure test_masked_download_failure test_resource_recover test_resource_unresolved test_resource_stop test_cask_actual_package test_cask_overseas test_cask_non_cn_offline test_non_cn_sources test_cask_real_fallback test_cask_fail_closed test_cask_protected_inputs test_cask_no_slow_final test_cask_lock_and_race test_cask_api_cancel test_cask_batch_recover test_cask_batch_fallback test_cask_disjoint_targets test_cask_empty_and_bad_list test_cask_final_result test_python_reuses_index test_update_git_wrapper test_preserve_explicit_git test_brew_git_mainland test_brew_git_overseas test_brew_git_unreachable test_brew_git_filtered test_brew_git_custom test_brew_git_cancel test_lock_release_recovers test_lock_timeout_preserves_owner test_repeated_lock_is_bounded test_manual_app_current test_manual_app_current_with_separate_build test_manual_app_version_mismatch test_manual_app_invalid_metadata test_cask_not_applicable test_cask_disabled_plain_fallback test_cask_retains_real_failures test_failed_index_stops_downstream test_api_fallback_recovers test_no_cleanup_after_failure test_restore_curlrc; do
     reset_fixture
     if "$name" > "$TEST_ROOT/output" 2>&1; then
       (( TEST_PASSED += 1 ))

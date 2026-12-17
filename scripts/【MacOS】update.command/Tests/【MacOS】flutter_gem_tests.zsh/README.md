@@ -26,6 +26,8 @@
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、验证边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
+运行时在临时 Git 仓库中核对本地锁文件、暂存内容、Cask 保护和预检后发生冲突时的退出码。默认测试终端入口，设置 `JOBS_UPDATE_TEST_SCRIPT` 为 Finder 更新脚本的绝对路径可复用同一套回归。Flutter、Homebrew 和 Gem 使用替身。
+
 在本目录只读检查原生语法：
 
 ```shell

@@ -553,6 +553,7 @@ export JOBS_MAC_ENV_SOURCE_MODE=1
 source "$ENTRY_TEST_SCRIPT" || exit 97
 unset JOBS_MAC_ENV_SOURCE_MODE
 LOG_FILE="$ENTRY_TEST_CASE/log"
+export JOBS_DOWNLOAD_REGION=unknown
 function sudo() {
   print -r -- "sudo|$*" >> "$ENTRY_TEST_CASE/sudo-calls"
   if [[ "$*" == '-n -v' ]]; then
@@ -575,6 +576,21 @@ if [[ "${ENTRY_TEST_MODE:-stub}" == auth ]]; then
   function update() {
     [[ -z "$JOBS_UPDATE_SUDO_KEEPALIVE_PID" ]] || print -r -- "$JOBS_UPDATE_SUDO_KEEPALIVE_PID" > "$ENTRY_TEST_CASE/keepalive"
     jobs_update_run_sudo_cmd '假管理员任务' fixture-command
+  }
+elif [[ "${ENTRY_TEST_MODE:-stub}" == brew-auth ]]; then
+  function jobs_update_write_brew_curlrc() { return 0; }
+  function update() {
+    local JOBS_UPDATE_ROUTE=pinned JOBS_UPDATE_LAST_BREW_OUTPUT_FILE="$ENTRY_TEST_CASE/attempt"
+    local -aU JOBS_UPDATE_BREW_DOWNLOADS=()
+    local binary="$ENTRY_TEST_CASE/brew" rc=0
+    [[ -x "$binary" ]] || return 99
+    jobs_update_run_brew_network_attempt '模拟安装' plain 自动 adaptive "$binary" upgrade --cask jdownloader || rc=$?
+    [[ "$SUDO_ASKPASS" == /usr/bin/false ]] || return 91
+    jobs_update_run_sudo_cmd '假管理员任务' fixture-command || return 92
+    (( rc == 0 )) || return "$rc"
+    jobs_update_execute_logged '模拟回退' plain "$binary" install mock || return 93
+    jobs_update_execute_logged '只读检查' plain "$binary" list || return 94
+    [[ "$SUDO_ASKPASS" == /usr/bin/false ]]
   }
 elif [[ "${ENTRY_TEST_MODE:-stub}" == flow ]]; then
   function dart() { return 96; }
@@ -608,8 +624,57 @@ elif [[ "${ENTRY_TEST_MODE:-stub}" == signal ]]; then
 else
   function jobs_update_main() {
     print -r -- called >> "$ENTRY_TEST_CASE/calls"
+    if [[ "$ENTRY_TEST_MODE" == interrupt_progress ]]; then
+      trap 'print -r -- 130 > "$ENTRY_TEST_CASE/result"; jobs_update_abort_run 130' INT
+      { print -r -- 'Downloading 5 MiB / 10 MiB'; /bin/sleep 5; } |
+        jobs_update_log_stream "$ENTRY_TEST_CASE/command-output" brew ipv6
+      return 99
+    fi
+    if [[ "$ENTRY_TEST_MODE" == artifact ]]; then
+      local JOBS_UPDATE_ARTIFACT_NAME=fixture JOBS_UPDATE_ARTIFACT_BYTES=4194304
+      local JOBS_UPDATE_ARTIFACT_FILE="$ENTRY_TEST_CASE/已下载 部分.incomplete"
+      local HOMEBREW_CACHE="$ENTRY_TEST_CASE/缓存"
+      /bin/mkdir -p "$HOMEBREW_CACHE/downloads" || return 1
+      /usr/sbin/mkfile -n 1m "$JOBS_UPDATE_ARTIFACT_FILE" || return 1
+      COLUMNS=88
+      # 静默下载的标准流始终为空，并行写入共享缓存不应混进本次进度。
+      {
+        /bin/sleep 0.5
+        /usr/sbin/mkfile -n 19m "$HOMEBREW_CACHE/downloads/无关.incomplete"
+        /bin/dd if=/dev/zero bs=1048576 count=1 >> "$JOBS_UPDATE_ARTIFACT_FILE" 2>/dev/null
+        /bin/sleep 2
+      } | jobs_update_log_stream "$ENTRY_TEST_CASE/command-output" brew ipv4
+      return $?
+    fi
+    if [[ "$ENTRY_TEST_MODE" == progress ]]; then
+      export HOMEBREW_CACHE="$ENTRY_TEST_CASE/缓存"
+      mkdir -p "$HOMEBREW_CACHE/downloads" || return 1
+      local part="$HOMEBREW_CACHE/downloads/测试.incomplete"
+      COLUMNS=50
+      {
+        print -r -- '开始获取'
+        /bin/sleep 0.4
+        /usr/sbin/mkfile -n 3m "$part"
+        /bin/sleep 1.3
+        printf 'Downloading 3 MiB / 12 MiB\r'
+        /bin/sleep 0.6
+        printf 'Downloading 6 MiB / 12 MiB\r'
+        /bin/sleep 0.3
+        print -r -- 'Warning: download stalled at 50%'
+        print -r -- 'Error: Failed to download resource "mysql"'
+      } | jobs_update_log_stream "$ENTRY_TEST_CASE/command-output" brew ipv6
+      return $?
+    fi
     if [[ "${ENTRY_TEST_MODE:-stub}" == urls ]]; then
+      warn_echo '退出码：0，exit code: 17，命令返回 0；HTTP 200。'
       info_echo '来源（https://example.invalid/pkg?q=1&name=%E4%B8%AD），保存。'
+      (
+        function curl() { printf '%s\n' '{"name":"fixture"}' '200 80 65536 0.01'; }
+        JOBS_DOWNLOAD_REGION=CN
+        jobs_package_source https://example.invalid https://mirror.invalid sample || exit 1
+        [[ "$JOBS_PACKAGE_SOURCE" == https://mirror.invalid ]]
+      ) || return 1
+      info_echo '下载出口 unknown · https://example.invalid/route，参考 https://example.invalid/doc。'
       printf '%s\n' $'\033[35m外部 (https://example.invalid/wiki/(case)?tag=%28ok%29&mode=all), 后续 https://example.invalid/\033[33mnext?q=x+y。\033[0m' |
         jobs_update_log_stream "$ENTRY_TEST_CASE/command-output"
     else
@@ -676,6 +741,85 @@ finish_pty() {
   zpty -d "$TEST_PTY" 2>/dev/null || true
   TEST_PTY=''
 }
+# 同一条管道接收进度和诊断，终端刷新不得污染日志或命令结果。
+test_download_progress() {
+  export ENTRY_TEST_MODE=progress
+  [[ "$1" != plain ]] || export NO_COLOR=''
+  start_pty && finish_pty || return 1
+  [[ "$(< "$ENTRY_TEST_CASE/result")" == 0 ]] || return 1
+  local output_file
+  for output_file in "$ENTRY_TEST_CASE/log" "$ENTRY_TEST_CASE/command-output"; do
+    ! /usr/bin/grep -Eq $'[\e\r]' "$output_file" || return 1
+    /usr/bin/grep -Fxq 'Warning: download stalled at 50%' "$output_file" || return 1
+    /usr/bin/grep -Fxq 'Error: Failed to download resource "mysql"' "$output_file" || return 1
+  done
+  if [[ "$1" == plain ]]; then
+    [[ "$TEST_TRANSCRIPT" != *$'\e'* && "$TEST_TRANSCRIPT" != *'25%'* && "$TEST_TRANSCRIPT" == *'6 MiB / 12 MiB 50%'* ]]
+    return $?
+  fi
+  local frame
+  for frame in '|' '/' '-' '\'; do
+    [[ "$TEST_TRANSCRIPT" == *$'\r\e[2K\e[1;34m'*" $frame"$'\e[0m'* ]] || return 1
+  done
+  [[ "$TEST_TRANSCRIPT" == *'共享未完成缓存合计 3.0 MiB'* && "$TEST_TRANSCRIPT" != *'MiB/s'* &&
+     "$TEST_TRANSCRIPT" == *'3 MiB / 12 MiB 25%'* &&
+     "$TEST_TRANSCRIPT" == *'6 MiB / 12 MiB 50%'* &&
+     "$TEST_TRANSCRIPT" == *$'\r\e[2KWarning:'* &&
+     "$TEST_TRANSCRIPT" == *'Error: Failed to download resource "mysql"'* ]]
+}
+# 静默下载和停滞时也必须按文件刷新，不把初始已续传字节算作本轮速率。
+test_artifact_progress() {
+  export ENTRY_TEST_MODE=artifact
+  start_pty && finish_pty || return 1
+  [[ "$(< "$ENTRY_TEST_CASE/result")" == 0 && ! -s "$ENTRY_TEST_CASE/command-output" ]] || return 1
+  ! /usr/bin/grep -Eq $'[\e\r]' "$ENTRY_TEST_CASE/log" || return 1
+  [[ "$TEST_TRANSCRIPT" == *'fixture · 1.0 MiB / 4.0 MiB 25%'* &&
+     "$TEST_TRANSCRIPT" == *'B/s · 2.0 MiB / 4.0 MiB 50%'* &&
+     "$TEST_TRANSCRIPT" == *'fixture · 0 B/s · 2.0 MiB / 4.0 MiB 50% · 2 秒'* &&
+     "$TEST_TRANSCRIPT" != *'19.0 MiB'* && "$TEST_TRANSCRIPT" != *'Homebrew 共享未完成缓存合计 '* ]]
+}
+# 固定采样时刻核验两秒差值、总量不明、文件替换和截断，不依赖系统调度精度。
+test_artifact_samples() (
+  export JOBS_MAC_ENV_SOURCE_MODE=1
+  source "$ENTRY_TEST_SCRIPT" || return 1
+  emulate -L zsh
+  setopt extendedglob
+  zmodload -F zsh/stat b:zstat || return 1
+  local -A brew_sample=()
+  local JOBS_UPDATE_ARTIFACT_FILE="$ENTRY_TEST_CASE/fixture.incomplete"
+  local JOBS_UPDATE_ARTIFACT_NAME=fixture JOBS_UPDATE_ARTIFACT_BYTES=0 REPLY=''
+  jobs_update_homebrew_progress ipv4 0 100.0
+  [[ "$REPLY" == *'等待下载数据'* ]] || return 1
+  /usr/sbin/mkfile -n 1m "$JOBS_UPDATE_ARTIFACT_FILE" || return 1
+  jobs_update_homebrew_progress ipv4 1 101.125
+  [[ "$REPLY" != *'B/s'* && "$REPLY" != *'%'* ]] || return 1
+  /bin/dd if=/dev/zero bs=1024 count=24 >> "$JOBS_UPDATE_ARTIFACT_FILE" 2>/dev/null || return 1
+  jobs_update_homebrew_progress ipv4 3 103.125
+  [[ "$REPLY" == *'12.0 KiB/s'* && "$REPLY" != *'%'* ]] || return 1
+  JOBS_UPDATE_ARTIFACT_BYTES=1024
+  /usr/sbin/mkfile -n 3m "$ENTRY_TEST_CASE/new" || return 1
+  /bin/mv "$ENTRY_TEST_CASE/new" "$JOBS_UPDATE_ARTIFACT_FILE" || return 1
+  jobs_update_homebrew_progress ipv4 4 104.125
+  [[ "$REPLY" == *'3.0 MiB'* && "$REPLY" != *'B/s'* && "$REPLY" != *'%'* ]] || return 1
+  : > "$JOBS_UPDATE_ARTIFACT_FILE"
+  jobs_update_homebrew_progress ipv4 5 105.125
+  [[ "$REPLY" == *'0 B / 1.0 KiB 0%'* && "$REPLY" != *'B/s'* ]]
+)
+# 取消下载时，主流程的信号处理仍须生效。
+test_download_cancel() {
+  export ENTRY_TEST_MODE=interrupt_progress
+  TEST_PTY="entry-cancel-$TEST_COUNT"
+  zpty -b "$TEST_PTY" /bin/zsh "$TEST_ROOT/driver.zsh" || return 1
+  local attempt
+  for attempt in {1..150}; do
+    drain_pty
+    [[ "$TEST_TRANSCRIPT" == *'5 MiB / 10 MiB 50%'* ]] && break
+    /bin/sleep 0.02
+  done
+  [[ "$TEST_TRANSCRIPT" == *'5 MiB / 10 MiB 50%'* ]] || return 1
+  zpty -w -n "$TEST_PTY" $'\003' || return 1
+  finish_pty && [[ "$(< "$ENTRY_TEST_CASE/result")" == 130 ]]
+}
 # 帮助与参数错误必须保留旧日志并完全跳过业务。
 test_readonly_entry() {
   local expected="$1" result=0
@@ -722,6 +866,7 @@ test_terminal_colors() {
 test_url_records() {
   local native_line='外部 (https://example.invalid/wiki/(case)?tag=%28ok%29&mode=all), 后续 https://example.invalid/next?q=x+y。'
   /usr/bin/grep -Fxq 'ℹ 来源（https://example.invalid/pkg?q=1&name=%E4%B8%AD），保存。' "$ENTRY_TEST_CASE/log" &&
+    /usr/bin/grep -Fxq 'ℹ 下载出口 unknown · https://example.invalid/route，参考 https://example.invalid/doc。' "$ENTRY_TEST_CASE/log" &&
     /usr/bin/grep -Fxq "$native_line" "$ENTRY_TEST_CASE/log" &&
     [[ "$(< "$ENTRY_TEST_CASE/command-output")" == "$native_line" ]] &&
     ! /usr/bin/grep -q $'\033' "$ENTRY_TEST_CASE/log" "$ENTRY_TEST_CASE/command-output"
@@ -730,8 +875,12 @@ test_url_records() {
 test_terminal_urls() {
   export ENTRY_TEST_MODE=urls
   test_default_entry || return 1
+  [[ "$TEST_TRANSCRIPT" == *$'退出码：\033[1;32m0\033[0m\033[1;33m，exit code: \033[1;31m17\033[0m\033[1;33m，命令返回 \033[1;32m0\033[0m\033[1;33m；HTTP 200。'* ]] || return 1
+  /usr/bin/grep -Fq '退出码：0，exit code: 17，命令返回 0；HTTP 200。' "$ENTRY_TEST_CASE/log" || return 1
   [[ "$TEST_TRANSCRIPT" == *$'\033[1;34mℹ 来源（\033[32;4mhttps://example.invalid/pkg?q=1&name=%E4%B8%AD\033[0m\033[1;34m），保存。\033[0m'* ]] || return 1
   [[ "$TEST_TRANSCRIPT" == *$'\033[35m外部 (\033[32;4mhttps://example.invalid/wiki/(case)?tag=%28ok%29&mode=all\033[0m\033[35m), 后续 \033[32;4mhttps://example.invalid/\033[33m\033[32;4mnext?q=x+y\033[0m\033[35m\033[33m。\033[0m'* ]] || return 1
+  [[ "$TEST_TRANSCRIPT" == *$'下载出口 CN · \033[34;4mhttps://mirror.invalid\033[0m'* ]] || return 1
+  [[ "$TEST_TRANSCRIPT" == *$'下载出口 unknown · \033[34;4mhttps://example.invalid/route\033[0m\033[1;34m，参考 \033[32;4mhttps://example.invalid/doc\033[0m'* ]] || return 1
   test_url_records
 }
 # 禁用彩色的 TTY 及重定向输出都保留可阅读的 URL。
@@ -749,7 +898,9 @@ test_plain_urls() {
   if [[ "$1" != redirected ]]; then
     test_default_entry || return 1
   fi
-  [[ "$TEST_TRANSCRIPT" != *$'\033'* && "$TEST_TRANSCRIPT" == *'https://example.invalid/next?q=x+y。'* ]] &&
+  [[ "$TEST_TRANSCRIPT" == *'下载出口 CN · https://mirror.invalid'* ]] &&
+    [[ "$TEST_TRANSCRIPT" == *'下载出口 unknown · https://example.invalid/route，参考 https://example.invalid/doc。'* ]] &&
+    [[ "$TEST_TRANSCRIPT" != *$'\033'* && "$TEST_TRANSCRIPT" == *'https://example.invalid/next?q=x+y。'* ]] &&
     test_url_records
 }
 # NO_COLOR 关闭首屏与业务颜色，落盘也保持纯文本。
@@ -849,6 +1000,57 @@ test_initial_auth_once() {
   [[ "$(< "$ENTRY_TEST_CASE/sudo-calls")" == $'sudo|-n -v\nsudo|-v\nsudo|-n fixture-command' ]] || return 1
   ! kill -0 "$(< "$ENTRY_TEST_CASE/keepalive")" 2>/dev/null
 }
+# 假 Homebrew 直接与控制终端交互，只有测试用标记进入它，脚本不接收输入内容。
+test_brew_auth() {
+  local mode="$1" rc=0 i
+  export ENTRY_TEST_MODE=brew-auth ENTRY_TEST_AUTH=cached
+  /bin/cat > "$ENTRY_TEST_CASE/brew" <<'MOCK'
+#!/bin/zsh
+print -r -- "$1|${SUDO_ASKPASS-unset}" >> "$ENTRY_TEST_CASE/brew-env"
+[[ "$1" == upgrade ]] || exit 0
+if [[ "${SUDO_ASKPASS:-}" == /usr/bin/false ]]; then
+  print -u2 -r -- 'sudo: a password is required'
+  exit 1
+fi
+[[ ! -t 0 && -z "${SUDO_ASKPASS+x}" ]] || exit 93
+/bin/stty -echo </dev/tty || exit 94
+print -rn -- 'MOCK_BREW_AUTH' >/dev/tty
+IFS= read -r -t 5 answer </dev/tty
+/bin/stty echo </dev/tty
+print >/dev/tty
+[[ "$answer" == fixture-response ]] || exit 23
+MOCK
+  /bin/chmod 700 "$ENTRY_TEST_CASE/brew" || return 1
+  if [[ "$mode" == redirected ]]; then
+    /bin/zsh "$TEST_ROOT/driver.zsh" </dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || rc=$?
+    [[ "$rc" == 1 && "$(<"$ENTRY_TEST_CASE/brew-env")" == 'upgrade|/usr/bin/false' ]] || return 1
+  else
+    TEST_PTY="entry-brew-$TEST_COUNT"
+    zpty -b "$TEST_PTY" /bin/zsh "$TEST_ROOT/driver.zsh" || return 1
+    for i in {1..500}; do
+      drain_pty
+      [[ "$TEST_TRANSCRIPT" == *MOCK_BREW_AUTH* || -f "$ENTRY_TEST_CASE/result" ]] && break
+      /bin/sleep 0.02
+    done
+    [[ "$TEST_TRANSCRIPT" == *MOCK_BREW_AUTH* ]] || return 1
+    /bin/sleep 0.4
+    drain_pty
+    [[ "${TEST_TRANSCRIPT#*MOCK_BREW_AUTH}" != *$'\033[2K'* ]] || return 1
+    if [[ "$mode" == allow ]]; then
+      zpty -w "$TEST_PTY" fixture-response
+    else
+      zpty -w "$TEST_PTY" decline
+      rc=23
+    fi
+    finish_pty || return 1
+    [[ "$(<"$ENTRY_TEST_CASE/result")" == "$rc" && "$TEST_TRANSCRIPT" != *fixture-response* ]] || return 1
+    if [[ "$mode" == allow ]]; then
+      [[ "$(<"$ENTRY_TEST_CASE/brew-env")" == $'upgrade|unset\ninstall|unset\nlist|/usr/bin/false' ]] || return 1
+    fi
+  fi
+  [[ "$(<"$ENTRY_TEST_CASE/sudo-calls")" == $'sudo|-n -v\nsudo|-n fixture-command' ]] || return 1
+  ! /usr/bin/grep -Eq 'MOCK_BREW_AUTH|fixture-response' "$ENTRY_TEST_CASE/log" "$ENTRY_TEST_CASE/attempt"
+}
 # 实际主流程只为可选缓存修复等待输入，失败仍继续执行后续组。
 test_full_default_flow() {
   export ENTRY_TEST_MODE=flow ENTRY_TEST_AUTH=cached
@@ -938,8 +1140,13 @@ run_tests() {
     run_case '已安装短命令从环境目录加载私有库' test_installed_short_command
   fi
   run_case '默认TTY无需确认输入' test_default_entry
+  run_case '单行旋转、原生进度和错误分行' test_download_progress tty
+  run_case '禁色合并进度和纯文本日志' test_download_progress plain
+  run_case '静默下载独立计量、续传进度和停滞' test_artifact_progress
+  run_case '按实际时差计算文件速率、条件失效后重置' test_artifact_samples
+  run_case '下载中按 Ctrl+C 返回 130' test_download_cancel
   run_case '终端配色与纯文本日志' test_terminal_colors
-  run_case 'URL绿下划线、样式恢复及纯文本记录' test_terminal_urls
+  run_case '下载出口蓝下划线、普通URL绿下划线、样式恢复及纯文本记录' test_terminal_urls
   run_case '空 NO_COLOR 保留纯文本 URL' test_plain_urls no-color
   run_case 'TERM=dumb 保留纯文本 URL' test_plain_urls dumb
   run_case 'Sourcetree 保留纯文本 URL' test_plain_urls sourcetree
@@ -950,6 +1157,9 @@ run_tests() {
   run_case '缓存授权直接执行且结束停止保活' test_cached_auth_cleanup
   run_case '后台无授权不等待密码并报告未完成' test_background_auth_denied
   run_case '启动时一次授权后无交互执行' test_initial_auth_once
+  run_case '前台 Homebrew 按需授权，后续仅复用' test_brew_auth allow
+  run_case '前台拒绝授权保留命令退出码' test_brew_auth deny
+  run_case '无终端时不再询问授权' test_brew_auth redirected
   run_case 'TTY回车复用Pub缓存且失败续行不询问重试' test_full_default_flow enter
   run_case 'TTY输入字符先修复Pub缓存再更新' test_full_default_flow text
   run_case 'TTY空格属于非空输入' test_full_default_flow whitespace

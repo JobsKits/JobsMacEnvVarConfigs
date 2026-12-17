@@ -20,6 +20,8 @@
 
 供同工程入口 source 的函数模块；不独立安装、不新增确认，调用方负责授权与实际业务。实际解释器：系统 zsh；平台前缀不替代外部依赖要求。
 
+修复 Pub 管理的 FVM 时，`fixfvm` 通过同级 SDK 适配器核验 pub.dev 和 CFUG 发布记录，仅向本次 Dart 激活进程传递所选来源，保留显式 Pub 源与项目锁定。
+
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、目录与调用 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 [实际源码](<./【MacOS】jobs_flutter_lib.zsh>)与本说明在同名目录中；工程根目录、资源和测试基准从实际脚本位置解析，不依赖当前工作目录。终端可见 alias 保持原名称，内部实现文件按平台和角色包装。

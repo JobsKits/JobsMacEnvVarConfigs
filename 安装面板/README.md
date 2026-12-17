@@ -1,5 +1,7 @@
 # Jobs 环境配置管理面板
 
+![Platform MacOS](https://img.shields.io/badge/platform-MacOS-2563eb) ![Type Installer](https://img.shields.io/badge/type-Installer-475569)
+
 ![Jobs出品，必属精品](https://picsum.photos/1500/400)
 
 <!-- jobs-toc:start -->
@@ -51,7 +53,7 @@
 
 命令可按需单独勾选；所需的环境核心和公共运行支持由后端在同一轮准备。卸载使用整批选择保护仍被其它命令使用的公共文件，完整卸载按后端依赖次序执行。
 
-安装确认中的自动补齐针对环境部署所需的配置与公共脚本支持。已部署的命令在实际运行时体检并准备本次操作所需的工具，行为见 [list 功能菜单](../scripts/【MacOS】list.command/README.md)。只读目录、预览与卸载继续保持零依赖安装副作用。“更新开发环境（update）”的[桌面右键入口](../../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md)由 Finder 扩展面板独立安装／卸载；本面板部署 `update` 短命令，不将终端环境配置安装视为右键菜单已经注册。
+安装确认中的自动补齐针对环境部署所需的配置与公共脚本支持。已部署的命令在实际运行时体检并准备本次操作所需的工具，行为见 [list 功能菜单](../scripts/【MacOS】list.command/README.md)。只读目录、预览与卸载继续保持零依赖安装副作用。“更新开发环境（update）”的[桌面右键入口](../../../OS@Extension/MacOS@Extension/【MacOS】更新开发环境（update）/README.md)由 Finder 扩展面板独立安装／卸载；本面板部署 `update` 短命令，不将终端环境配置安装视为右键菜单已经注册。
 
 ## 三、<span id="lifecycle-logs">卸载、后台与日志</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 

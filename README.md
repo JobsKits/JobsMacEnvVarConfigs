@@ -1,5 +1,7 @@
 # 🌍 [**JobsMacEnvVarConfig**](https://github.com/JobsKits/JobsMacEnvVarConfig)
 
+![Platform MacOS](https://img.shields.io/badge/platform-MacOS-2563eb) ![Shell zsh](https://img.shields.io/badge/shell-zsh-0369a1)
+
 ![Jobs出品，必属精品](https://picsum.photos/1500/400)
 
 <!-- jobs-toc:start -->
@@ -73,30 +75,31 @@
   - [【MacOS】dq.command](#jobs-toc-heading-64)
   - [【MacOS】jdf.command](#jobs-toc-heading-65)
   - [【MacOS】download.command](#jobs-toc-heading-66)
-  - [【MacOS】to.command](#jobs-toc-heading-67)
-  - [【MacOS】gif.command](#jobs-toc-heading-68)
-  - [【MacOS】jrecord.command](#jobs-toc-heading-69)
-  - [【MacOS】m5c.command](#jobs-toc-heading-70)
-  - [【MacOS】split.command](#jobs-toc-heading-71)
-  - [【MacOS】merge.command](#jobs-toc-heading-72)
-  - [【MacOS】flat.command](#jobs-toc-heading-73)
-  - [【MacOS】decode.command](#jobs-toc-heading-74)
-  - [【MacOS】cor.command](#jobs-toc-heading-75)
-  - [【MacOS】ts.command](#jobs-toc-heading-76)
-  - [【MacOS】trs.command](#jobs-toc-heading-77)
-  - [【MacOS】tts.command](#jobs-toc-heading-78)
-  - [【MacOS】orc.command](#jobs-toc-heading-79)
-  - [【MacOS】simios.command](#jobs-toc-heading-80)
-  - [【MacOS】pods.command](#jobs-toc-heading-81)
-  - [【MacOS】repair\_gem\_extensions.command](#jobs-toc-heading-82)
-  - [【MacOS】cocoapods\_network\_tests.zsh/【MacOS】cocoapods\_network\_tests.zsh](#jobs-toc-heading-83)
-  - [【MacOS】update\_integration\_test.zsh/【MacOS】update\_integration\_test.zsh](#jobs-toc-heading-84)
-- [十三、启动提示与模块加载](#jobs-toc-heading-85)
-- [十四、命令菜单与媒体转换](#jobs-toc-heading-86)
-- [十五、clr：清空 Chrome 下载历史](#jobs-toc-heading-87)
+  - [download.cmd](#jobs-toc-heading-67)
+  - [【MacOS】to.command](#jobs-toc-heading-68)
+  - [【MacOS】gif.command](#jobs-toc-heading-69)
+  - [【MacOS】jrecord.command](#jobs-toc-heading-70)
+  - [【MacOS】m5c.command](#jobs-toc-heading-71)
+  - [【MacOS】split.command](#jobs-toc-heading-72)
+  - [【MacOS】merge.command](#jobs-toc-heading-73)
+  - [【MacOS】flat.command](#jobs-toc-heading-74)
+  - [【MacOS】decode.command](#jobs-toc-heading-75)
+  - [【MacOS】cor.command](#jobs-toc-heading-76)
+  - [【MacOS】ts.command](#jobs-toc-heading-77)
+  - [【MacOS】trs.command](#jobs-toc-heading-78)
+  - [【MacOS】tts.command](#jobs-toc-heading-79)
+  - [【MacOS】orc.command](#jobs-toc-heading-80)
+  - [【MacOS】simios.command](#jobs-toc-heading-81)
+  - [【MacOS】pods.command](#jobs-toc-heading-82)
+  - [【MacOS】repair\_gem\_extensions.command](#jobs-toc-heading-83)
+  - [【MacOS】cocoapods\_network\_tests.zsh/【MacOS】cocoapods\_network\_tests.zsh](#jobs-toc-heading-84)
+  - [【MacOS】update\_integration\_test.zsh/【MacOS】update\_integration\_test.zsh](#jobs-toc-heading-85)
+- [十三、启动提示与模块加载](#jobs-toc-heading-86)
+- [十四、命令菜单与媒体转换](#jobs-toc-heading-87)
+- [十五、clr：清空 Chrome 下载历史](#jobs-toc-heading-88)
 - [十六、分项安装与卸载](#selective-environment-manager)
-  - [【MacOS】环境管理后端.command](#jobs-toc-heading-89)
-  - [【MacOS】卸载终端环境.command](#jobs-toc-heading-90)
+  - [【MacOS】环境管理后端.command](#jobs-toc-heading-90)
+  - [【MacOS】卸载终端环境.command](#jobs-toc-heading-91)
 
 </details>
 <!-- jobs-toc:end -->
@@ -110,12 +113,12 @@
 
 | 功能类别 | 具体能力与入口 |
 | --- | --- |
-| 环境部署与工具维护 | [环境同步](./【MacOS】install.command/README.md)部署配置和短命令；[install](./scripts/【MacOS】install.command/README.md)多选安装依赖；[update](./scripts/【MacOS】update.command/README.md)无参数维护，与[桌面右键独立入口](../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md)共用 Dart Pub 缓存选择 |
+| 环境部署与工具维护 | [环境同步](./【MacOS】install.command/README.md)部署配置和短命令；[install](./scripts/【MacOS】install.command/README.md)多选安装依赖；[update](./scripts/【MacOS】update.command/README.md)无参数维护，与[桌面右键独立入口](../../OS@Extension/MacOS@Extension/【MacOS】更新开发环境（update）/README.md)共用 Dart Pub 缓存选择 |
 | 分项安装与反安装 | [图形管理面板](./安装面板/README.md)勾选配置和命令；[原生后端](./安装面板/【MacOS】环境管理后端.command/README.md)按收据部署与恢复；[终端多选卸载](./安装面板/【MacOS】卸载终端环境.command/README.md)保留终端操作方式 |
 | 配置与会话 | `a` / `b` / `config` 打开配置，`save` 重载，`rb` 重启 Shell，`shell` 选择登录 Shell，`list` 搜索并执行功能 |
 | Flutter / iOS 工程 | [frun](./scripts/【MacOS】frun.command/README.md) 进入备战状态，输入或拖入 Dart main 独立运行；项目目录选择、FVM 路由与诊断、JDK 17、构建前检查、APK / iOS 构建、模拟器运行时、本地 Pod 自检、Gem 原生扩展检查与修复 |
 | 文件与本机处理 | `zz` 解析替身与软链接，`x` 授权并执行文件，`m5c` 比较摘要，[jsplit](./scripts/【MacOS】split.command/README.md) 拆分文件，[jmerge](./scripts/【MacOS】merge.command/README.md) 校验分卷并还原，`dq` 处理所选目标隔离标记，`clean` 清理历史与约定的本机缓存 |
-| 媒体 | `download` 下载，`to` 及格式短命令转换，`gif` 录制终端 / 屏幕并生成媒体，[jrecord](./scripts/【MacOS】jrecord.command/README.md) 单选应用窗口录制，[jshot](./scripts/【MacOS】jshot.command/README.md) 接收浏览器地址或本地文件并保存整页 PNG |
+| 媒体 | [download](./scripts/【MacOS】download.command/README.md) 识别网页视频并按页归档，`to` 及格式短命令转换，`gif` 录制终端 / 屏幕并生成媒体，[jrecord](./scripts/【MacOS】jrecord.command/README.md) 单选应用窗口录制，[jshot](./scripts/【MacOS】jshot.command/README.md) 接收浏览器地址或本地文件并保存整页 PNG |
 | 文本与语音 | `flat` / `decode` URL 解码，`cor` 颜色互转及色块，`ts` 时间戳与时区，`trs` 系统翻译，`tts` 本地语音引擎选择、合成与播放，[orc](./scripts/【MacOS】orc.command/README.md) 离线 OCR，命令不区分大小写 |
 | 目录共享与浏览器 | `jdf` 使用 dufs + Caddy 临时共享目录。[内网穿透](./scripts/【MacOS】tunnel.command/README.md)将目录或本地 Web 服务暂时开放到公网。`clr` 通过本地 Chrome 扩展清空下载记录并保留下载文件 |
 | 开发索引与文档 | `codemap` 构建代码地图；独立 Markdown 过滤器维护本地目录标签与远端折叠目录 |
@@ -129,7 +132,7 @@
 - 统一管理 **Java**、**Android**、**Flutter**、**Node**、**Rust**、**Python**、**Ruby**、**Go** 等开发环境入口。
 - 让系统级 `~/.zshrc` 保持轻量，只负责加载 `~/.JobsMacEnv`。
 - 支持本机私有配置和公共配置分离。
-- `frun`：新终端输入 `frun`，再输入或拖入一个含 `main` 的 `.dart` 并回车，自动切换到所属 Flutter 工程运行该目标；结束后继续等待下一份源码。支持 `frun -d chrome 文件.dart`、`--dry-run` 和 Flutter 参数透传，详见[独立运行说明](./scripts/【MacOS】frun.command/README.md)。
+- `frun` 在新终端等待输入或拖入含 `main` 的 `.dart` 文件，运行后继续等待。Jobs 双 SDK 工程按设备自动选择官方 stable 或鸿蒙专版。支持 `frun -d chrome 文件.dart`、`--dry-run` 和 Flutter 参数透传，详见[独立运行说明](./scripts/【MacOS】frun.command/README.md)。
 - `codemap`：为当前目录或手工输入、拖入的一个或多个目录构建 [**CodeGraph**](https://github.com/colbymchenry/codegraph) 代码地图，详见 [使用说明](./scripts/【MacOS】codemap.command/README.md)。配置同步会注册此命令；引擎由独立安装器安装。
 - `orc`：通过 [**Indra OCR**](https://pypi.org/project/indra-ocr/) 识别图片和 PDF；`ORC`、`Orc` 等全部大小写组合等效。首次实际使用按需安装独立 Python 环境及依赖，模型首次获取后可离线识别，详见 [OCR 使用说明](./scripts/【MacOS】orc.command/README.md)。
 - [全局 Markdown 目录过滤器](./scripts/【MacOS】⚙️配置全局Markdown目录过滤器.command/README.md)：每台电脑一次，统一配置本地 `[toc]` 与暂存 / 远端折叠目录的双向转换。功能、入口、测试和转换副本均在本仓脚本包中；环境同步只复制脚本包，不自动写入 Git 配置。JobsGenesis 下载入口先完成递归拉取，再单独询问：回车才安装，输入任意字符后回车跳过；附加配置失败不影响拉取结果。
@@ -599,7 +602,7 @@ clean
 结果与范围如下。
 
 - 快速预览 Xcode 六组，可让 Xcode 与 iOS 模拟器保持打开。已关机设备及所选构建产物在复检后处理。
-- `clean --scan-developer` 只读预览开发构建产物及可重建依赖的路径和占用。交互运行时在对应阶段输入 `s` 后回车可进入选择。
+- `clean --scan-developer` 只读预览开发构建产物、可重建依赖及 npm 清理残留的路径和占用。交互运行时在对应阶段输入 `s` 后回车可进入选择。 含不可写的非空 `root` 目录时，核对路径后输入大写 `YES` 才使用 `sudo`。
 
 - 经常规阶段确认后清空当前用户标准 `~/.zsh_history`。
 - 顺带清空 macOS `~/.zsh_sessions/*.history`、`~/.zsh_sessions/*.historynew` 里残留的会话历史。
@@ -834,6 +837,7 @@ scripts/【MacOS】download.command/【MacOS】download.command
 用法：
 
 ```zsh
+download --current-tab "https://ducafecat.com/course/flutter-getx-starter-kit/0-introduction"
 download "https://www.youtube.com/shorts/xxxx?feature=share"
 download --backend auto "https://example.com/video"
 download --backend yt-dlp "https://example.com/video" -o "%(title)s.%(ext)s"
@@ -844,11 +848,15 @@ download --cobalt "https://example.com/video"
 行为：
 
 - 默认后端为 `auto`，先检查并调用 `yt-dlp`。
-- 自动检测 macOS 默认浏览器。
+- 单网址交互下载只需输入一次 `download "网址"`。每轮结束可直接粘贴下一条网址并回车，沿用首次选项。首次和后续的空白或无效网址都会触发重新询问。按 `Ctrl+C` 退出。
+- [Mac 与 Windows 用法](./scripts/【MacOS】download.command/README.md)支持网页和媒体直链。普通网页优先复用已获授权的同网址标签页，未匹配时可检查源码及后台浏览器的媒体请求，单个直接保存，多个按页面归入同一文件夹。可用 `-P` 指定保存目录，自定义 `-o` 时按模板输出。
+- 网页 HLS 视频默认无损转封装为 MP4。同页发现疑似测试用的微型无声片段时自动跳过，追加 `--extractor-args "generic:keep_short=1"` 可保留。
+- `--current-tab` 与旧参数 `--browser-login` 只读复用已打开的同网址标签页。可在 Chrome 打开 `chrome://inspect/#remote-debugging` 启用调试并允许本次连接。只有 `--new-browser-login` 或 `JOBS_DOWNLOAD_SCAN=fresh` 才打开独立登录窗口，`--no-browser-scan` 关闭扫描。动态扫描复用 Chrome、Edge 或 Chromium 和 yt-dlp 内的 `websockets.sync`。
+- 自动检测 macOS 默认浏览器。显式 Cookie 选项优先，仅用原页或独立登录时不自动导入。
 - 支持识别 Chrome、Chrome Canary、Edge、Firefox、Safari。
 - 调用 `yt-dlp --cookies-from-browser <browser> <url>` 下载。
 - 默认浏览器识别失败时，回退使用 `chrome`。
-- 如果 `yt-dlp` 失败，且已经配置 `JOBS_DOWNLOAD_COBALT_API`，自动切换到 [**cobalt**](https://github.com/imputnet/cobalt) API 兜底。
+- 单一网址普通失败且已配置 `JOBS_DOWNLOAD_COBALT_API` 时自动切换到 [**cobalt**](https://github.com/imputnet/cobalt) API 兜底。取消、已连接原页、仅使用原页、已分组和需要登录的任务均不切换。
 - `--backend cobalt` / `--cobalt` 可强制只使用 cobalt 后端。
 - cobalt `picker` 多图、多视频场景默认全部保存，减少交互卡壳。
 - 下载中按 `Ctrl+C` 停止。脚本删除本轮未完成的下载和分片，保留已完成的文件。
@@ -856,7 +864,7 @@ download --cobalt "https://example.com/video"
 依赖：
 
 ```zsh
-brew install yt-dlp
+brew install yt-dlp ffmpeg
 ```
 
 cobalt API 配置：
@@ -1579,15 +1587,23 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 
 ### <span id="jobs-toc-heading-66" data-jobs-toc="v2">[【MacOS】download.command](./scripts/【MacOS】download.command/【MacOS】download.command)</span><!-- jobs-toc:heading-end -->
 
-> **目的：** 下载指定媒体地址，并按配置在不同下载后端间处理失败。
+> **目的：** 从网页或媒体直链下载，单个直接保存，多个按页归档。
 
-* 阅读说明，取得媒体 URL、输出参数和后端选择。
+* 阅读说明，取得网页或媒体 URL、输出参数和后端选择。普通页面会检查播放器和动态请求。
 * 检查所需工具，默认使用 yt-dlp，可按参数读取浏览器 Cookies。
 * 执行下载并记录结果。
-  * yt-dlp 失败且已配置 cobalt API 时才自动回退；强制 cobalt 模式也必须提供可用 API 地址。
-* 输出保存位置或失败原因，供用户检查产物。
+  * 单一网址普通失败时可按配置回退 cobalt。手动登录、提示登录、已分组或取消时不自动回退。
+* 输出保存位置或失败原因。单网址交互下载可直接粘贴下一条网址，空白或无效时重新询问，按 `Ctrl+C` 退出。
 
-### <span id="jobs-toc-heading-67" data-jobs-toc="v2">[【MacOS】to.command](./scripts/【MacOS】to.command/【MacOS】to.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-67" data-jobs-toc="v2">[download.cmd](./scripts/【MacOS】download.command/【WindowsOS】download.ps1/download.cmd)</span><!-- jobs-toc:heading-end -->
+
+> **目的：** 通过 [Windows PowerShell 脚本](./scripts/【MacOS】download.command/【WindowsOS】download.ps1/【WindowsOS】download.ps1)在 Windows 下载网页视频。
+
+* 双击或传入网址，回车确认后检查本机 yt-dlp，缺少必要工具时用 WinGet 补齐。
+* 默认不读取日常浏览器 Cookie，`--current-tab` 和 `--browser-login` 均复用原标签页。扫描和归档规则见 [Windows 说明](./scripts/【MacOS】download.command/【WindowsOS】download.ps1/README.md)。
+* 下载结束后清理本轮暂存。单网址交互下载可继续粘贴下一条网址，空白或无效时重新询问。`Ctrl+C` 停止并保留已完成项目。
+
+### <span id="jobs-toc-heading-68" data-jobs-toc="v2">[【MacOS】to.command](./scripts/【MacOS】to.command/【MacOS】to.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 用 FFmpeg 将所选媒体转换为指定格式。
 
@@ -1597,7 +1613,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
   * 回车保留原文件名；目标重名时增加后缀，避免覆盖已有文件。
 * 输出每项转换结果与产物路径。
 
-### <span id="jobs-toc-heading-68" data-jobs-toc="v2">[【MacOS】gif.command](./scripts/【MacOS】gif.command/【MacOS】gif.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-69" data-jobs-toc="v2">[【MacOS】gif.command](./scripts/【MacOS】gif.command/【MacOS】gif.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 录制终端或全屏，并导出 GIF / MP4。
 
@@ -1607,7 +1623,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 * 开始终端或屏幕录制，按提示用 `Ctrl+C` 结束。
 * 转换并保存 GIF / MP4，输出录制文件和产物位置。
 
-### <span id="jobs-toc-heading-69" data-jobs-toc="v2">[【MacOS】jrecord.command](./scripts/【MacOS】jrecord.command/【MacOS】jrecord.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-70" data-jobs-toc="v2">[【MacOS】jrecord.command](./scripts/【MacOS】jrecord.command/【MacOS】jrecord.command)</span><!-- jobs-toc:heading-end -->
 
 > 运行 `jrecord`，从终端选择一个正在打开的应用窗口录制。
 
@@ -1617,7 +1633,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 - 默认无声音，按需选择系统音频；保存独立 MP4，已有输出不覆盖。按 Ctrl+C 停止并封装当前录制，失败如实保留诊断。
 - `--doctor` 只体检，`--prepare` 只准备环境；`--list`、`--window-id` 及录制参数见[功能说明](./scripts/【MacOS】jrecord.command/README.md)。环境同步只复制完整包和注册转发入口，不执行依赖安装、编译或录屏。
 
-### <span id="jobs-toc-heading-70" data-jobs-toc="v2">[【MacOS】m5c.command](./scripts/【MacOS】m5c.command/【MacOS】m5c.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-71" data-jobs-toc="v2">[【MacOS】m5c.command](./scripts/【MacOS】m5c.command/【MacOS】m5c.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 比较两个文件的 MD5 摘要，辅助检查内容是否相同。
 
@@ -1625,7 +1641,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 * 处理路径并确认两个目标都可读，选择本机可用 MD5 工具。
 * 计算并展示摘要，报告相同或不同；不改写原文件。
 
-### <span id="jobs-toc-heading-71" data-jobs-toc="v2">[【MacOS】split.command](./scripts/【MacOS】split.command/【MacOS】split.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-72" data-jobs-toc="v2">[【MacOS】split.command](./scripts/【MacOS】split.command/【MacOS】split.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 通过 `jsplit` 把文件拆成可由 `jmerge` 还原的分卷。
 
@@ -1634,7 +1650,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 - 在独占临时目录均摊生成 `原文件名@序号of总数`，核对大小与 SHA-256 后发布；已有分卷目录不覆盖。
 - 默认保留源文件，仅精确输入 `YES` 后删除；失败或中断保留源文件与待排查结果。
 
-### <span id="jobs-toc-heading-72" data-jobs-toc="v2">[【MacOS】merge.command](./scripts/【MacOS】merge.command/【MacOS】merge.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-73" data-jobs-toc="v2">[【MacOS】merge.command](./scripts/【MacOS】merge.command/【MacOS】merge.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 通过 `jmerge` 校验完整分卷组并按数字卷号还原文件。
 
@@ -1643,7 +1659,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 - 按数字卷号写入候选文件，核对大小、SHA-256 及分卷状态后发布；已有完整文件不覆盖。
 - 默认保留分卷，仅精确输入 `YES` 才删除本组合并过的分卷；不递归删除目录。
 
-### <span id="jobs-toc-heading-73" data-jobs-toc="v2">[【MacOS】flat.command](./scripts/【MacOS】flat.command/【MacOS】flat.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-74" data-jobs-toc="v2">[【MacOS】flat.command](./scripts/【MacOS】flat.command/【MacOS】flat.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 解码 URL 百分号编码，并复制解码结果。
 
@@ -1652,7 +1668,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
   * 使用 `--plus` 时额外把加号当作空格。
 * 显示结果并复制到剪贴板；交互模式可继续输入或退出。
 
-### <span id="jobs-toc-heading-74" data-jobs-toc="v2">[【MacOS】decode.command](./scripts/【MacOS】decode.command/【MacOS】decode.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-75" data-jobs-toc="v2">[【MacOS】decode.command](./scripts/【MacOS】decode.command/【MacOS】decode.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 交互式解码 URL 编码文本并复制结果。
 
@@ -1661,7 +1677,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 * 处理剪贴板和下一次输入。
   * 解码结果非空时自动复制；输入 `q` 结束。
 
-### <span id="jobs-toc-heading-75" data-jobs-toc="v2">[【MacOS】cor.command](./scripts/【MacOS】cor.command/【MacOS】cor.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-76" data-jobs-toc="v2">[【MacOS】cor.command](./scripts/【MacOS】cor.command/【MacOS】cor.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 把输入颜色转换为常用 HEX、RGB 和 RGBA 表达。
 
@@ -1670,7 +1686,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 * 输出各格式结果和终端色块。
   * 终端按能力使用真彩色或 256 色；非法输入给出提示，交互模式可继续或退出。
 
-### <span id="jobs-toc-heading-76" data-jobs-toc="v2">[【MacOS】ts.command](./scripts/【MacOS】ts.command/【MacOS】ts.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-77" data-jobs-toc="v2">[【MacOS】ts.command](./scripts/【MacOS】ts.command/【MacOS】ts.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 把不同精度的 Unix 时间戳转换为可读日期时间。
 
@@ -1679,7 +1695,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
   * 默认使用系统时区，也可通过可用的菜单选择其它时区。
 * 输出完整时间、星期和时区偏移；按 Esc 结束。
 
-### <span id="jobs-toc-heading-77" data-jobs-toc="v2">[【MacOS】trs.command](./scripts/【MacOS】trs.command/【MacOS】trs.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-78" data-jobs-toc="v2">[【MacOS】trs.command](./scripts/【MacOS】trs.command/【MacOS】trs.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 通过 macOS 原生翻译能力交互翻译文本。
 
@@ -1688,7 +1704,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
   * 单个空格进入设置；中文保持为固定的一侧。
 * 调用系统翻译并展示结果，可继续输入或退出。
 
-### <span id="jobs-toc-heading-78" data-jobs-toc="v2">[【MacOS】tts.command](./scripts/【MacOS】tts.command/【MacOS】tts.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-79" data-jobs-toc="v2">[【MacOS】tts.command](./scripts/【MacOS】tts.command/【MacOS】tts.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 选择本地语音引擎，将输入文本生成为可播放语音。
 
@@ -1699,7 +1715,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
   * Supertonic 的中文输入按脚本策略使用 macOS `say` 回退。
 * 显示生成和播放结果，可继续输入或结束。
 
-### <span id="jobs-toc-heading-79" data-jobs-toc="v2">[【MacOS】orc.command](./scripts/【MacOS】orc.command/【MacOS】orc.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-80" data-jobs-toc="v2">[【MacOS】orc.command](./scripts/【MacOS】orc.command/【MacOS】orc.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 在终端使用 Indra OCR 识别图片／PDF，工具和模型就绪后支持离线处理。
 
@@ -1709,7 +1725,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 - 将文件及原生 CLI 选项传给 Indra OCR，识别内容写到标准输出，提示与日志写到标准错误。
 - 保留第三方 CLI 的实际退出码；安装条件、输出格式、模型目录与离线限制见 [完整说明](./scripts/【MacOS】orc.command/README.md)。
 
-### <span id="jobs-toc-heading-80" data-jobs-toc="v2">[【MacOS】simios.command](./scripts/【MacOS】simios.command/【MacOS】simios.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-81" data-jobs-toc="v2">[【MacOS】simios.command](./scripts/【MacOS】simios.command/【MacOS】simios.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 检查 Xcode 环境并下载或补齐 iOS Simulator Runtime。
 
@@ -1719,7 +1735,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 * 列出现有运行时，再按选择使用 `xcodebuild` 下载 iOS 运行时。
 * 复查并汇总结果；此入口处理运行时准备，不构建业务 App。
 
-### <span id="jobs-toc-heading-81" data-jobs-toc="v2">[【MacOS】pods.command](./scripts/【MacOS】pods.command/【MacOS】pods.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-82" data-jobs-toc="v2">[【MacOS】pods.command](./scripts/【MacOS】pods.command/【MacOS】pods.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 逐项检查本地 Pod 的 podspec 校验及编译结果。
 
@@ -1728,7 +1744,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 * 在独立检查环境执行 lint / 编译，保存编译输出并显示结论。
 * 根据结果选择重试、下一个 Pod、更换根目录或退出。
 
-### <span id="jobs-toc-heading-82" data-jobs-toc="v2">[【MacOS】repair_gem_extensions.command](./scripts/【MacOS】repair_gem_extensions.command/【MacOS】repair_gem_extensions.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-83" data-jobs-toc="v2">[【MacOS】repair_gem_extensions.command](./scripts/【MacOS】repair_gem_extensions.command/【MacOS】repair_gem_extensions.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 检查或修复当前 CocoaPods Ruby 环境中缺失的原生 Gem 扩展。
 
@@ -1739,7 +1755,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 * 汇总每个目标的修复结果。
   * 构建或加载失败时恢复对应备份，不通过整体升级版本规避错误。
 
-### <span id="jobs-toc-heading-83" data-jobs-toc="v2">[【MacOS】cocoapods_network_tests.zsh/【MacOS】cocoapods_network_tests.zsh](./scripts/【MacOS】update.command/Tests/【MacOS】cocoapods_network_tests.zsh/【MacOS】cocoapods_network_tests.zsh)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-84" data-jobs-toc="v2">[【MacOS】cocoapods_network_tests.zsh/【MacOS】cocoapods_network_tests.zsh](./scripts/【MacOS】update.command/Tests/【MacOS】cocoapods_network_tests.zsh/【MacOS】cocoapods_network_tests.zsh)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 在隔离环境回归验证更新脚本的 CocoaPods 网络源选择。
 
@@ -1747,7 +1763,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 * 抽取更新脚本相关函数，验证源选择、对应缓存刷新、目录归属及失败处理。
 * 汇总断言，失败时返回非零状态，结束时清理本次临时文件和进程。
 
-### <span id="jobs-toc-heading-84" data-jobs-toc="v2">[【MacOS】update_integration_test.zsh/【MacOS】update_integration_test.zsh](./scripts/【MacOS】repair_gem_extensions.command/Tests/【MacOS】update_integration_test.zsh/【MacOS】update_integration_test.zsh)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-85" data-jobs-toc="v2">[【MacOS】update_integration_test.zsh/【MacOS】update_integration_test.zsh](./scripts/【MacOS】repair_gem_extensions.command/Tests/【MacOS】update_integration_test.zsh/【MacOS】update_integration_test.zsh)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 在隔离环境回归验证 Gem 修复与更新脚本的集成行为。
 
@@ -1755,7 +1771,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 * 验证修复顺序、错误传播、独立交互、颜色输出及终端条件。
 * 汇总断言，失败时返回非零状态，并清理本次临时资源。
 
-## <span id="jobs-toc-heading-85" data-jobs-toc="v2">十三、启动提示与模块加载 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+## <span id="jobs-toc-heading-86" data-jobs-toc="v2">十三、启动提示与模块加载 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 如果打开终端看到类似 `JobsMacEnv: Scripts 目录不存在` 或 `入口脚本缺失` 的提示，先检查用户环境中的 `Scripts/` 是否完整，再从本仓重新执行安装同步入口：
 
@@ -1775,7 +1791,7 @@ source ~/.zshrc
 - `【MacOS】flutter_project.command` 是函数模块；是否加载由 `USE_FVM` 控制，不生成独立 `flutter` 可执行包装。`【MacOS】install_jdk17.command` 可直接运行，不生成名为 `jdk17` 的短命令。
 - `clean` 的历史清理、失效 App 图标处理和 Homebrew 清理范围见其[独立说明](./scripts/【MacOS】clean.command/README.md)。运行自述内置于各脚本，README 不参与运行时加载。
 
-## <span id="jobs-toc-heading-86" data-jobs-toc="v2">十四、命令菜单与媒体转换 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+## <span id="jobs-toc-heading-87" data-jobs-toc="v2">十四、命令菜单与媒体转换 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 `list` 是可搜索的命令总菜单。展示内置自述并确认后进入 [**fzf**](https://github.com/junegunn/fzf)；`--plain` / `-p` 直接显示文字清单，依赖不可用或跳过安装时也回退为清单。菜单选择后执行相应功能，结束后可返回继续选择。完整入口见 [scripts/README.md](./scripts/README.md)，菜单参数和键位见 [list 说明](./scripts/【MacOS】list.command/README.md)。
 
@@ -1785,7 +1801,7 @@ source ~/.zshrc
 
 ---
 
-## <span id="jobs-toc-heading-87" data-jobs-toc="v2">十五、clr：清空 Chrome 下载历史 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+## <span id="jobs-toc-heading-88" data-jobs-toc="v2">十五、clr：清空 Chrome 下载历史 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 运行命令：
 
@@ -1817,7 +1833,7 @@ clr --install-extension
 
 卸载使用逐文件原件备份和安装后指纹：新建对象核验后移除，原有对象恢复原件。用户后来修改、未选依赖、未知共享引用、残缺收据和历史无收据安装均保留并报告未完成。若原终端安装已有环境，面板安装会备份当前状态，反安装恢复到这次面板安装之前；不能把它解释为能还原未知的更早系统原点。SDK、模型、用户数据、缓存、恢复材料和空目录保留。
 
-### <span id="jobs-toc-heading-89" data-jobs-toc="v2">[【MacOS】环境管理后端.command](./安装面板/【MacOS】环境管理后端.command/【MacOS】环境管理后端.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-90" data-jobs-toc="v2">[【MacOS】环境管理后端.command](./安装面板/【MacOS】环境管理后端.command/【MacOS】环境管理后端.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 以同一生命周期实现为图形面板、自动化和终端卸载提供按组件部署与恢复。
 
@@ -1827,7 +1843,7 @@ clr --install-extension
   - 卸载按反向依赖处理，失败后仍存活的配置或命令引用会保留共享模块。
 - 输出逐项事件、纯文本日志与真实退出码，备份及恢复材料位于用户资源库 `Application Support` 的 `JobsMacEnvManager`。
 
-### <span id="jobs-toc-heading-90" data-jobs-toc="v2">[【MacOS】卸载终端环境.command](./安装面板/【MacOS】卸载终端环境.command/【MacOS】卸载终端环境.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-91" data-jobs-toc="v2">[【MacOS】卸载终端环境.command](./安装面板/【MacOS】卸载终端环境.command/【MacOS】卸载终端环境.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 在保留终端安装方式的同时，提供可多选的终端反安装入口。
 

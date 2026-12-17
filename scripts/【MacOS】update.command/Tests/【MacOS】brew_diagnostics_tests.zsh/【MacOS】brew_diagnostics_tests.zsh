@@ -633,6 +633,7 @@ test_health_warnings() {
   assert_equal 2 "$JOBS_UPDATE_HEALTH_WARNING_COUNT" || return 1
   assert_equal 1 "$JOBS_UPDATE_COMMAND_COUNT" || return 1
   /usr/bin/grep -Fq 'codex-app' "$LOG_FILE" || return 1
+  /usr/bin/grep -Fq '检测到未链接的公式' "$LOG_FILE" || return 1
   /usr/bin/grep -Fq '2 项健康警告' "$LOG_FILE"
 }
 # 明确 Error、崩溃、异常退出或无诊断失败，均不能被警告分支吞掉。
@@ -693,7 +694,7 @@ test_homebrew_warnings() {
 # 逐项执行隔离场景，失败时展示被测输出。
 run_tests() {
   [[ -n "$TEST_ROOT" && -d "$TEST_ROOT/runtime" ]] || return 1
-  source "${TEST_SCRIPT_DIR:h:h}/【MacOS】update.command" || return 1
+  source "${JOBS_UPDATE_TEST_SCRIPT:-${TEST_SCRIPT_DIR:h:h}/【MacOS】update.command}" || return 1
   install_mock_commands
   local name
   for name in test_healthy_doctor test_health_warnings test_execution_failures test_log_write_failure test_go_task_formula test_general_formula test_missing_formula test_trust_failure test_homebrew_warnings; do

@@ -639,7 +639,7 @@ class JobsUpdateCocoaPodsProxyTest < Minitest::Test
         'GIT_CONFIG_COUNT' => '1', 'GIT_CONFIG_KEY_0' => 'http.https://private.invalid/.proxy',
         'GIT_CONFIG_VALUE_0' => 'http://private-proxy.invalid:18081',
         'JOBS_SPECS_PROBE_TIMEOUT' => '8', 'JOBS_SPECS_CONNECT_TIMEOUT' => '1', 'JOBS_SPECS_UPDATE_TIMEOUT' => '8',
-        'JOBS_SPECS_SOURCE' => 'auto'
+        'JOBS_SPECS_SOURCE' => 'auto', 'JOBS_DOWNLOAD_REGION' => 'unknown'
       ).merge!(options)
       stdout, stderr, status = Open3.capture3(environment, '/bin/zsh', runner, chdir: root)
       { stdout: stdout, stderr: stderr, status: status.exitstatus,

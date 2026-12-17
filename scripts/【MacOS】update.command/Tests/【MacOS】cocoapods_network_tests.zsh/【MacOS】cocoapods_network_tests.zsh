@@ -525,7 +525,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # <<< Jobs terminal style protection v1 <<<
 
 TEST_SCRIPT_DIR="${${(%):-%x}:A:h:h}"
-TEST_UPDATE_SCRIPT="${TEST_SCRIPT_DIR:h}/【MacOS】update.command"
+TEST_UPDATE_SCRIPT="${JOBS_UPDATE_TEST_SCRIPT:-${TEST_SCRIPT_DIR:h}/【MacOS】update.command}"
 TEST_ROOT=''
 TEST_PASSED=0
 TEST_FAILED=0
@@ -559,13 +559,14 @@ create_mock_commands() {
   /bin/cat > "$TEST_ROOT/bin/curl" <<'MOCK_CURL'
 #!/bin/zsh
 setopt NO_NOMATCH
-local target='' url='' argument candidate mode duration delay
+local target='' url='' argument candidate mode duration delay retry=0
 print -r -- "curl|${(j: :)@}" >> "$MOCK_ROOT/calls"
 while (( $# > 0 )); do
   argument="$1"
   shift
   case "$argument" in
     --output|-o) target="$1"; shift ;;
+    --http1.1) retry=1 ;;
     --connect-timeout|--max-time|--write-out|--header) shift ;;
     --head|-I) print -r -- 'HEAD request is forbidden' >&2; exit 97 ;;
     https://*) url="$argument" ;;
@@ -630,6 +631,16 @@ if [[ "$candidate" == git ]]; then
   delay="${MOCK_GIT_DELAY:-0}"
   [[ -f "$MOCK_ROOT/refresh-started" && "${MOCK_FALLBACK_GIT_MODE:-}" == fail ]] && mode=fail
 fi
+if [[ "$mode" == timeout-then-valid || "$mode" == hang-then-valid ]]; then
+  if (( retry )); then
+    [[ "${https_proxy-}" == "${MOCK_EXPECTED_PROXY-}" ]] || exit 93
+    mode=valid
+  elif [[ "$mode" == timeout-then-valid ]]; then
+    exit 28
+  else
+    mode=hang
+  fi
+fi
 if [[ "$mode" == hang ]]; then
   print -r -- "$$" >> "$MOCK_ROOT/processes"
   /bin/sleep 30 &
@@ -640,6 +651,7 @@ fi
 [[ "$delay" != 0 ]] && /bin/sleep "$delay"
 case "$mode" in
   fail) exit 28 ;;
+  cancel) exit 130 ;;
   html) print -r -- '<html>"name":"AFNetworking","version":"9.2.0"</html>' > "$target" ;;
   malformed) print -r -- '{"name":"AFNetworking","version":"9.2.0",' > "$target" ;;
   wrong-version) print -r -- '{"name":"AFNetworking","version":"9.0"}' > "$target" ;;
@@ -652,7 +664,8 @@ MOCK_CURL
   /bin/cat > "$TEST_ROOT/bin/git" <<'MOCK_GIT'
 #!/bin/zsh
 print -r -- "git|${(j: :)@}" >> "$MOCK_ROOT/calls"
-[[ "$*" == *'ls-remote --exit-code https://github.com/CocoaPods/Specs.git HEAD' ]] || exit 91
+[[ "$*" == *'ls-remote --exit-code https://github.com/CocoaPods/Specs.git HEAD' ||
+   "$*" == *'ls-remote --exit-code https://mirrors.tuna.tsinghua.edu.cn/git/CocoaPods/Specs.git HEAD' ]] || exit 91
 [[ "${GIT_TERMINAL_PROMPT:-}" == 0 && "${GIT_ASKPASS:-}" == /usr/bin/false && "${GCM_INTERACTIVE:-}" == never ]] || exit 90
 case "${MOCK_GIT_PROTOCOL:-valid}" in
   fail) exit 128 ;;
@@ -676,6 +689,9 @@ if [[ "$*" == 'repo list --no-ansi' ]]; then
 fi
 [[ "$1" == repo && ( "$2" == update || "$2" == add-cdn ) ]] || exit 89
 [[ "${GIT_TERMINAL_PROMPT:-}" == 0 && "${GIT_ASKPASS:-}" == /usr/bin/false && "${GCM_INTERACTIVE:-}" == never ]] || exit 88
+if [[ "$2" == update && -n "${MOCK_EXPECTED_PROXY+x}" && "${https_proxy-}" != "$MOCK_EXPECTED_PROXY" ]]; then
+  exit 93
+fi
 [[ "$2" == update ]] && : > "$MOCK_ROOT/refresh-started"
 if [[ "$2" == update && ( "${MOCK_POD_ERROR_REPO:-}" == "$3" || "${MOCK_POD_ERROR_REPO:-}" == '*' ) ]]; then
   print -r -- "${MOCK_POD_ERROR_TEXT:-}" >&2
@@ -780,6 +796,7 @@ install_safe_wrappers() {
 # 每个场景重新建立可控默认值，上一场景不能污染后续结果。
 reset_fixture() {
   terminate_mock_processes
+  unset MOCK_EXPECTED_PROXY
   export MOCK_CDN_MODE=valid MOCK_GIT_MODE=valid MOCK_CDN_TIME=1.0 MOCK_GIT_TIME=1.0
   export MOCK_CDN_DELAY=0 MOCK_GIT_DELAY=0 MOCK_PROBE_BARRIER=0 MOCK_GIT_PROTOCOL=valid
   export MOCK_API_MODE=valid MOCK_API_STATUS=200
@@ -790,7 +807,7 @@ reset_fixture() {
   unset MOCK_FIRST_REFRESH_RESULT MOCK_SECOND_REFRESH_RESULT
   export MOCK_BREW_PRESENT=1 MOCK_BREW_INSTALLED_RESULT=0 MOCK_BREW_UPGRADE_RESULT=0 MOCK_BREW_INDEX_RESULT=0 MOCK_BREW_PREFIX="$TEST_ROOT"
   export MOCK_GEM_PRESENT=1 MOCK_GEM_INSTALLED_RESULT=0 MOCK_GEM_UPDATE_RESULT=0 MOCK_GEM_HOME="$TEST_ROOT/gems"
-  export MOCK_POD_PRESENT=1 MOCK_SPECS_RESULT=0 JOBS_SPECS_SOURCE=auto
+  export MOCK_POD_PRESENT=1 MOCK_SPECS_RESULT=0 JOBS_SPECS_SOURCE=auto JOBS_DOWNLOAD_REGION=unknown
   export JOBS_SPECS_PROBE_TIMEOUT=8 JOBS_SPECS_CONNECT_TIMEOUT=2 JOBS_SPECS_UPDATE_TIMEOUT=8
   unset COCOAPODS_CDN_MAX_CONCURRENCY
   JOBS_UPDATE_COCOAPODS_BREW_UPDATED=0
@@ -1020,6 +1037,72 @@ test_completed_refresh_timer_stop_is_not_timeout() {
   [[ -f "$TEST_ROOT/timer-stop-exercised" ]] || return 1
   assert_no_probe_temp
 }
+# 登记镜像只描述本地已有仓库，不代表当前出口允许访问。
+register_tuna_fixture() {
+  print -r -- $'\npublic-mirror\n- Type: git\n- URL: https://mirrors.tuna.tsinghua.edu.cn/git/CocoaPods/Specs.git' >> "$TEST_ROOT/repos"
+}
+assert_no_tuna_access() {
+  assert_no_call 'mirrors.tuna.tsinghua.edu.cn' || return 1
+  assert_no_call 'pod|repo update public-mirror' || return 1
+  assert_no_call 'pod|repo remove'
+}
+test_registered_tuna_refresh() {
+  export JOBS_DOWNLOAD_REGION=CN
+  register_tuna_fixture
+  jobs_update_cocoapods_repos || return 1
+  assert_call 'pod|repo update public-mirror --verbose' || return 1
+  assert_no_call 'pod|repo add' || return 1
+  assert_no_call 'pod|repo update private-repo'
+}
+# 慢速、离线和未知地区均不能因已有清华缓存而访问大陆源。
+test_non_cn_slow_specs() {
+  register_tuna_fixture
+  export MOCK_CDN_TIME=5 MOCK_GIT_TIME=6
+  local region
+  for region in US HK TW unknown XX; do
+    : > "$TEST_ROOT/calls"
+    export JOBS_DOWNLOAD_REGION="$region"
+    jobs_update_cocoapods_repos || return 1
+    assert_call 'pod|repo update public-alias --verbose' || return 1
+    assert_no_tuna_access || return 1
+  done
+}
+test_non_cn_specs_offline() {
+  register_tuna_fixture
+  export JOBS_DOWNLOAD_REGION=GB MOCK_CDN_MODE=fail MOCK_GIT_MODE=fail
+  local result=0
+  jobs_update_cocoapods_repos || result=$?
+  assert_equal 1 "$result" || return 1
+  assert_no_call 'pod|repo update' || return 1
+  assert_no_call 'pod|repo add' || return 1
+  assert_no_tuna_access
+}
+test_unknown_specs_only_tuna() {
+  : > "$TEST_ROOT/repos"
+  register_tuna_fixture
+  unset JOBS_DOWNLOAD_REGION
+  function jobs_brew_region() { return 1; }
+  jobs_update_cocoapods_repos || return 1
+  assert_call 'pod|repo add-cdn jobs-public-cdn https://cdn.cocoapods.org/' || return 1
+  assert_call 'pod|repo update jobs-public-cdn --verbose' || return 1
+  assert_no_tuna_access
+}
+test_non_cn_registered_git_fallback() {
+  export JOBS_DOWNLOAD_REGION=JP
+  register_tuna_fixture
+  prepare_timeout_fallback_fixture
+  jobs_update_cocoapods_repos || return 1
+  assert_equal $'pod|repo update public-alias --verbose\npod|repo update backup-specs --verbose' \
+    "$(/usr/bin/grep '^pod|repo update ' "$TEST_ROOT/calls")" || return 1
+  assert_no_tuna_access
+}
+test_cn_pinned_public_source() {
+  export JOBS_DOWNLOAD_REGION=CN JOBS_SPECS_SOURCE=cdn
+  register_tuna_fixture
+  jobs_update_cocoapods_repos || return 1
+  assert_call 'pod|repo update public-alias --verbose' || return 1
+  assert_no_tuna_access
+}
 # 刷新使用 CocoaPods 清单中的自定义 CDN 别名，私源保持不动。
 test_cdn_alias_refresh() {
   jobs_update_cocoapods_repos || return 1
@@ -1074,9 +1157,60 @@ test_no_refresh_when_offline() {
   local result=0
   jobs_update_cocoapods_repos || result=$?
   assert_equal 1 "$result" || return 1
+  assert_equal 1 "$(/usr/bin/grep -c -- '--http1.1' "$TEST_ROOT/calls")" || return 1
+  /usr/bin/grep -Eq -- '--http1.1 .*--connect-timeout 2 --max-time 8' "$TEST_ROOT/calls" || return 1
   assert_no_call 'pod|repo update' || return 1
   assert_no_call 'pod|repo add' || return 1
   assert_no_call 'pod|repo remove'
+}
+# 模拟 CDN 返回 28、Git 整体挂起。保留代理，真正刷新成功后才算恢复。
+test_probe_retry_recovers_cdn() {
+  export JOBS_SPECS_PROBE_TIMEOUT=1 MOCK_CDN_MODE=timeout-then-valid MOCK_GIT_MODE=hang
+  export https_proxy='http://fixture.invalid:8090' MOCK_EXPECTED_PROXY='http://fixture.invalid:8090'
+  jobs_update_cocoapods_repos || return 1
+  assert_call 'pod|repo update public-alias --verbose' || return 1
+  /usr/bin/grep -Fxq -- 'repo update public-alias --verbose|2' "$TEST_ROOT/concurrency" || return 1
+  assert_equal 1 "$(/usr/bin/grep -c -- '--http1.1' "$TEST_ROOT/calls")" || return 1
+  assert_equal 0 "${+COCOAPODS_CDN_MAX_CONCURRENCY}" || return 1
+  assert_no_call 'pod|repo add' || return 1
+  assert_no_call 'pod|repo update private-repo' || return 1
+  assert_no_live_mock_processes && assert_no_probe_temp
+}
+# 已登记的 Git 超时后必须重新校验样本、HEAD 和 API。
+test_probe_retry_recovers_registered_git() {
+  export JOBS_SPECS_PROBE_TIMEOUT=1 MOCK_CDN_MODE=fail MOCK_GIT_MODE=hang-then-valid
+  export https_proxy='' MOCK_EXPECTED_PROXY=''
+  print -r -- $'\nbackup-specs\n- Type: git\n- URL: https://github.com/CocoaPods/Specs.git' >> "$TEST_ROOT/repos"
+  jobs_update_cocoapods_repos || return 1
+  assert_call 'pod|repo update backup-specs --verbose' || return 1
+  assert_equal api "$(< "$TEST_ROOT/api-probes")" || return 1
+  assert_no_call 'pod|repo update public-alias' || return 1
+  assert_no_live_mock_processes && assert_no_probe_temp
+}
+# 复测通过不掩盖实际刷新失败，显式值包括空值均保留。
+test_probe_retry_refresh_failure() {
+  export MOCK_CDN_MODE=timeout-then-valid MOCK_GIT_MODE=fail MOCK_POD_RESULT=7
+  unset JOBS_SPECS_CONNECT_TIMEOUT
+  export https_proxy='' MOCK_EXPECTED_PROXY='' COCOAPODS_CDN_MAX_CONCURRENCY=''
+  local result=0
+  jobs_update_cocoapods_repos || result=$?
+  assert_equal 7 "$result" || return 1
+  /usr/bin/grep -Fxq -- 'repo update public-alias --verbose|' "$TEST_ROOT/concurrency" || return 1
+  /usr/bin/grep -Eq -- '--http1.1 .*--connect-timeout 5 --max-time 8' "$TEST_ROOT/calls" || return 1
+  assert_no_probe_temp
+}
+# 取消、固定源、无效内容不会被当成自动模式的超时。
+test_probe_retry_respects_stop_and_pins() {
+  export MOCK_CDN_MODE=cancel MOCK_GIT_MODE=fail
+  local result=0
+  jobs_update_cocoapods_repos || result=$?
+  assert_equal 130 "$result" || return 1
+  export JOBS_SPECS_SOURCE=cdn MOCK_CDN_MODE=timeout-then-valid
+  assert_selection 1 '' || return 1
+  export JOBS_SPECS_SOURCE=auto MOCK_CDN_MODE=html MOCK_GIT_MODE=wrong-version
+  assert_selection 1 '' || return 1
+  assert_no_call '--http1.1' || return 1
+  assert_no_call 'pod|repo update'
 }
 # 仓库清单读取失败时停止，不能误以为没有源而新增。
 test_repo_list_failure() {
@@ -1517,6 +1651,12 @@ run_network_cases() {
   run_case 'Git 协议墙钟超时与子进程回收' test_git_protocol_timeout
   run_case '完成探测后停timer不得误写超时' test_completed_probe_timer_stop_is_not_timeout
   run_case '完成刷新后停timer不得误返124' test_completed_refresh_timer_stop_is_not_timeout
+  run_case '大陆复用已登记清华镜像，不修改私源' test_registered_tuna_refresh
+  run_case '海外或未知地区即使官方源慢也不探测清华' test_non_cn_slow_specs
+  run_case '海外官方源全失败时保留已有清华缓存且不探测' test_non_cn_specs_offline
+  run_case '地区识别失败且仅有清华源时独立登记官方 CDN' test_unknown_specs_only_tuna
+  run_case '海外真实刷新超时只回退到已登记 GitHub' test_non_cn_registered_git_fallback
+  run_case '大陆用户固定 CDN 时不访问已登记镜像' test_cn_pinned_public_source
   run_case '自定义 CDN 别名与私源保留' test_cdn_alias_refresh
   run_case '自定义 Git 别名与 URL 规范化' test_git_alias_refresh
   run_case '缺失 CDN 独立登记' test_add_missing_cdn
@@ -1524,6 +1664,10 @@ run_network_cases() {
   run_case '拒绝选项形式别名' test_unsafe_alias
   run_case 'Git 缓存缺失不冷克隆' test_missing_git_cache
   run_case '离线不触发刷新' test_no_refresh_when_offline
+  run_case '双候选超时后只复测可刷新的 CDN，代理保持不变' test_probe_retry_recovers_cdn
+  run_case '已登记 Git 候选整体超时后复测恢复' test_probe_retry_recovers_registered_git
+  run_case '复测成功后保留显式并发与实际刷新失败码' test_probe_retry_refresh_failure
+  run_case '取消、固定源及错误内容不复测' test_probe_retry_respects_stop_and_pins
   run_case '源清单失败不新增' test_repo_list_failure
   run_case '刷新失败传播' test_refresh_failure
   run_case 'CDN 默认并发8且不改父环境' test_cdn_refresh_concurrency_default

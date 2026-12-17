@@ -1,7 +1,7 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】update_audit_tests.zsh
-# - 核心用途：隔离验证配置写入、Python 管理边界与退出清理。
+# - 核心用途：隔离验证配置写入、npm 缓存、Python 管理边界与退出清理。
 # - 影响范围：仅使用私有临时文件和假命令，不更改 HOME 或真实用户配置。
 # - 运行提示：自动运行，不联网、不升级；Ctrl+C 可取消。
 
@@ -532,7 +532,7 @@ AUDIT_FAILED=0
 
 # 说明测试只模拟业务，不使用真实包管理器和用户配置。
 show_audit_intro() {
-  print -r -- '全脚本补充回归：配置、Python 与退出清理；仅私有夹具，不改 HOME、不联网、不升级。'
+  print -r -- '全脚本补充回归：配置、npm 缓存、Python 与退出清理；仅私有夹具，不改 HOME、不联网、不升级。'
 }
 # 仅清理当前测试创建的目录。
 cleanup_audit_tests() {
@@ -758,6 +758,117 @@ test_find_brew_health_failure() {
   audit_assert_equal 7 "$?" || return 1
   [[ -z "$candidate" ]] && audit_assert_call health-rejected
 }
+# 每项独立 HOME。包管理器、提权、网络与 Agent 配置全部经过同一组本地假命令。
+install_audit_npm_mocks() {
+  local tool
+  HOME="$(/usr/bin/mktemp -d "$AUDIT_ROOT/npm home.XXXXXXXX")" || return 1
+  export HOME AUDIT_NPM_CALLS="$AUDIT_ROOT/calls" JOBS_DOWNLOAD_REGION=CN
+  export PATH="$HOME/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  unset npm_config_cache NPM_CONFIG_CACHE JOBS_LIST_PARENT_MENU
+  unset npm_config_registry NPM_CONFIG_REGISTRY YARN_NPM_REGISTRY_SERVER COREPACK_NPM_REGISTRY NPM_TOKEN NODE_AUTH_TOKEN
+  export AUDIT_NPM_RESULT=0 AUDIT_NPM_CACHE="$HOME/.npm"
+  AUDIT_NPM_FALLBACK="$HOME/Library/Caches/JobsMacEnv/npm"
+  AUDIT_NPM_SHARD="$HOME/.npm/_cacache/content-v2/sha512/27/65"
+  /bin/mkdir -p "$HOME/bin" "$HOME/global/quicktype" "$AUDIT_NPM_SHARD" || return 1
+  /bin/chmod 0555 "$AUDIT_NPM_SHARD" || return 1
+  cd "$HOME" || return 1
+  /bin/cat > "$HOME/bin/mock" <<'MOCK_NPM'
+#!/bin/zsh -f
+case "${0:t}" in
+  npm)
+    case "$*" in
+      'config get cache') print -r -- "$AUDIT_NPM_CACHE" ;;
+      'config list'|'list -g @colbymchenry/codegraph --depth=0') exit 0 ;;
+      'root -g') print -r -- "$HOME/global" ;;
+      'install -g '*|'update -g '*)
+        print -r -- "npm|$*|${npm_config_cache-unset}|${NPM_CONFIG_CACHE-unset}|${npm_config_registry-unset}" >> "$AUDIT_NPM_CALLS"
+        if (( AUDIT_NPM_RESULT )); then
+          print -ru2 -- 'npm error code EEXIST'
+          print -ru2 -- "npm error EACCES: permission denied, mkdir '$HOME/.npm/_cacache/content-v2/sha512/27/65'"
+        fi
+        exit "$AUDIT_NPM_RESULT"
+        ;;
+      *) exit 97 ;;
+    esac
+    ;;
+  curl)
+    [[ "$*" == *'https://registry.npmmirror.com/'*'/latest' ]] || exit 96
+    print -rl -- '{"name":"fixture"}' '200 16384 262144 0.2'
+    ;;
+  sudo) print -r -- "sudo|$*" >> "$AUDIT_NPM_CALLS" ;;
+  *) print -r -- "unexpected|${0:t}|$*" >> "$AUDIT_NPM_CALLS"; exit 95 ;;
+esac
+MOCK_NPM
+  /bin/chmod 0700 "$HOME/bin/mock" || return 1
+  for tool in npm sudo curl node codegraph; do
+    /bin/ln -s mock "$HOME/bin/$tool" || return 1
+    [[ "$(command -v "$tool")" == "$HOME/bin/$tool" ]] || return 1
+  done
+}
+# 缓存分片异常不代表全局安装路径有问题，备用缓存和选源仅限本次命令。
+test_npm_writable_global_uses_user_cache() {
+  install_audit_npm_mocks || return 1
+  jobs_update_run_npm_global_cmd '更新 quicktype' quicktype update -g quicktype || return 1
+  audit_assert_equal "npm|update -g quicktype|$AUDIT_NPM_FALLBACK|unset|https://registry.npmmirror.com/" "$(< "$AUDIT_ROOT/calls")" || return 1
+  [[ -d "$AUDIT_NPM_FALLBACK" && -O "$AUDIT_NPM_FALLBACK" && ! -L "$AUDIT_NPM_FALLBACK" ]] || return 1
+  audit_assert_equal 555 "$(/usr/bin/stat -f %Lp "$AUDIT_NPM_SHARD")" || return 1
+  [[ -z "${npm_config_cache+x}${NPM_CONFIG_CACHE+x}${npm_config_registry+x}" ]] || return 1
+  ! /usr/bin/grep -Fq '全局包目录当前用户不可写' "$LOG_FILE"
+}
+# 显式缓存、显式空值与健康的默认缓存均不应触发切换。
+test_npm_respects_cache_settings() {
+  install_audit_npm_mocks || return 1
+  export npm_config_registry=https://fixture.invalid/
+  export npm_config_cache="$HOME/explicit cache"
+  jobs_npm_run quicktype npm update -g quicktype || return 1
+  audit_assert_call "npm|update -g quicktype|$HOME/explicit cache|unset|https://fixture.invalid/" || return 1
+  unset npm_config_cache
+  export NPM_CONFIG_CACHE=''
+  jobs_npm_run quicktype npm update -g quicktype || return 1
+  audit_assert_call 'npm|update -g quicktype|unset||https://fixture.invalid/' || return 1
+  unset NPM_CONFIG_CACHE
+  export AUDIT_NPM_CACHE="$HOME/custom from npmrc"
+  jobs_npm_run quicktype npm update -g quicktype || return 1
+  audit_assert_call 'npm|update -g quicktype|unset|unset|https://fixture.invalid/' || return 1
+  /bin/chmod 0755 "$AUDIT_NPM_SHARD" || return 1
+  export AUDIT_NPM_CACHE="$HOME/.npm"
+  jobs_npm_run quicktype npm install -g quicktype || return 1
+  audit_assert_call 'npm|install -g quicktype|unset|unset|https://fixture.invalid/' || return 1
+  [[ ! -e "$AUDIT_NPM_FALLBACK" ]] && audit_assert_no_call 'sudo|'
+}
+# 验证两种提权入口的参数。假 sudo 只记录命令，不执行载荷。
+test_npm_privileged_cache_isolated() {
+  install_audit_npm_mocks || return 1
+  export npm_config_registry=https://fixture.invalid/
+  jobs_npm_run quicktype sudo npm install -g quicktype || return 1
+  audit_assert_call 'sudo|-H npm install -g quicktype --cache=/var/root/.npm' || return 1
+  /bin/chmod 0555 "$HOME/global/quicktype" || return 1
+  jobs_update_run_npm_global_cmd '更新 quicktype' quicktype update -g quicktype || return 1
+  audit_assert_call 'sudo|-n -H npm update -g quicktype --cache=/var/root/.npm' || return 1
+  audit_assert_equal 2 "$(/usr/bin/awk 'END{print NR}' "$AUDIT_ROOT/calls")" || return 1
+  [[ ! -e "$AUDIT_NPM_FALLBACK" ]]
+}
+# 备用缓存不可用时直接返回失败，不跟随链接或执行安装。
+test_npm_rejects_unsafe_cache() {
+  install_audit_npm_mocks || return 1
+  /bin/mkdir -p "${AUDIT_NPM_FALLBACK:h}" || return 1
+  /bin/ln -s "$HOME/global" "$AUDIT_NPM_FALLBACK" || return 1
+  jobs_npm_run quicktype npm update -g quicktype && return 1
+  [[ ! -s "$AUDIT_ROOT/calls" ]]
+}
+# npm 包装 EACCES 为 EEXIST 时，真实安装失败只能记录一次。
+test_npm_codegraph_cache_error_keeps_status() {
+  install_audit_npm_mocks || return 1
+  export AUDIT_NPM_RESULT=73
+  local result=0
+  jobs_update_npm_codegraph || result=$?
+  audit_assert_equal 73 "$result" || return 1
+  audit_assert_equal 1 "$JOBS_UPDATE_FAILURE_COUNT" || return 1
+  audit_assert_equal "npm|install -g --engine-strict @colbymchenry/codegraph|$AUDIT_NPM_FALLBACK|unset|https://registry.npmmirror.com/" "$(< "$AUDIT_ROOT/calls")" || return 1
+  /usr/bin/grep -Fq 'npm error code EEXIST' "$LOG_FILE" || return 1
+  /usr/bin/grep -Fq 'npm error EACCES' "$LOG_FILE" || return 1
+  ! /usr/bin/grep -Eq 'sudo npm install|优先修复 npm 全局目录权限|全局包目录当前用户不可写' "$LOG_FILE"
+}
 # 创建只接受只读探测、版本检查或指定 pip 升级的假 Python。
 install_python_mocks() {
   JOBS_PYTHON_BIN="$AUDIT_ROOT/mock-python"
@@ -876,12 +987,15 @@ test_python_preflight_failure() {
 }
 # 在 source 模式调用主流程时保留宿主已有信号处理。
 test_source_preserves_signal_trap() {
+  local JOBS_DOWNLOAD_REGION=''
+  function jobs_brew_region() { print -r -- US; }
   function jobs_update_show_readme_and_wait() { return 0; }
   function jobs_update_prepare_unattended_mode() { return 0; }
-  function update() { return 0; }
+  function update() { [[ "$JOBS_DOWNLOAD_REGION" == US ]]; }
   trap 'print -r -- host-term > "$AUDIT_ROOT/host-term"' TERM
   local trap_before="$(trap -p TERM)" trap_after=''
   jobs_update_main || return 1
+  [[ -z "$JOBS_DOWNLOAD_REGION" ]] || return 1
   trap_after="$(trap -p TERM)"
   audit_assert_equal "$trap_before" "$trap_after"
 }
@@ -895,6 +1009,7 @@ test_term_cleanup() {
 export JOBS_MAC_ENV_SOURCE_MODE=1
 source "$1" || exit 96
 unset JOBS_MAC_ENV_SOURCE_MODE
+export JOBS_DOWNLOAD_REGION=unknown
 LOG_FILE="$AUDIT_SIGNAL_DIR/run.log"
 function jobs_update_show_readme_and_wait() { return 0; }
 function jobs_update_prepare_unattended_mode() { return 0; }
@@ -958,6 +1073,11 @@ run_audit_tests() {
   run_audit_case 'Ruby配置失败保留结果' test_ruby_config_failure_propagates
   run_audit_case 'Brew健康发现成功' test_find_brew_uses_health_success
   run_audit_case 'Brew健康发现失败' test_find_brew_health_failure
+  run_audit_case '只读 npm 缓存分片切换用户缓存，不提权、不泄漏' test_npm_writable_global_uses_user_cache
+  run_audit_case '保留显式与健康 npm 缓存' test_npm_respects_cache_settings
+  run_audit_case '提权参数仅使用管理员缓存' test_npm_privileged_cache_isolated
+  run_audit_case '拒绝指向其它目录的 npm 备用缓存' test_npm_rejects_unsafe_cache
+  run_audit_case 'CodeGraph 缓存失败透传原码，不重放、不误报' test_npm_codegraph_cache_error_keeps_status
   run_audit_case 'Python全量维护且遵守包管理边界' test_python_trust_unattended
   run_audit_case 'Python无人值守授权不再等待输入' test_python_unattended_authorization
   run_audit_case 'Python无人值守补依赖后复检' test_python_unattended_repair
@@ -980,7 +1100,7 @@ TRAPEXIT() {
 main() {
   show_audit_intro # 说明不修改真实用户环境。
   initialize_audit_tests # 加载函数并准备专属临时夹具。
-  run_audit_tests # 验证配置、Python和信号处理边界。
+  run_audit_tests # 验证配置、npm、Python和信号处理边界。
 }
 
 main "$@"

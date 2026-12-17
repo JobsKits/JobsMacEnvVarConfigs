@@ -28,6 +28,8 @@
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、验证边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
+以临时用户目录、只读缓存分片和命令替身核对 npm 缓存隔离、显式缓存、受控提权与 CodeGraph 真实失败码。
+
 在本目录只读检查原生语法：
 
 ```shell

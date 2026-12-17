@@ -49,19 +49,19 @@
 | [`【MacOS】ipa.command/`](./【MacOS】ipa.command/README.md) | 检查 Flutter 环境，构建 iOS release 产物并打开输出目录；签名依赖工程配置。 |
 | [`【MacOS】fixfvm.command/`](./【MacOS】fixfvm.command/README.md) | 重新激活 Dart 全局 FVM，处理 Dart SDK 内核版本不匹配。 |
 | [`【MacOS】flutter_project.command/`](./【MacOS】flutter_project.command/README.md) | 按项目路由 Flutter / Dart 的 source 函数模块；优先项目 FVM。 |
-| [`【MacOS】frun.command/`](./【MacOS】frun.command/README.md) | `frun` 进入备战状态，输入 / 拖入单个 Dart main 独立运行；支持设备、只读计划与 Flutter 参数透传。 |
+| [`【MacOS】frun.command/`](./【MacOS】frun.command/README.md) | `frun` 输入或拖入单个 Dart main 独立运行。Jobs 双 SDK 工程按设备选择官方或鸿蒙专版，支持只读计划和 Flutter 参数透传。 |
 | [`【MacOS】install_jdk17.command/`](./【MacOS】install_jdk17.command/README.md) | 检测 JDK 17，按 Temurin、Zulu、OpenJDK 候选安装并复检。 |
 | [`【MacOS】install.command/`](./【MacOS】install.command/README.md) | 通过分类多选菜单安装所选开发依赖；不同于上一层的环境配置同步入口。 |
-| [`【MacOS】update.command/`](./【MacOS】update.command/README.md) | 无参数默认低打扰，自动维护开发工具、语言运行时和依赖，最多启动阶段系统密码，不等待逐项或收尾重试输入；保留 Homebrew 更新锁等待及 Flutter／CocoaPods 网络适配；Flutter 只升级已有独立全局环境，保留项目 FVM；已有 Android SDK 按 Google 官方目录安装最高正式平台和 Build Tools；[桌面右键入口](../../../OS@Extension/MacOS@Extension/【MacOS】JobsEnvironmentUpdater/README.md)由 Finder 面板独立安装，随包运行同源完整脚本，遵循同一默认交互约定。 |
+| [`【MacOS】update.command/`](./【MacOS】update.command/README.md) | 无参数默认低打扰，自动维护开发工具、语言运行时和依赖，最多启动阶段系统密码，不等待逐项或收尾重试输入；保留 Homebrew 更新锁等待及 Flutter／CocoaPods 网络适配；Flutter 只升级已有独立全局环境，保留项目 FVM；已有 Android SDK 按 Google 官方目录安装最高正式平台和 Build Tools；[桌面右键入口](../../../OS@Extension/MacOS@Extension/【MacOS】更新开发环境（update）/README.md)由 Finder 面板独立安装，随包运行同源完整脚本，遵循同一默认交互约定。 |
 | [`【MacOS】pods.command/`](./【MacOS】pods.command/README.md) | 选择本地 Pod / podspec，在独立检查环境运行 `pod lib lint`。 |
 | [`【MacOS】repair_gem_extensions.command/`](./【MacOS】repair_gem_extensions.command/README.md) | 默认检查缺失的 Ruby 原生扩展；显式修复时备份、重建、验证，失败恢复。 |
 | [`【MacOS】codemap.command/`](./【MacOS】codemap.command/README.md) | 为当前或一个 / 多个指定目录构建 CodeGraph 索引，支持拖入路径。 |
-| [`【MacOS】clean.command/`](./【MacOS】clean.command/README.md) | 清空 Shell 历史和用户缓存，处理失效 App 图标，备份并注销实体已缺失的 iOS 模拟器登记。 |
+| [`【MacOS】clean.command/`](./【MacOS】clean.command/README.md) | 可选开发构建与 npm 清理残留，核对后单独授权 `sudo`。常规阶段清空 Shell 历史和所选用户缓存，处理失效 App 图标，备份并注销实体已缺失的 iOS 模拟器登记。 |
 | [`【MacOS】clr.command/`](./【MacOS】clr.command/README.md) | 借助本地 Chrome 扩展清空下载记录，保留已下载文件。 |
 | [`【MacOS】dq.command/`](./【MacOS】dq.command/README.md) | 仅移除所选目标的 quarantine 标记；支持预览与处理后打开。 |
 | [`【MacOS】jdf.command/`](./【MacOS】jdf.command/README.md) | 以 dufs + Caddy 共享所选目录，支持只读 / 读写、认证与访问地址配置。 |
 | [`【MacOS】tunnel.command/`](./【MacOS】tunnel.command/README.md) | 以 ngrok 临时公开所选目录或 Web 服务。按编号查看、停止或将共享留在后台。 |
-| [`【MacOS】download.command/`](./【MacOS】download.command/README.md) | 以 yt-dlp 下载媒体，可使用浏览器 Cookies；已配置 API 时支持 cobalt 后端。 |
+| [`【MacOS】download.command/`](./【MacOS】download.command/README.md) | [Mac 与 Windows](./【MacOS】download.command/README.md) 输入网页或直链，识别播放器和媒体请求，单项直存、多项同目录。优先复用已授权的同网址标签页，可选 cobalt。每轮结束可直接粘贴下一条网址，空白或无效时重新询问，按 `Ctrl+C` 退出。 |
 | [`【MacOS】to.command/`](./【MacOS】to.command/README.md) | FFmpeg 视频 / 音频格式转换；格式短命令复用此入口，目标重名时保留原文件。 |
 | [`【MacOS】gif.command/`](./【MacOS】gif.command/README.md) | 录制终端或全屏，输出 GIF / MP4；支持对已有录制重新生成产物。 |
 | [`【MacOS】jrecord.command/`](./【MacOS】jrecord.command/README.md) | `jrecord`：依赖准备后用 fzf 从全部应用（含浏览器）中单选窗口，保存为独立 MP4。 |

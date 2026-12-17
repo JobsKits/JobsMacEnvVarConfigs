@@ -528,7 +528,7 @@ TEST_ASSERTIONS=0
 TEST_FAILURES=0
 # 仅清理本夹具创建的目录。
 TRAPEXIT() { [[ -d "$TEST_ROOT" && "${TEST_ROOT:t}" == JobsFlutterSDKAdapter.* ]] && /bin/rm -r -- "$TEST_ROOT"; }
-# 每个用例复制资源到中文空格路径；下载层完全替换，不可能调用真实网络模块。
+# 每个用例复制资源到中文空格路径。真实选路用例也替换所有联网操作。
 fixture() {
   export TEST_CASE="$TEST_ROOT/中文 空格/$TEST_COUNT" TEST_TRACE="$TEST_ROOT/trace-$TEST_COUNT"
   /bin/mkdir -p "$TEST_CASE/Scripts/【MacOS】FlutterSDK网络选路.zsh" "$TEST_CASE/Scripts/【MacOS】FlutterSDK命令适配.sh" "$TEST_CASE/Scripts/【MacOS】SDK获取重试.zsh" "$TEST_CASE/sdk/bin/internal" "$TEST_CASE/sdk/bin/cache/dart-sdk/bin" "$TEST_CASE/bin" "$TEST_CASE/project"
@@ -542,6 +542,7 @@ fixture() {
 if [[ "$ZSH_EVAL_CONTEXT" != toplevel ]]; then
   function jfs_fvm_timed() { "$@"; }
   function jfs_route_note() { print -r -- "$2" >> "$1"; }
+  function jfs_route_region() { JFS_REGION="${JOBS_DOWNLOAD_REGION:-unknown}"; }
   function jfs_route_stop_tree() { kill -TERM "$1" 2>/dev/null || true; }
   function jobs_flutter_sdk_retry() {
     print -r -- "source-route|${JOBS_FLUTTER_ROUTE_MODE:-dart}|${JOBS_FLUTTER_ROUTE_SOURCE_URL:-}|$4" >> "$TEST_TRACE"
@@ -556,6 +557,12 @@ if [[ "$ZSH_EVAL_CONTEXT" != toplevel ]]; then
   return 0
 fi
 if [[ "$1" == --fvm-runtime ]]; then print -r -- 'runtime-gate' >> "$TEST_TRACE"; exit "$MOCK_FVM_RUNTIME_STATUS"; fi
+if [[ "$1" == --releases ]]; then
+  print -r -- "route|--releases|${FLUTTER_STORAGE_BASE_URL-unset}" >> "$TEST_TRACE"
+  shift 2
+  "$@"
+  exit $?
+fi
 if [[ "$1" == --cache-dir ]]; then
   dir="$(mktemp -d "$TEST_CASE/cache.XXXXXX")" || exit 1
   /bin/chmod 700 "$dir"; : > "$dir/.jobs-sdk-route"; print -r -- "$dir"; exit 0
@@ -599,6 +606,7 @@ FLUTTER
   /bin/cat > "$TEST_CASE/sdk/bin/dart" <<'DART'
 #!/bin/zsh
 print -r -- "dart|${(j:|:)@}" >> "$TEST_TRACE"
+if [[ "$*" == 'pub global activate fvm' ]]; then print -r -- "pub|${PUB_HOSTED_URL-unset}" >> "$TEST_TRACE"; fi
 exit "$MOCK_BUSINESS_STATUS"
 DART
   /bin/cat > "$TEST_CASE/bin/fvm" <<'FVM'
@@ -624,7 +632,9 @@ if [[ "$1" == info && "${@: -1}" == dart ]]; then
  print -r -- '{"formulae":[{"name":"dart","versions":{"stable":"3.10.3"},"urls":{"stable":{"url":"https://dart.example.invalid/source.zip"}},"bottle":{"stable":{"files":{"arm64_test":{"url":"https://bottles.example.invalid/dart-exact.tar.gz"}}}}}]}'
  exit 0
 fi
+if [[ "$1" == --prefix && "${MOCK_PUBLIC_BREW:-0}" == 1 ]]; then print -r -- "$TEST_CASE/brew-prefix"; exit 0; fi
 if [[ "$1" == info ]]; then
+  print -r -- "api|${HOMEBREW_API_DOMAIN-unset}" >> "$TEST_TRACE"
   print -r -- metadata >> "$TEST_CASE/metadata-calls"
   if [[ "$MOCK_METADATA_FATAL" == 1 ]]; then print -u2 'Error: No available Cask with the name flutter'; exit 1; fi
   if [[ "$MOCK_METADATA_FAIL_ONCE" == 1 && ! -f "$TEST_CASE/metadata-tried" ]]; then
@@ -799,13 +809,36 @@ test_direct_dart() {
 }
 test_fvm_releases() {
   FLUTTER_STORAGE_BASE_URL=https://owned.invalid /bin/sh "$TEST_ADAPTER" "$TEST_CASE/bin/fvm" releases || return 1
-  assert_has 'route|--run|source|https://owned.invalid/flutter_infra_release/releases/releases_macos.json|1'
+  assert_has 'route|--releases|https://owned.invalid' && assert_count 'fvm|releases' 1
 }
 test_brew_original_url() {
   local original="${FLUTTER_STORAGE_BASE_URL-unset}"
   /bin/sh "$TEST_ADAPTER" --brew-cask "$TEST_CASE/bin/brew" install || return 1
   assert_has 'route|--run|source|https://example.invalid/original/flutter.zip?real=1|1' && assert_has 'brew|install|--cask|flutter' &&
     assert_equal "${FLUTTER_STORAGE_BASE_URL-unset}" "$original"
+}
+test_brew_metadata_regions() {
+  local key
+  for key in FLUTTER_STORAGE_BASE_URL FLUTTER_REALM FLUTTER_PREBUILT_ENGINE_VERSION HOMEBREW_API_DOMAIN HOMEBREW_BOTTLE_DOMAIN HOMEBREW_ARTIFACT_DOMAIN HOMEBREW_NO_INSTALL_FROM_API HOMEBREW_CURLRC HOMEBREW_CURL_PATH HOMEBREW_CURL_SPEED_LIMIT HOMEBREW_CURL_SPEED_TIME HOMEBREW_DOCKER_REGISTRY_BASIC_AUTH_TOKEN HOMEBREW_DOCKER_REGISTRY_TOKEN HOMEBREW_BREW_GIT_REMOTE HOMEBREW_CORE_GIT_REMOTE; do unset "$key"; done
+  export MOCK_PUBLIC_BREW=1 JOBS_DOWNLOAD_REGION=CN
+  MOCK_METADATA_FAIL_ONCE=1 /bin/sh "$TEST_ADAPTER" --brew-cask-once "$TEST_CASE/bin/brew" upgrade || return 1
+  assert_has 'api|https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api' &&
+    assert_has 'api|https://mirrors.ustc.edu.cn/homebrew-bottles/api' &&
+    assert_count 'brew|upgrade|--cask|flutter' 1 || return 1
+  JOBS_DOWNLOAD_REGION=US /bin/sh "$TEST_ADAPTER" --brew-cask "$TEST_CASE/bin/brew" install || return 1
+  assert_has 'api|unset' || return 1
+  local region result
+  for region in US unknown; do
+    /bin/rm -f "$TEST_CASE/metadata-tried"
+    result=0
+    JOBS_DOWNLOAD_REGION="$region" MOCK_METADATA_FAIL_ONCE=1 /bin/sh "$TEST_ADAPTER" --brew-cask-once "$TEST_CASE/bin/brew" upgrade || result=$?
+    assert_equal "$result" 1 || return 1
+  done
+  assert_count 'api|unset' 3 &&
+    assert_count 'api|https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api' 1 &&
+    assert_count 'api|https://mirrors.ustc.edu.cn/homebrew-bottles/api' 1 || return 1
+  HOMEBREW_API_DOMAIN='' /bin/sh "$TEST_ADAPTER" --brew-cask "$TEST_CASE/bin/brew" install || return 1
+  /usr/bin/grep -Fxq 'api|' "$TEST_TRACE"
 }
 test_brew_metadata_retry() {
   export MOCK_METADATA_FAIL_ONCE=1
@@ -910,8 +943,113 @@ test_fvm_runtime_cancel_stops_context() {
   /bin/sh "$TEST_ADAPTER" "$TEST_CASE/bin/fvm" use 3.38.4 --force || result=$?
   assert_equal "$result" 143 && assert_count fvm-context 0 && assert_count 'fvm|install|3.38.4' 0
 }
+# 使用真实选路、缓存和地区解析，同一任务切换出口。请求与 Git 均用本地替身。
+test_sdk_region_switch() {
+  source "$LIB_ROOT/【MacOS】FlutterSDK网络选路.zsh/【MacOS】FlutterSDK网络选路.zsh" || return 1
+  unset FLUTTER_STORAGE_BASE_URL FLUTTER_REALM JOBS_DOWNLOAD_REGION JOBS_FLUTTER_ROUTE_SOURCE_URL JFS_ROUTE_CACHE_DIR JOBS_FLUTTER_ROUTE_CACHE_DIR
+  export TMPDIR="$TEST_CASE/" JOBS_FLUTTER_ROUTE_PREPARE_ONCE=1 JOBS_FLUTTER_ROUTE_CURL="$TEST_CASE/bin/trace-curl"
+  /bin/cat > "$JOBS_FLUTTER_ROUTE_CURL" <<'CURL'
+#!/bin/zsh
+print -r -- "location|${@[-1]}" >> "$TEST_TRACE"
+[[ "${@[-1]}" == https://www.cloudflare.com/cdn-cgi/trace && "$MOCK_REGION" != offline ]] || exit 28
+print -r -- "loc=$MOCK_REGION"
+CURL
+  /bin/chmod +x "$JOBS_FLUTTER_ROUTE_CURL"
+  function jfs_route_candidates() { JFS_PROXY_MODES=(env); JFS_PROXY_URLS=(''); }
+  function jfs_route_note() { print -r -- "$2" >> "$1"; }
+  function jfs_route_fetch_json() {
+    print -r -- "metadata|$1" >> "$TEST_TRACE"
+    [[ "$1" == *releases_macos.json* && "$1" != https://storage.googleapis.com/* ]] || return 1
+    printf '{"releases":[{"version":"3.38.4","dart_sdk_arch":"%s","archive":"flutter_macos_%s_test.zip","sha256":"%064d"}]}' "$JFS_ARCH" "$JFS_ARCH" 1 > "$2"
+  }
+  function jfs_route_probe() {
+    print -r -- "probe|$2" >> "$TEST_TRACE"
+    [[ "$JFS_MODE" != git ]] || return 28
+    local speed=350000
+    [[ "$2" != https://storage.googleapis.com ]] || speed=1024
+    print -r -- sample > "$JFS_PROBE_DIR/probe.$1.body"
+    printf '%d\t0.1\t128\n' "$speed" > "$JFS_PROBE_DIR/probe.$1.valid"
+  }
+  function jfs_fvm_seed_verified_release() { print -r -- git-mirror >> "$TEST_TRACE"; return 1; }
+  function jfs_fvm_timed() { return 28; }
+
+  local region result
+  export MOCK_REGION=CN
+  jobs_flutter_route_prepare "$TEST_CASE/sdk" 3.38.4 "$JOBS_FLUTTER_ROUTE_LOG" archive || return 1
+  assert_equal "$FLUTTER_STORAGE_BASE_URL" https://storage.flutter-io.cn || return 1
+  for region in US offline; do
+    : > "$TEST_TRACE"
+    unset FLUTTER_STORAGE_BASE_URL JOBS_FLUTTER_ROUTE_SOURCE_URL
+    export MOCK_REGION="$region"
+    jobs_flutter_route_prepare "$TEST_CASE/sdk" 3.38.4 "$JOBS_FLUTTER_ROUTE_LOG" archive || return 1
+    assert_equal "$FLUTTER_STORAGE_BASE_URL" https://storage-download.googleapis.com &&
+      assert_has 'metadata|https://www.googleapis.com/storage/v1/b/flutter_infra_release/o/releases%2Freleases_macos.json?alt=media' &&
+      assert_has 'probe|https://storage.googleapis.com' && assert_has 'probe|https://storage-download.googleapis.com' || return 1
+
+    unset FLUTTER_STORAGE_BASE_URL
+    local JFS_FVM_MIRROR_ELIGIBLE=1
+    export JOBS_FLUTTER_ROUTE_SOURCE_URL=https://github.com/flutter/flutter.git
+    result=0
+    jobs_flutter_route_prepare "$TEST_CASE/sdk" 3.38.4 "$JOBS_FLUTTER_ROUTE_LOG" git || result=$?
+    assert_equal "$result" 75 || return 1
+    result=0
+    jfs_fvm_combined_once "$JOBS_FLUTTER_ROUTE_LOG" "$TEST_CASE/sdk" /usr/bin/false 3.38.4 "$JOBS_FLUTTER_ROUTE_SOURCE_URL" HEAD || result=$?
+    assert_equal "$result" 28 && assert_count git-mirror 0 && ! /usr/bin/grep -q '\.cn' "$TEST_TRACE" || return 1
+  done
+  : > "$TEST_TRACE"
+  unset JOBS_FLUTTER_ROUTE_SOURCE_URL
+  export FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn MOCK_REGION=US
+  jobs_flutter_route_prepare "$TEST_CASE/sdk" 3.38.4 "$JOBS_FLUTTER_ROUTE_LOG" archive || return 1
+  assert_has 'probe|https://storage.flutter-io.cn' && assert_count 'location|https://www.cloudflare.com/cdn-cgi/trace' 0
+}
+test_fvm_package_regions() {
+  unset PUB_HOSTED_URL
+  export PUB_CACHE="$TEST_CASE/pub-cache" JOBS_FLUTTER_ROUTE_CURL="$TEST_CASE/bin/pub-curl"
+  /bin/mkdir -p "$PUB_CACHE/bin"
+  /bin/cp "$TEST_CASE/bin/fvm" "$PUB_CACHE/bin/fvm"
+  /bin/cat > "$JOBS_FLUTTER_ROUTE_CURL" <<'CURL'
+#!/bin/zsh
+output='' url='' duration=0.05 sha=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+while (( $# )); do
+  case "$1" in
+    --output) output=$2; shift 2 ;;
+    https://*) url=$1; shift ;;
+    *) shift ;;
+  esac
+done
+print -r -- "pub-probe|$url" >> "$TEST_TRACE"
+if [[ "$url" == https://pub.flutter-io.cn/api/packages/fvm ]]; then
+  duration=0.40
+  [[ "${MOCK_PUB_MISMATCH:-0}" != 1 ]] || sha="${sha:u}"
+  [[ "${MOCK_PUB_MISMATCH:-0}" != 1 ]] || sha="9${sha[2,-1]}"
+elif [[ "$url" == https://pub.dev/api/packages/fvm ]]; then
+  duration="${MOCK_PUB_DIRECT_TIME:-0.05}"
+else
+  exit 99
+fi
+printf '{"name":"fvm","latest":{"pubspec":{"name":"fvm"},"version":"3.0.0","archive_sha256":"%s"}}' "$sha" > "$output"
+print -rn -- "$duration"
+CURL
+  /bin/chmod +x "$JOBS_FLUTTER_ROUTE_CURL"
+  local adapter_launch=(/bin/sh "$TEST_ADAPTER" "$TEST_CASE/sdk/bin/dart" pub global activate fvm)
+  JOBS_DOWNLOAD_REGION=CN "${adapter_launch[@]}" || return 1
+  assert_count 'pub|https://pub.flutter-io.cn' 1 || return 1
+  JOBS_DOWNLOAD_REGION=overseas "${adapter_launch[@]}" || return 1
+  assert_count 'pub|https://pub.dev' 1 || return 1
+  JOBS_DOWNLOAD_REGION=overseas MOCK_PUB_DIRECT_TIME=4 "${adapter_launch[@]}" || return 1
+  JOBS_DOWNLOAD_REGION=unknown MOCK_PUB_DIRECT_TIME=4 "${adapter_launch[@]}" || return 1
+  assert_count 'pub|https://pub.dev' 3 && assert_count 'pub-probe|https://pub.flutter-io.cn/api/packages/fvm' 1 || return 1
+  JOBS_DOWNLOAD_REGION=CN MOCK_PUB_MISMATCH=1 "${adapter_launch[@]}" || return 1
+  assert_count 'pub|https://pub.dev' 4 || return 1
+  PUB_HOSTED_URL='' "${adapter_launch[@]}" || return 1
+  PUB_HOSTED_URL=https://custom.invalid "${adapter_launch[@]}" || return 1
+  JOBS_DOWNLOAD_REGION=US PUB_HOSTED_URL=https://pub.flutter-io.cn "${adapter_launch[@]}" || return 1
+  assert_count 'pub-probe|https://pub.dev/api/packages/fvm' 5 && assert_has 'pub|https://custom.invalid' &&
+    assert_count 'pub|https://pub.flutter-io.cn' 2 && assert_count 'pub-probe|https://pub.flutter-io.cn/api/packages/fvm' 2 &&
+    /usr/bin/grep -Fxq 'pub|' "$TEST_TRACE" && (( ! ${+PUB_HOSTED_URL} ))
+}
 test_fvm_package_prerequisite() {
-  export PUB_CACHE="$TEST_CASE/pub-cache"
+  export PUB_CACHE="$TEST_CASE/pub-cache" JOBS_FLUTTER_ROUTE_CURL="$TEST_CASE/bin/curl"
   /bin/mkdir -p "$PUB_CACHE/bin"
   /bin/cp "$TEST_CASE/bin/fvm" "$PUB_CACHE/bin/fvm"
   /bin/sh "$TEST_ADAPTER" "$TEST_CASE/sdk/bin/dart" pub global activate fvm || return 1
@@ -1006,7 +1144,7 @@ show_sdk_test_intro() {
 run_sdk_network_cases() {
   local test
   for test in test_warm_flutter_version test_warm_flutter_help test_warm_fvm_flutter_version test_stale_flutter_version test_cold_flutter_help test_warm_flutter_business \
-    test_business_once test_initial_failure test_precache_platform test_upgrade_public_interface test_stdin_preserved test_fvm_install_args test_fvm_use_once test_warm_fvm_use test_custom_engine_warm_use test_fvm_dart test_direct_dart test_fvm_releases test_brew_original_url test_brew_metadata_retry test_brew_metadata_returns_to_ip_fallback test_brew_provider_config test_brew_metadata_fatal test_brew_once_failure test_symlink_sdk test_library_source_and_project_root test_official_archive_sha test_official_archive_rejects_corruption test_dart_brew_actual_supplier test_dart_brew_requires_native_binary test_channel_preserves_ref_and_arguments test_fvm_package_prerequisite test_channel_current_sdk_failure_blocks_git_and_channel test_append_log_does_not_inherit_replaced_flag test_fvm_runtime_before_context test_fvm_runtime_cancel_stops_context test_install_flutter_scope test_install_flutter_cancel test_install_cancel_stops_remaining_items test_update_brew_network_retry test_update_brew_local_error; do
+    test_business_once test_initial_failure test_precache_platform test_upgrade_public_interface test_stdin_preserved test_fvm_install_args test_fvm_use_once test_warm_fvm_use test_custom_engine_warm_use test_fvm_dart test_direct_dart test_fvm_releases test_brew_original_url test_brew_metadata_regions test_brew_metadata_retry test_brew_metadata_returns_to_ip_fallback test_brew_provider_config test_brew_metadata_fatal test_brew_once_failure test_symlink_sdk test_library_source_and_project_root test_official_archive_sha test_official_archive_rejects_corruption test_dart_brew_actual_supplier test_dart_brew_requires_native_binary test_channel_preserves_ref_and_arguments test_sdk_region_switch test_fvm_package_regions test_fvm_package_prerequisite test_channel_current_sdk_failure_blocks_git_and_channel test_append_log_does_not_inherit_replaced_flag test_fvm_runtime_before_context test_fvm_runtime_cancel_stops_context test_install_flutter_scope test_install_flutter_cancel test_install_cancel_stops_remaining_items test_update_brew_network_retry test_update_brew_local_error; do
     run_test "$test"
   done
 }

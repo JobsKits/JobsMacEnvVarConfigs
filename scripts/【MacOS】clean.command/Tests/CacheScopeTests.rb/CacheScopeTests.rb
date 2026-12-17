@@ -11,7 +11,7 @@ require 'timeout'
 
 class CacheScopeTests < Minitest::Test
   TERMINAL = File.expand_path('../../【MacOS】clean.command', __dir__)
-  MENU = File.expand_path('../../../../../../OS@Extension/MacOS@Extension/【MacOS】JobsDiskSpaceInfo/Scripts/【MacOS】清理磁盘空间.command/【MacOS】清理磁盘空间.command', __dir__)
+  MENU = File.expand_path('../../../../../../OS@Extension/MacOS@Extension/【MacOS】磁盘空间总览（附：磁盘清理）/Scripts/【MacOS】清理磁盘空间.command/【MacOS】清理磁盘空间.command', __dir__)
   SCRIPTS = [TERMINAL, MENU].freeze
 
   def fixtures(source_transform = nil, scripts: SCRIPTS)
@@ -295,6 +295,135 @@ class CacheScopeTests < Minitest::Test
     end
   end
 
+  # 同一缓存内的多个名称可以一起清理，目录外的硬链接不能被本次选择授权。
+  def test_cache_hard_links_must_all_be_in_the_confirmed_tree
+    fixtures do |home, temp, cache, definitions|
+      tree = File.join(cache, 'GeoServices', 'Resources')
+      FileUtils.mkdir_p(tree)
+      original = File.join(tree, 'sky.png')
+      File.write(original, 'tiles')
+      File.link(original, File.join(tree, 'sky@2x.png'))
+      File.link(original, File.join(tree, 'sky@3x.png'))
+      outside = File.join(temp, 'outside')
+      File.write(outside, 'keep')
+      File.link(outside, File.join(cache, 'external'))
+      out, err, status = run_code(home, temp, definitions, 'jobs_clean_user_caches')
+      assert status.success?, out + err
+      refute File.exist?(File.join(cache, 'GeoServices'))
+      assert_equal 2, File.stat(outside).nlink
+      assert_includes out + err, '硬链接'
+      assert_includes out + err, '可重试失败 0 项'
+    end
+  end
+
+  # 打开的文件在确认前就要退出计划，名称前缀相同的空闲候选不受影响。
+  def test_open_cache_is_excluded_from_review
+    fixtures do |home, temp, cache, definitions|
+      folder = File.join(cache, 'active db')
+      FileUtils.mkdir_p(folder)
+      database = File.join(folder, 'Cache.db-wal')
+      File.write(database, 'active')
+      File.write(File.join(cache, 'active db-old'), 'stale')
+      File.open(database, 'r') do
+        out, err, status = run_code(home, temp, definitions, 'jobs_clean_user_caches')
+        assert status.success?, out + err
+        assert_includes out + err, '缓存正在使用'
+        assert_includes out + err, '本轮删除 1 项'
+      end
+      assert_equal 'active', File.read(database)
+      refute File.exist?(File.join(cache, 'active db-old'))
+    end
+  end
+
+  # 删除期间的真实改写必须保留，禁止伪装成可以直接回车重试的 I/O 失败。
+  def test_edit_during_removal_requires_reselection
+    fixtures do |home, temp, cache, definitions|
+      tree = File.join(cache, 'live')
+      FileUtils.mkdir_p(tree)
+      item = File.join(tree, 'file')
+      File.write(item, 'old')
+      out, err, status = run_code(home, temp, definitions, <<~'ZSH')
+        functions -c jobs_clean_cache_remove_snapshot original_remove_snapshot
+        jobs_clean_cache_remove_snapshot() {
+          print -n new > "$1/file"
+          original_remove_snapshot "$@"
+        }
+        jobs_clean_user_caches
+      ZSH
+      assert_equal 1, status.exitstatus, out + err
+      assert_equal 'new', File.read(item)
+      assert_includes out + err, '删除前成员已被替换或修改'
+      assert_includes out + err, '保护保留 1 项，可重试失败 0 项'
+      refute_includes out + err, '缓存删除失败'
+    end
+  end
+
+  def test_open_check_failure_does_not_authorize_deletion
+    fixtures do |home, temp, cache, definitions|
+      item = File.join(cache, 'pending')
+      File.write(item, 'keep')
+      out, err, status = run_code(home, temp, definitions, <<~'ZSH')
+        jobs_clean_cache_open_items() { return 1; }
+        jobs_clean_cache_confirm_selected() { print unexpected; return 0; }
+        jobs_clean_user_caches
+      ZSH
+      assert_equal 1, status.exitstatus, out + err
+      assert_equal 'keep', File.read(item)
+      refute_includes out + err, 'unexpected'
+    end
+  end
+
+  # 仅当一个硬链接确实已被本轮移除，重试才采用剩余名称的新状态。
+  def test_retry_after_partial_hard_link_removal
+    transform = ->(source) { source.sub('/bin/rm -f -- "$entry"', 'jobs_test_remove "$entry"') }
+    fixtures(transform) do |home, temp, cache, definitions|
+      folder = File.join(cache, 'pair')
+      FileUtils.mkdir_p(folder)
+      File.write(File.join(folder, 'a'), 'same')
+      File.link(File.join(folder, 'a'), File.join(folder, 'b'))
+      out, err, status = run_code(home, temp, definitions, <<~'ZSH')
+        jobs_test_remove() {
+          [[ -e "$TMPDIR/retry" ]] || return 1
+          /bin/rm -- "$1"
+        }
+        run_sequence() {
+          local -i JOBS_CLEAN_CACHE_PLAN_READY=0
+          local JOBS_CLEAN_CACHE_ROOT_ID=""
+          local -A JOBS_CLEAN_CACHE_PENDING=() JOBS_CLEAN_CACHE_ORIGINAL=() JOBS_CLEAN_CACHE_RESELECT_REQUIRED=()
+          jobs_clean_user_caches && return 91
+          : > "$TMPDIR/retry"
+          jobs_clean_user_caches
+        }
+        run_sequence
+      ZSH
+      assert status.success?, out + err
+      refute File.exist?(folder)
+      assert_includes out + err, '可重试失败 1 项'
+      assert_includes out + err, '本轮删除 1 项'
+    end
+  end
+
+  def test_new_link_during_removal_keeps_the_other_name
+    transform = ->(source) { source.sub('/bin/rm -- "$entry" || return $?', 'jobs_test_unlink "$entry" || return $?') }
+    fixtures(transform) do |home, temp, cache, definitions|
+      folder = File.join(cache, 'linked')
+      FileUtils.mkdir_p(folder)
+      File.write(File.join(folder, 'first'), 'old')
+      File.link(File.join(folder, 'first'), File.join(folder, 'second'))
+      out, err, status = run_code(home, temp, definitions, <<~'ZSH')
+        jobs_test_unlink() {
+          /bin/ln "$1" "$TMPDIR/extra" && /bin/rm -- "$1"
+        }
+        jobs_clean_user_caches
+      ZSH
+      assert_equal 1, status.exitstatus, out + err
+      assert_equal 1, Dir.children(folder).size
+      assert_equal 'old', File.read(File.join(temp, 'extra'))
+      assert_includes out + err, '硬链接状态异常'
+      assert_includes out + err, '保护保留 1 项，可重试失败 0 项'
+    end
+  end
+
   def test_changed_confirmed_cache_leaves_retry_queue_but_remains_incomplete
     transform = ->(source) { source.sub('jobs_clean_cache_remove_snapshot "$item" "$work/snapshot"', 'jobs_test_remove_cache "$item"') }
     fixtures(transform) do |home, temp, cache, definitions|
@@ -492,10 +621,14 @@ class CacheScopeTests < Minitest::Test
       "\e[B\e[B\r\r " => [0, "1\n"], # 取消最后一个勾选后提交当前行。
       "\e[B\e[B\r\e[B " => [0, "1\n"], # 已选时不增选当前光标。
       "\e[B\e[B\r\e[B\r " => [0, "1\n2\n"],
-      "\r " => [0, "1\n2\n"],
-      "\r\e[B\r " => [0, ''],
-      "\r数据 " => [0, "1\n2\n"],
-      "\r\e" => [130, ''],
+      "\r" => [0, "1\n2\n"], # 回车单键提交全选。
+      "\t\t\r\e[A\e[A\r" => [0, "1\n2\n"],
+      "\t\t\r\e[A\e[A " => [0, "1\n2\n"],
+      "\t\r " => [0, ''],
+      "\t\t\r\e" => [130, ''],
+      [['4/4 (0)', '数据'], ['1/4 (0)', "\r"], ['1/4 (1)', ' ']] => [0, "1\n"],
+      [['4/4 (0)', '全选'], ['1/4 (0)', "\r"]] => [0, "1\n2\n"],
+      [['4/4 (0)', "\t\t\r全选"], ['1/4 (1)', ' ']] => [0, "1\n2\n"],
       "\e" => [130, ''],
       [['4/4 (0)', "\e[B\e[B\rzzzz"], ['0/4 (1)', ' ']] => [0, "1\n"],
       [['4/4 (0)', 'zzzz'], ['0/4 (0)', " \x15"], ['4/4 (0)', "\e[B\e[B "]] => [0, "1\n"]
@@ -605,8 +738,8 @@ class CacheScopeTests < Minitest::Test
 
       run_harmony_selector(home, temp, definitions, [first, second], [
         [scan, "\r"],
-        [sources_menu, ' '],
-        [all_files_menu, ' '],
+        [sources_menu, "\r"],
+        [all_files_menu, "\r"],
         [review, "稍后\e[D", -> {
           selected = Dir.glob(File.join(temp, 'JobsEmulatorCleanup.*/selected.txt')).flat_map { |path| File.readlines(path, chomp: true) }
           assert_equal [alpha_log, beta_log, shared_log].sort, selected.sort

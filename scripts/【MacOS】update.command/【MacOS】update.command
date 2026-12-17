@@ -2,10 +2,13 @@
 # 脚本自述：
 # - 脚本名称：【MacOS】update.command
 # - 核心用途：按项更新 macOS 开发工具并核验结果，区分失败、跳过和部分完成。
+# - 下载反馈：终端原位刷新可用进度，末尾旋转符表示仍在执行。保留原始诊断和最终失败状态。
+# - 系统更新：自动安装全部可用更新，限制前台等待，超时保留独立日志及实际安装进程。
+# - Cask：逐项维护的应用不参加额外批量升级。保留锁定版本，清单异常时不执行全量升级。
 # - 影响范围：所选工具、用户 Shell 配置、SDK 和包缓存。
 # - Android SDK：动态安装 Google 最高正式平台和 Build Tools；2026-11-28 核对为 37.2 / 37.0.0。该注解不参与选版。
-# - Flutter 边界：只升级已配置的独立全局 SDK，未安装则跳过；项目 FVM SDK 保持原绑定。
-# - 运行提示：显示内置自述后自动更新，不等待回车或逐项选择；可能要求一次系统密码，Ctrl+C 可取消。
+# - Flutter 边界：只升级已有独立全局 SDK。保留项目 FVM 绑定，遇到本地改动冲突停止该项。
+# - 运行提示：显示内置自述后自动更新，不等待回车或逐项选择；启动时可能要求系统密码，Homebrew 需要提权时可在前台再次请求。Ctrl+C 可取消。
 
 # >>> Jobs terminal style protection v1 >>>
 # 临时保护当前终端配色，业务进程自行管理原有退出清理。
@@ -682,7 +685,7 @@ jobs_url_format() {
         urlActive = urlActive token
       }
     }
-    # 用可见字符位置映射原 SGR，URL 内已有样式也会重新覆为绿下划线。
+    # 按可见字符映射 SGR，下载出口链接用蓝下划线，其余链接用绿下划线。
     function urlRender(value, output, visible, rest, key, at, size, token, idx, offset, url, inURL) {
       value = urlClean(value, color)
       if (!color) return value
@@ -699,18 +702,31 @@ jobs_url_format() {
       visible = visible rest; rest = visible; offset = 0
       while (match(rest, urlPattern)) {
         at = RSTART; size = RLENGTH; url = urlTrim(substr(rest, at, size))
-        urlStarts[offset + at] = 1; urlEnds[offset + at + length(url) - 1] = 1
+        urlStarts[offset + at] = (substr(visible, 1, offset + at - 1) ~ /下载出口 [^[:space:]]+ · $/ ? "[34;4m" : "[32;4m")
+        urlEnds[offset + at + length(url) - 1] = 1
         offset += at + length(url) - 1; rest = substr(visible, offset + 1)
+      }
+      for (key in exitStarts) delete exitStarts[key]
+      for (key in exitEnds) delete exitEnds[key]
+      rest = visible; offset = 0
+      while (match(rest, /(退出码|退出状态码|[Ee]xit [Cc]ode|命令返回)[[:space:]:=：为]*-?[0-9]+/)) {
+        at = RSTART; size = RLENGTH; token = substr(rest, at, size)
+        match(token, /-?[0-9]+$/); token = substr(token, RSTART)
+        offset += at + size - 1
+        exitStarts[offset - length(token) + 1] = (token + 0 == 0 ? "[1;32m" : "[1;31m")
+        exitEnds[offset] = 1; rest = substr(visible, offset + 1)
       }
       output = ""; inURL = 0
       for (idx = 1; idx <= length(visible) + 1; idx++) {
         if (idx in urlStyles) {
           token = urlStyles[idx]; output = output token; urlTrack(token)
-          if (inURL) output = output esc "[32;4m"
+          if (inURL) output = output esc inURL
         }
         if (idx > length(visible)) break
-        if (idx in urlStarts) { output = output esc "[32;4m"; inURL = 1 }
+        if (idx in urlStarts) { inURL = urlStarts[idx]; output = output esc inURL }
+        if (!inURL && idx in exitStarts) output = output esc exitStarts[idx]
         output = output substr(visible, idx, 1)
+        if (!inURL && idx in exitEnds) output = output esc "[0m" urlActive
         if (idx in urlEnds) { output = output esc "[0m" urlActive; inURL = 0 }
       }
       return output
@@ -815,7 +831,7 @@ jobs_prompt_format() {
         urlActive = urlActive token
       }
     }
-    # 用可见字符位置映射原 SGR，URL 内已有样式也会重新覆为绿下划线。
+    # 按可见字符映射 SGR，下载出口链接用蓝下划线，其余链接用绿下划线。
     function urlRender(value, output, visible, rest, key, at, size, token, idx, offset, url, inURL) {
       value = urlClean(value, color)
       if (!color) return value
@@ -832,18 +848,31 @@ jobs_prompt_format() {
       visible = visible rest; rest = visible; offset = 0
       while (match(rest, urlPattern)) {
         at = RSTART; size = RLENGTH; url = urlTrim(substr(rest, at, size))
-        urlStarts[offset + at] = 1; urlEnds[offset + at + length(url) - 1] = 1
+        urlStarts[offset + at] = (substr(visible, 1, offset + at - 1) ~ /下载出口 [^[:space:]]+ · $/ ? "[34;4m" : "[32;4m")
+        urlEnds[offset + at + length(url) - 1] = 1
         offset += at + length(url) - 1; rest = substr(visible, offset + 1)
+      }
+      for (key in exitStarts) delete exitStarts[key]
+      for (key in exitEnds) delete exitEnds[key]
+      rest = visible; offset = 0
+      while (match(rest, /(退出码|退出状态码|[Ee]xit [Cc]ode|命令返回)[[:space:]:=：为]*-?[0-9]+/)) {
+        at = RSTART; size = RLENGTH; token = substr(rest, at, size)
+        match(token, /-?[0-9]+$/); token = substr(token, RSTART)
+        offset += at + size - 1
+        exitStarts[offset - length(token) + 1] = (token + 0 == 0 ? "[1;32m" : "[1;31m")
+        exitEnds[offset] = 1; rest = substr(visible, offset + 1)
       }
       output = ""; inURL = 0
       for (idx = 1; idx <= length(visible) + 1; idx++) {
         if (idx in urlStyles) {
           token = urlStyles[idx]; output = output token; urlTrack(token)
-          if (inURL) output = output esc "[32;4m"
+          if (inURL) output = output esc inURL
         }
         if (idx > length(visible)) break
-        if (idx in urlStarts) { output = output esc "[32;4m"; inURL = 1 }
+        if (idx in urlStarts) { inURL = urlStarts[idx]; output = output esc inURL }
+        if (!inURL && idx in exitStarts) output = output esc exitStarts[idx]
         output = output substr(visible, idx, 1)
+        if (!inURL && idx in exitEnds) output = output esc "[0m" urlActive
         if (idx in urlEnds) { output = output esc "[0m" urlActive; inURL = 0 }
       }
       return output
@@ -1004,7 +1033,7 @@ jobs_brew_download_file() {
         jobs_brew_note "下载${description}（第 $retry_round 轮，第 $attempt 次）：$download_url"
         download_result=0
         http_code="$(curl -q -fsSL --proto '=https' --proto-redir '=https' \
-          --connect-timeout 10 --max-time 30 "${request_headers[@]}" \
+          --connect-timeout 10 --max-time 30 --speed-time 8 --speed-limit 4096 "${request_headers[@]}" \
           --write-out '%{http_code}' "$download_url" -o "$destination" \
           2> >(tee -a "${LOG_FILE:-/dev/null}" >&2))" || download_result=$?
         if (( download_result == 0 )); then
@@ -1073,16 +1102,19 @@ jobs_brew_fetch_release() {
   trap 'interrupted=143; [[ -z "$task_pid" ]] || jobs_brew_stop_acquisition_tree "$task_pid"' TERM
   trap 'interrupted=129; [[ -z "$task_pid" ]] || jobs_brew_stop_acquisition_tree "$task_pid"' HUP
   while true; do
-    jobs_brew_note "获取 Homebrew 官方版本 $release_tag（第 $attempt 次）：https://github.com/Homebrew/brew.git → $target；失败自动重试，Ctrl+C 取消。"
+    local release_remote=origin release_ref="refs/tags/$release_tag"
+    jobs_brew_release_route "$release_tag" "$attempt"
+    jobs_brew_note "获取 Homebrew 官方版本 $release_tag（第 $attempt 次）：$release_remote → $target；失败自动重试，Ctrl+C 取消。"
     : > "$attempt_log" || return 1
     print -r -- "━━ Homebrew $release_tag：第 $attempt 次 ━━" >> "$history" || return 1
     (
       local -a acquisition_statuses
       LC_ALL=C GIT_TERMINAL_PROMPT=0 "$git_bin" -C "$target" -c color.ui=false \
-        -c http.lowSpeedLimit=1 -c http.lowSpeedTime=60 fetch --progress --depth 1 origin "refs/tags/$release_tag" 2>&1 |
-        jobs_prompt_tee "$history" | jobs_prompt_tee "${LOG_FILE:-/dev/null}" | jobs_prompt_tee "$attempt_log" >&2
+        -c http.lowSpeedLimit=32768 -c http.lowSpeedTime=25 fetch --progress --depth 1 "$release_remote" "$release_ref" 2>&1 |
+        jobs_update_log_stream "$attempt_log" native >&2
       acquisition_statuses=("${pipestatus[@]}")
-      (( acquisition_statuses[2] == 0 && acquisition_statuses[3] == 0 && acquisition_statuses[4] == 0 )) || exit 74
+      /bin/cat "$attempt_log" >> "$history" || exit 74
+      (( acquisition_statuses[2] == 0 )) || exit 74
       exit "${acquisition_statuses[1]}"
     ) <&0 &
     task_pid=$!
@@ -1100,8 +1132,13 @@ jobs_brew_fetch_release() {
       129|130|131|137|143|126|127) return "$result" ;;
     esac
     failure="$(/usr/bin/tail -c 65536 "$attempt_log")" || return 1
+    if [[ "$release_remote" != origin ]] && print -r -- "$failure" | /usr/bin/grep -Eqi "not our ref|couldn.t find remote ref|repository .* not found|returned error: (403|404)"; then
+      jobs_brew_note '镜像未同步该版本，改用下一条来源。'
+      (( attempt += 1 ))
+      continue
+    fi
     if print -r -- "$failure" | /usr/bin/grep -Eqi \
-      'Permission denied|Operation not permitted|No space left on device|Read-only file system|File exists|already exists and is not an empty directory|Bad CPU type|Exec format error|unknown option|unrecognized option|invalid argument|couldn.t find remote ref|Remote branch .* not found|repository .* not found|Authentication failed|could not read Username|terminal prompts disabled|HTTP[^[:cntrl:]]*(401|403|404)|returned error: (401|403|404)|SSL certificate problem|certificate verify failed|unable to get local issuer certificate'; then
+      'Permission denied|Operation not permitted|sudo:.*(password|not allowed)|No space left on device|Read-only file system|File exists|already exists and is not an empty directory|Bad CPU type|Exec format error|unknown option|unrecognized option|invalid argument|couldn.t find remote ref|Remote branch .* not found|repository .* not found|Authentication failed|could not read Username|terminal prompts disabled|HTTP[^[:cntrl:]]*(401|403|404)|returned error: (401|403|404)|SSL certificate problem|certificate verify failed|unable to get local issuer certificate'; then
       jobs_brew_note "Homebrew 官方版本获取遇到本地、认证、证书或版本确定错误（$result），已停止；请核对日志：${LOG_FILE:-$history}。"
       return "$result"
     fi
@@ -1129,9 +1166,14 @@ jobs_brew_install_system() {
   local installer system_prefix="$(jobs_brew_system_prefix)" installer_result=0
   command -v curl >/dev/null 2>&1 || { jobs_brew_note "缺少 curl，无法获取官方安装器。"; return 1; }
   installer="$(mktemp "${TMPDIR:-/tmp}/jobs-homebrew-install.XXXXXX")" || return 1
-  if jobs_brew_download_file "$installer" 'Homebrew 官方安装器' \
+  if jobs_brew_installer > "$installer" || {
+    installer_result=$?
+    case "$installer_result" in 65|129|130|143) /bin/rm -f -- "$installer"; return "$installer_result" ;; esac
+    installer_result=0
+    jobs_brew_download_file "$installer" 'Homebrew 官方安装器' \
       https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh \
-      'https://api.github.com/repos/Homebrew/install/contents/install.sh?ref=HEAD'; then
+      'https://api.github.com/repos/Homebrew/install/contents/install.sh?ref=HEAD'
+  }; then
     if [[ ! -s "$installer" || "$(head -n 1 "$installer")" != '#!/bin/bash' ]] || ! /bin/bash -n "$installer"; then
       rm -f -- "$installer"
       jobs_brew_note '官方安装器响应为空或内容校验失败（可能是 HTML / JSON 错误页）；未执行安装。'
@@ -1857,28 +1899,17 @@ JOBS_UPDATE_RETRY_SKIP_COUNT=0
 JOBS_UPDATE_RETRY_BLOCKING_SKIP_COUNT=0
 JOBS_UPDATE_RETRY_HEALTH_WARNING_COUNT=0
 typeset -a JOBS_UPDATE_COMMAND_OUTPUT_FILES=()
-readonly JOBS_UPDATE_NETWORK_PROBE_URL="https://formulae.brew.sh/api/formula.jws.json"
-readonly JOBS_UPDATE_NETWORK_PROBE_BYTES=1048576
-readonly JOBS_UPDATE_NETWORK_PROBE_TIMEOUT_SECONDS=8
-readonly JOBS_UPDATE_MAX_LOW_SPEED_LIMIT_BPS=1
-readonly JOBS_UPDATE_MIN_LOW_SPEED_LIMIT_BPS=1
-readonly JOBS_UPDATE_FINAL_LOW_SPEED_LIMIT_BPS=1
-readonly JOBS_UPDATE_LOW_SPEED_SECONDS=60
-readonly JOBS_UPDATE_FINAL_LOW_SPEED_SECONDS=120
 readonly JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS=20
 JOBS_UPDATE_NETWORK_READY=0
-JOBS_UPDATE_PREFERRED_IP_FAMILY="ipv4"
-JOBS_UPDATE_SECONDARY_IP_FAMILY="ipv6"
-JOBS_UPDATE_IPV4_PROBE_SPEED=0
-JOBS_UPDATE_IPV6_PROBE_SPEED=0
 JOBS_UPDATE_ACTIVE_LOW_SPEED_LIMIT_BPS=0
 JOBS_UPDATE_ACTIVE_LOW_SPEED_SECONDS=0
 JOBS_UPDATE_BREW_CURLRC=""
+JOBS_UPDATE_BREW_GIT_CONFIG=""
 JOBS_UPDATE_LAST_BREW_OUTPUT_FILE=""
-JOBS_UPDATE_PROGRESS_MONITOR_PID=""
-JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC=""
-JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC_WAS_SET=0
 typeset -A JOBS_UPDATE_BREW_UPDATE_RESULTS=()
+typeset -A JOBS_UPDATE_DISABLED_CASKS=() JOBS_UPDATE_UNTRUSTED_TAPS=()
+typeset -gA JOBS_UPDATE_PINNED_CASKS=()
+JOBS_UPDATE_BREW_CLEANUP_PENDING=0
 JOBS_UPDATE_DEFER_BREW_FAILURE=0
 
 
@@ -1951,7 +1982,16 @@ jobs_update_log_stream() {
   local use_color=0 stream_log=''
   jobs_update_color_enabled && use_color=1
   (( JOBS_UPDATE_LOG_READY == 0 )) || stream_log="$LOG_FILE"
-  jobs_url_format "$use_color" 1 "$stream_log" "${1:-}"
+  if [[ -z "${1:-}" && -z "${2:-}" ]]; then
+    jobs_url_format "$use_color" 1 "$stream_log"
+    return $?
+  fi
+  # 将原生回车进度转为数据记录，终端只由最后一段写入。
+  LC_ALL=C /usr/bin/tr -us '\r' '\n' |
+    jobs_url_format "$use_color" 1 "$stream_log" "${1:-}" |
+    jobs_update_render_downloads "$use_color" "${2:-${JOBS_UPDATE_DOWNLOAD_MODE:-native}}" "${3:-}" "$stream_log"
+  local -a stages=("${pipestatus[@]}")
+  (( stages[1] == 0 && stages[2] == 0 && stages[3] == 0 ))
 }
 # 统一处理展示颜色与日志落盘；确认前仅展示，不覆盖已有日志。
 log() {
@@ -1999,7 +2039,10 @@ jobs_update_show_usage() {
   【MacOS】update.command
 
 默认自动执行全部适用更新项；终端与右键菜单使用同一策略。
-启动时可能要求一次管理员密码，本轮保活，后续命令使用 sudo -n。
+启动时可能要求管理员密码。仅 Homebrew 在前台需要提权时可再次请求，其余提权命令使用 sudo -n。
+清单内 Cask 逐项处理。其余 Cask 仅升级已核对的待更新项，保留已锁定版本。
+下载进度原位刷新，旋转符表示仍在运行。下载失败按原因重试，已停用的 cask 保留并跳过。
+系统更新自动安装全部可用项。默认连续 900 秒无原生输出或累计等待 7200 秒后继续其它更新，不强制终止安装。
 Dart pub 缓存：直接回车保留缓存并更新，输入任意字符后回车先修复缓存再更新。
 后台无交互输入时直接更新，保留 Dart pub 缓存。
 直接运行不等待自述确认。经 list 进入先确认，再按需准备 Homebrew。
@@ -2028,6 +2071,21 @@ jobs_update_parse_args() {
     esac
   done
 }
+# 业务 stdin 已关闭，另核对当前进程组仍持有前台终端。
+jobs_update_foreground_tty() {
+  /bin/ps -o pgid= -o tpgid= -p "$$" 2>/dev/null |
+    LC_ALL=C /usr/bin/awk 'NF == 2 && $1 == $2 && $1 > 0 { foreground = 1 } END { exit !foreground }'
+}
+# 只有 Homebrew 写操作可使用系统 sudo 的原生终端提示。
+jobs_update_brew_can_prompt() {
+  [[ "${jobs_update_brew_prompt_allowed:-0}" == 1 && -t 2 && -z "${HOMEBREW_NO_SUDO:-}" ]] || return 1
+  case "${1:t}/${2:-}" in
+    brew/install|brew/reinstall|brew/upgrade|brew/cleanup) ;;
+    env/*) [[ "${jobs_update_flutter_brew:-0}" == 1 && " $* " == *' --brew-cask-once '* ]] || return 1 ;;
+    *) return 1 ;;
+  esac
+  jobs_update_foreground_tty
+}
 # 仅在本轮存活期间刷新已有授权；不保存密码或修改 sudoers。
 jobs_update_start_sudo_keepalive() {
   [[ -z "$JOBS_UPDATE_SUDO_KEEPALIVE_PID" ]] || return 0
@@ -2035,7 +2093,8 @@ jobs_update_start_sudo_keepalive() {
   (
     while /bin/sleep 45; do
       kill -0 "$update_pid" 2>/dev/null || break
-      sudo -n -v >/dev/null 2>&1 || break
+      # Homebrew 重新认证期间可能短暂失效，下一轮只刷新已有凭证。
+      sudo -n -v >/dev/null 2>&1 || continue
     done
   ) </dev/null >/dev/null 2>&1 &
   JOBS_UPDATE_SUDO_KEEPALIVE_PID=$!
@@ -2060,7 +2119,7 @@ jobs_update_prepare_unattended_mode() {
 
   echo ""
   warn_echo "默认低打扰模式：自动执行全部适用更新项，并为已知确认点自动输入 y。"
-  warm_echo "管理员权限：终端启动时授权一次，本轮自动保活；后续命令统一使用 sudo -n。"
+  warm_echo '启动时核验管理员权限。Homebrew 需要提权时可在前台终端再次请求密码，其余提权命令仅使用已有授权。'
   gray_echo "安全边界：脚本不保存、不传递管理员密码，也不自动修改 sudoers。"
   if sudo -n -v >/dev/null 2>&1; then
     jobs_update_start_sudo_keepalive
@@ -2088,7 +2147,7 @@ jobs_update_prompt_run() {
 jobs_update_record_failure() {
   local desc="$1" exit_code="${2:-1}"
   (( JOBS_UPDATE_FAILURE_COUNT += 1 ))
-  JOBS_UPDATE_FAILED_DESCRIPTIONS+=("${desc}（${exit_code}）")
+  JOBS_UPDATE_FAILED_DESCRIPTIONS+=("${desc}（退出码 ${exit_code}）")
   return 0
 }
 # 已核实不适用的项目仍进入跳过统计，只有阻断更新的跳过影响退出码。
@@ -2099,21 +2158,58 @@ jobs_update_record_skip() {
   fi
   warn_echo "已跳过：$1"
 }
-# Homebrew 对停用的单项 cask 返回零，实际决策保留在命令输出中。
-jobs_update_record_disabled_cask_from_output() {
-  local cask_name="${JOBS_UPDATE_ACTIVE_CASK:-}" output_file="$1"
-  [[ -n "$cask_name" ]] || return 1
-  /usr/bin/awk -v prefix="Warning: Not upgrading ${cask_name}, it is disabled" '
+# 只提取 Homebrew 明确指出的包名和 tap，不把日志内容当作命令或地址重放。
+jobs_update_brew_diagnostics() {
+  local output_file="$1" exit_code="$2" kind='' name='' skipped=0
+  if (( exit_code != 0 )) && jobs_update_output_is_sudo_denied "$output_file"; then
+    warn_echo 'Homebrew 子命令未取得管理员授权，已保留现场。本次不重放安装，请核对终端授权和安装器要求。'
+  fi
+  JOBS_UPDATE_BREW_DOWNLOADS=()
+  while read -r kind name; do
+    case "$kind" in
+      download) JOBS_UPDATE_BREW_DOWNLOADS+=("$name") ;;
+      tap)
+        [[ -z "${JOBS_UPDATE_UNTRUSTED_TAPS[$name]:-}" ]] || continue
+        JOBS_UPDATE_UNTRUSTED_TAPS[$name]=1
+        warn_echo "Homebrew 已忽略未信任的 tap：${name}。请核实来源后再决定是否信任，本次不自动授权。"
+        ;;
+      disabled)
+        # 批量下载的其它失败不影响明确的停用结论；单项自身失败则保留失败。
+        if [[ "${JOBS_UPDATE_BREW_CASK_BATCH:-0}" != 1 ]]; then
+          [[ "$name" == "${JOBS_UPDATE_ACTIVE_CASK:-}" && "$exit_code" == 0 ]] || continue
+        fi
+        skipped=1
+        [[ -z "${JOBS_UPDATE_DISABLED_CASKS[$name]:-}" ]] || continue
+        JOBS_UPDATE_DISABLED_CASKS[$name]=1
+        jobs_update_record_skip "Homebrew 已停用 brew cask：${name}，保留已安装版本。" not-applicable
+        ;;
+    esac
+  done < <(/usr/bin/awk '
     BEGIN { esc = sprintf("%c", 27) }
     {
       gsub(esc "\\[[0-9;]*[A-Za-z]", "")
-      sub(/^[[:space:]]*/, "")
-      if (index($0, prefix) == 1 && substr($0, length(prefix) + 1, 1) ~ /[![:space:]]/) disabled = 1
+      sub(/^[[:space:]]+/, "")
     }
-    END { exit !disabled }
-  ' "$output_file" || return 1
-  jobs_update_record_skip "Homebrew 已停用 brew cask：${cask_name}，保留已安装版本。" not-applicable
-  return 0
+    /^Warning: The following taps are not trusted:/ { taps = 1; next }
+    taps && /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+[[:space:]]*$/ { print "tap", $1; next }
+    { taps = 0 }
+    /^Warning: Not upgrading [a-zA-Z0-9_+.@-]+, it is disabled([!.[:space:]]|$)/ {
+      sub(/,$/, "", $4)
+      print "disabled", $4
+    }
+    /^Error: Failed to download resource "[a-zA-Z0-9_+.@-]+"/ {
+      split($0, fields, "\"")
+      print "download", fields[2]
+    }
+    /^Error: Download failed on Cask \047[a-zA-Z0-9_+.@-]+\047/ {
+      split($0, fields, "\047")
+      print "download", fields[2]
+    }
+  ' "$output_file")
+  if (( ${#JOBS_UPDATE_BREW_DOWNLOADS} )); then
+    warn_echo "Homebrew 本次下载失败的资源：${(j:、:)JOBS_UPDATE_BREW_DOWNLOADS}。"
+  fi
+  (( skipped && exit_code == 0 ))
 }
 # 只识别明确失败行，避免把普通版本说明中的 error 一词当成错误。
 jobs_update_output_has_failure() {
@@ -2141,16 +2237,26 @@ jobs_update_finish_command() {
   fi
   if (( exit_code == 0 )) && jobs_update_output_has_failure "$output_file"; then
     exit_code=1
-    warn_echo "${desc}：命令返回 0，但输出包含明确失败，按未完成处理。"
+    error_echo "${desc}：命令返回 0，但输出包含明确失败，按未完成处理。"
   fi
   if [[ "$result_mode" == sudo ]] && (( exit_code != 0 && log_exit_code == 0 )) && jobs_update_output_is_sudo_denied "$output_file"; then
     warn_echo "${desc}：缺少该命令的管理员授权。"
-    warm_echo '请在终端重新运行 update，在启动阶段完成授权；后台任务须预先具备对应授权。'
+    warm_echo '本次命令未获授权，可能需要重新验证。脚本不会保存密码或反复询问。'
+    desc+="（管理员授权不足）"
+  elif (( exit_code != 0 )) && [[ "$desc" == '检查 Flutter cask 工作区' || "$desc" == 'Flutter upgrade' ]] &&
+       /usr/bin/grep -Fq 'Flutter SDK 有本地改动' "$output_file"; then
+    desc+="（已保留 SDK 本地改动）"
   fi
   (( JOBS_UPDATE_COMMAND_COUNT += 1 ))
-  if (( exit_code == 0 )) && jobs_update_record_disabled_cask_from_output "$output_file"; then
-    /bin/rm -f -- "$output_file" "${output_file}.status"
-    return 0
+  if [[ "${JOBS_UPDATE_BREW_DIAGNOSTICS:-0}" == 1 ]]; then
+    if jobs_update_brew_diagnostics "$output_file" "$exit_code"; then
+      /bin/rm -f -- "$output_file" "${output_file}.status"
+      return 0
+    fi
+    (( ${#JOBS_UPDATE_BREW_DOWNLOADS} == 0 )) || desc+="（${(j:、:)JOBS_UPDATE_BREW_DOWNLOADS}）"
+    if (( exit_code != 0 )) && jobs_update_output_is_sudo_denied "$output_file"; then
+      desc+="（管理员授权不足）"
+    fi
   fi
   /bin/rm -f -- "$output_file" "${output_file}.status"
   if (( exit_code == 0 )); then
@@ -2165,12 +2271,23 @@ jobs_update_finish_command() {
 jobs_update_execute_logged() {
   local desc="$1" input_mode="$2" output_file='' exit_code=0 log_exit_code=1
   local JOBS_UPDATE_COMMAND_LOG_ACTIVE=1
+  local JOBS_UPDATE_DOWNLOAD_MODE="${JOBS_UPDATE_DOWNLOAD_MODE:-native}"
+  if [[ "$JOBS_UPDATE_DOWNLOAD_MODE" == native ]]; then
+    case " $* " in
+      *' -downloadPlatform '*|*' softwareupdate '*|*' flutter upgrade '*|*' jobs_update_upgrade_global_flutter '*|*' npm install '*|*' pip install '*|*' pub global activate '*|*' sdkmanager '*|*' pod repo update '*)
+        JOBS_UPDATE_DOWNLOAD_MODE=task ;;
+    esac
+  fi
   shift 2
   output_file="$(mktemp "${TMPDIR:-/tmp}/jobs-update-command.XXXXXXXX")" || {
     jobs_update_record_failure "$desc（无法创建输出记录）" 1
     return 1
   }
   JOBS_UPDATE_COMMAND_OUTPUT_FILES+=("$output_file")
+  if jobs_update_brew_can_prompt "$@"; then
+    local jobs_update_brew_terminal=1
+    set -- /usr/bin/env -u SUDO_ASKPASS "$@"
+  fi
   if [[ "$input_mode" == yes ]]; then
     { "$@" <<< 'y'; exit_code=$?; } > >(jobs_update_log_stream "$output_file"; print -r -- "$?" > "${output_file}.status") 2>&1
   else
@@ -2313,6 +2430,103 @@ jobs_update_run_sudo_cmd() {
 
   jobs_update_run_cmd "$desc" sudo "$@"
 }
+# 只查询公网出口地区。包索引做小流量传输探测，失败不重放安装命令。
+jobs_package_source() {
+  local official="$1" mirror="$2" probe="$3" region
+  local origin rate best=0 code
+  JOBS_PACKAGE_SOURCE=''
+  command -v curl >/dev/null 2>&1 || return 0
+  region="${JOBS_DOWNLOAD_REGION:-$(jobs_brew_region)}"
+  case "$region" in cn) region=CN ;; XX|T1|"") region=unknown ;; esac
+  case "$region" in CN) set -- "$mirror" "$official" ;; *) set -- "$official" ;; esac
+  for origin in "$@"; do
+    code=0
+    rate="$( { curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 2 --max-time 4 \
+      --max-filesize 1048576 --speed-limit 32768 --speed-time 3 \
+      --write-out '\n%{http_code} %{size_download} %{speed_download} %{time_starttransfer}\n' \
+      "$origin/$probe" 2>/dev/null || printf '\nFAILED %s\n' "$?"; } | LC_ALL=C awk '
+        /"name"[[:space:]]*:/ || /<a [^>]*href=.*(whl|tar\.gz)/ || /^v[0-9]+\.[0-9]+\.[0-9]+/ {valid=1}
+        END{if ($1=="FAILED") exit $2; if (valid && $1==200 && $2>0 && $3>0) print int(($2<16384 && $4<1) ? 65536 : $3)}')" || code=$?
+    [ "$code" -lt 128 ] || return "$code"
+    [ "$code" -eq 0 ] || continue
+    case "$rate" in ''|*[!0-9]*) continue ;; esac
+    if [ "$rate" -gt "$best" ]; then best="$rate"; JOBS_PACKAGE_SOURCE="$origin"; fi
+    if [ "$rate" -ge 32768 ]; then break; fi
+  done
+  printf '下载出口 %s · %s\n' "$region" "${JOBS_PACKAGE_SOURCE:-未取得有效样本，沿用原配置}" | jobs_url_stream >&2
+}
+# 显式源、认证和离线设置留给包管理器处理。当前进程只传递已验证的公开源。
+jobs_npm_source() {
+  local package="$1" npm_cli="${2:-npm}" settings
+  JOBS_PACKAGE_SOURCE=''
+  [ -z "${npm_config_registry+x}${NPM_CONFIG_REGISTRY+x}${YARN_NPM_REGISTRY_SERVER+x}${COREPACK_NPM_REGISTRY+x}${NPM_TOKEN+x}${NODE_AUTH_TOKEN+x}" ] || return 0
+  [ ! -f .yarnrc.yml ] && [ ! -f .yarnrc ] || return 0
+  settings="$("$npm_cli" config list 2>/dev/null)" || return 0
+  if printf '%s\n' "$settings" | LC_ALL=C grep -Ei '^[^;]*(registry|_auth|token|offline|proxy)[[:space:]]*=' >/dev/null; then return 0; fi
+  jobs_package_source https://registry.npmjs.org https://registry.npmmirror.com "$package/latest"
+}
+# 只检查默认缓存。提权安装遗留的只读分片会让 npm 把 EACCES 包装成 EEXIST。
+jobs_npm_prepare_cache() {
+  local cli="$1" cache blocked="" fallback
+  [[ -z "${npm_config_cache+x}${NPM_CONFIG_CACHE+x}" ]] || return 0
+  cache="$("$cli" config get cache 2>/dev/null)" || return 0
+  [[ "$cache" == "$HOME/.npm" && -d "$cache" ]] || return 0
+  if [[ -w "$cache" && -x "$cache" ]]; then
+    [[ -d "$cache/_cacache" ]] || return 0
+    blocked="$(/usr/bin/find "$cache/_cacache" -type d \
+      \( ! -user "$EUID" -o ! -perm -0300 \) -print -quit 2>/dev/null)" || blocked=unreadable
+    [[ -n "$blocked" ]] || return 0
+  fi
+  fallback="$HOME/Library/Caches/JobsMacEnv/npm"
+  if [[ -L "$fallback" ]] || ! (umask 077; /bin/mkdir -p "$fallback") ||
+     [[ ! -O "$fallback" || ! -w "$fallback" || ! -x "$fallback" ]]; then
+    print -ru2 -- "npm 默认缓存存在权限异常，备用缓存不可写：$fallback"
+    return 1
+  fi
+  print -ru2 -- "npm 默认缓存有异主或只读目录，本次改用当前用户缓存：$fallback"
+  export npm_config_cache="$fallback"
+}
+jobs_npm_run() (
+  local package="$1" npm_cli="${2:-npm}"
+  shift
+  case "$npm_cli" in sudo|*pnpm|*corepack|*npx) npm_cli=npm ;; esac
+  if [[ "$1" == sudo && "${2:-}" == npm ]]; then
+    # macOS 提权后只向管理员缓存写入，避免污染调用者的 ~/.npm。
+    shift 2
+    set -- sudo -H npm "$@" --cache=/var/root/.npm
+  fi
+  if [[ "$1" != sudo ]]; then
+    jobs_npm_prepare_cache "$npm_cli" || return $?
+  fi
+  jobs_npm_source "$package" "$npm_cli" || return $?
+  if [ -n "$JOBS_PACKAGE_SOURCE" ]; then
+    if [ "$1" = sudo ]; then "$@" --registry="$JOBS_PACKAGE_SOURCE/"; return $?; fi
+    export npm_config_registry="$JOBS_PACKAGE_SOURCE/"
+    case "$1" in *corepack) export COREPACK_NPM_REGISTRY="$JOBS_PACKAGE_SOURCE" ;; esac
+  fi
+  "$@"
+)
+# 先检查进程与 pip 配置，不向备用源发送私有包名。
+jobs_pip_run() (
+  local settings
+  if [ -z "${PIP_INDEX_URL+x}${PIP_EXTRA_INDEX_URL+x}${PIP_NO_INDEX+x}${PIP_FIND_LINKS+x}${PIP_CONFIG_FILE+x}${PIP_PROXY+x}" ] &&
+     settings="$("$1" -I -B -m pip config list 2>/dev/null)" &&
+     ! printf '%s\n' "$settings" | LC_ALL=C grep -Ei '(index-url|no-index|find-links|proxy|trusted-host)=' >/dev/null; then
+    jobs_package_source https://pypi.org/simple https://pypi.tuna.tsinghua.edu.cn/simple 'pip/' || return $?
+    if [ -n "$JOBS_PACKAGE_SOURCE" ]; then export PIP_INDEX_URL="$JOBS_PACKAGE_SOURCE"; fi
+  fi
+  "$@"
+)
+# nvm 只在这次 LTS 安装中使用选定的 Node 源，别名和 PATH 仍在原进程更新。
+jobs_update_nvm_lts() {
+  if [[ -z "${NVM_NODEJS_ORG_MIRROR+x}${NVM_AUTH_HEADER+x}" ]]; then
+    jobs_package_source https://nodejs.org/dist https://npmmirror.com/mirrors/node index.tab || return $?
+    if [[ -n "$JOBS_PACKAGE_SOURCE" ]]; then
+      local -x NVM_NODEJS_ORG_MIRROR="$JOBS_PACKAGE_SOURCE"
+    fi
+  fi
+  nvm install --lts --reinstall-packages-from=current
+}
 # npm 全局包可能遗留为 root 所有；仅在目标不可写时进入统一提权策略。
 jobs_update_run_npm_global_cmd() {
   local desc="$1"
@@ -2326,11 +2540,14 @@ jobs_update_run_npm_global_cmd() {
 
   if [[ -n "$npm_root" ]] && { { [[ -e "$package_path" ]] && [[ ! -w "$package_path" ]]; } || { [[ ! -e "$package_path" ]] && [[ ! -w "$npm_root" ]]; }; }; then
     warn_echo "npm 全局包目录当前用户不可写：${package_path}"
-    jobs_update_run_sudo_cmd "$desc" npm "$@"
+    local -a registry_args=()
+    jobs_npm_source "${package_relative_path//\//%2f}" npm || return $?
+    [[ -z "$JOBS_PACKAGE_SOURCE" ]] || registry_args=(--registry="$JOBS_PACKAGE_SOURCE/")
+    jobs_update_run_sudo_cmd "$desc" -H npm "$@" --cache=/var/root/.npm "${registry_args[@]}"
     return $?
   fi
 
-  jobs_update_run_cmd "$desc" npm "$@"
+  jobs_update_run_cmd "$desc" jobs_npm_run "${package_relative_path//\//%2f}" npm "$@"
 }
 # 封装 jobs_update_run_sh 对应的独立处理逻辑。
 jobs_update_run_sh() {
@@ -2349,146 +2566,314 @@ jobs_update_run_cmd_with_yes() {
 
   jobs_update_execute_logged "$desc" yes "$@"
 }
-# 返回指定 IP 协议对应的 curl 参数。
-jobs_update_ip_family_curl_flag() {
-  case "$1" in
-    ipv4) print -r -- "--ipv4" ;;
-    ipv6) print -r -- "--ipv6" ;;
-    *) return 1 ;;
-  esac
+# >>> Jobs Homebrew regional downloads >>>
+# 仅在已决定下载时查出口。响应只取地区码，不记录 IP。
+jobs_brew_region() {
+  local region=""
+  region="$(/usr/bin/curl -q -fsS --max-time 3 --max-filesize 4096 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null |
+    LC_ALL=C /usr/bin/awk '/^loc=/{n++; if ($0 ~ /^loc=[A-Z][A-Z]$/) code=substr($0,5)} END{if (n==1) print code}')" || region=""
+  case "$region" in XX|T1|'') printf '%s\n' unknown ;; *) printf '%s\n' "$region" ;; esac
 }
-# 使用小流量分段下载测量指定 IP 协议的实时速度。
-jobs_update_measure_ip_family_speed() {
-  local family="$1"
-  local family_flag=""
-  local range_end=$((JOBS_UPDATE_NETWORK_PROBE_BYTES - 1))
-  local speed=""
 
-  family_flag="$(jobs_update_ip_family_curl_flag "$family")" || {
-    print -r -- "0"
-    return 0
-  }
-  speed="$(/usr/bin/curl "$family_flag" \
-    --location \
-    --silent \
-    --fail \
-    --output /dev/null \
-    --range "0-${range_end}" \
-    --connect-timeout 5 \
-    --max-time "$JOBS_UPDATE_NETWORK_PROBE_TIMEOUT_SECONDS" \
-    --write-out '%{speed_download}' \
-    "$JOBS_UPDATE_NETWORK_PROBE_URL" 2>/dev/null || true)"
-  speed="${speed%%.*}"
-  [[ "$speed" == <-> ]] || speed=0
-  print -r -- "$speed"
-}
-# 把字节每秒转换成便于日志阅读的 KiB/s。
-jobs_update_format_download_speed() {
-  local speed="${1:-0}"
-
-  if [[ "$speed" != <-> ]] || (( speed <= 0 )); then
-    print -r -- "不可用"
-    return 0
+# >>> Jobs RubyGems regional downloads >>>
+# 只对默认公共源做有限采样，定制源、凭证和显式空值交还原工具。
+jobs_gem_source() (
+  local gem_command="$1" region="" sources="" cfg="" url="" stats="" rate=0 best=0 selected="" sample=""
+  local upstream=https://rubygems.org/ mirror=https://mirrors.tuna.tsinghua.edu.cn/rubygems/
+  [ -z "${RUBYGEMS_HOST+x}${GEMRC+x}${GEM_HOST_API_KEY+x}${BUNDLE_GEMFILE+x}" ] || return 0
+  for cfg in /etc/gemrc "$HOME/.gemrc" "${XDG_CONFIG_HOME:-$HOME/.config}/gem/gemrc"; do
+    [ ! -e "$cfg" ] || return 0
+  done
+  sources="$("$gem_command" sources --list 2>/dev/null)" || return 0
+  [ "$(printf '%s\n' "$sources" | /usr/bin/awk '/:\/\//{print $1}')" = "$upstream" ] || return 0
+  sample="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/jobs-gem.XXXXXXXX")" || return 1
+  trap '/bin/rm -f -- "$sample"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  region="${JOBS_DOWNLOAD_REGION:-$(jobs_brew_region)}"
+  case "$region" in CN|cn) set -- "$mirror" "$upstream" ;; *) set -- "$upstream" ;; esac
+  for url in "$@"; do
+    stats="$(/usr/bin/curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 2 --max-time 4 \
+      --range 0-32767 --max-filesize 32768 -o "$sample" -w '%{http_code} %{size_download} %{speed_download}' \
+      "${url}specs.4.8.gz" 2>/dev/null)" || {
+        rate=$?
+        case "$rate" in 129|130|143) return "$rate" ;; esac
+        continue
+      }
+    case "$stats" in '206 32768 '*) ;; *) continue ;; esac
+    [ "$(/usr/bin/od -An -tx1 -N2 "$sample" | /usr/bin/tr -d '[:space:]')" = 1f8b ] || continue
+    rate="${stats##* }"; rate="${rate%%.*}"
+    case "$rate" in ''|*[!0-9]*) continue ;; esac
+    if [ "$rate" -gt "$best" ]; then best="$rate"; selected="$url"; fi
+    [ "$best" -lt 131072 ] || break
+  done
+  if [ -n "$selected" ]; then
+    printf 'RubyGems %s → %s（%s KiB/s）\n' "$region" "$selected" "$((best/1024))" >&2
+    printf '%s\n' "$selected"
   fi
-  print -r -- "$((speed / 1024)) KiB/s"
-}
-# 返回指定 IP 协议的测速结果。
-jobs_update_probe_speed_for_family() {
-  case "$1" in
-    ipv4) print -r -- "$JOBS_UPDATE_IPV4_PROBE_SPEED" ;;
-    ipv6) print -r -- "$JOBS_UPDATE_IPV6_PROBE_SPEED" ;;
-    *) print -r -- "0" ;;
-  esac
-}
-# 只检测接近停滞的传输；API 单点测速不能代表并发 bottle 的速度。
-jobs_update_adaptive_low_speed_limit_for_family() {
-  print -r -- "$JOBS_UPDATE_MIN_LOW_SPEED_LIMIT_BPS"
-}
-# 写入仅供本轮 update 使用的 Homebrew curl 配置。
-jobs_update_write_brew_curlrc() {
-  local family="$1"
-  local guard_mode="${2:-adaptive}"
-  local family_option=""
-  local speed_limit=0
-  local speed_seconds=0
+)
+# <<< Jobs RubyGems regional downloads <<<
 
-  [[ -n "$JOBS_UPDATE_BREW_CURLRC" ]] || return 1
-  family_option="$(jobs_update_ip_family_curl_flag "$family")" || return 1
-  case "$guard_mode" in
-    adaptive)
-      speed_limit="$(jobs_update_adaptive_low_speed_limit_for_family "$family")"
-      speed_seconds=$JOBS_UPDATE_LOW_SPEED_SECONDS
-      ;;
-    final)
-      speed_limit=$JOBS_UPDATE_FINAL_LOW_SPEED_LIMIT_BPS
-      speed_seconds=$JOBS_UPDATE_FINAL_LOW_SPEED_SECONDS
-      ;;
-    *)
-      return 1
-      ;;
-  esac
-  JOBS_UPDATE_ACTIVE_LOW_SPEED_LIMIT_BPS=$speed_limit
-  JOBS_UPDATE_ACTIVE_LOW_SPEED_SECONDS=$speed_seconds
 
-  {
-    if (( JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC_WAS_SET == 1 )); then
-      if [[ "$JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC" == /* && -f "$JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC" ]]; then
-        print -r -- "config = \"${JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC}\""
-      elif [[ -f "${HOME}/.curlrc" ]]; then
-        print -r -- "config = \"${HOME}/.curlrc\""
-      fi
+# 保留用户环境和 brew.env 中的源、认证、代理与空值，不转发凭据。
+jobs_brew_pinned() {
+  local prefix="$1" cfg base="${XDG_CONFIG_HOME:-${HOMEBREW_XDG_CONFIG_HOME:-}}"
+  local keys='HOMEBREW_(API_DOMAIN|BOTTLE_DOMAIN|ARTIFACT_DOMAIN(_NO_FALLBACK)?|BREW_GIT_REMOTE|CORE_GIT_REMOTE|NO_INSTALL_FROM_API|CURLRC|CURL_PATH|CURL_SPEED_(TIME|LIMIT)|DOCKER_REGISTRY_(BASIC_AUTH_)?TOKEN|GITHUB_PACKAGES_AUTH)'
+  [ -z "${HOMEBREW_API_DOMAIN+x}\
+${HOMEBREW_BOTTLE_DOMAIN+x}\
+${HOMEBREW_ARTIFACT_DOMAIN+x}\
+${HOMEBREW_ARTIFACT_DOMAIN_NO_FALLBACK+x}\
+${HOMEBREW_CURLRC+x}\
+${HOMEBREW_CURL_PATH+x}\
+${HOMEBREW_DOCKER_REGISTRY_TOKEN+x}\
+${HOMEBREW_DOCKER_REGISTRY_BASIC_AUTH_TOKEN+x}\
+${HOMEBREW_GITHUB_PACKAGES_AUTH+x}\
+${HOMEBREW_BREW_GIT_REMOTE+x}\
+${HOMEBREW_CORE_GIT_REMOTE+x}\
+${HOMEBREW_NO_INSTALL_FROM_API+x}\
+${HOMEBREW_CURL_SPEED_TIME+x}\
+${HOMEBREW_CURL_SPEED_LIMIT+x}" ] || return 0
+  if [ -n "$base" ]; then base="$base/homebrew"; else base="$HOME/.homebrew"; fi
+  for cfg in /etc/homebrew/brew.env "$prefix/etc/homebrew/brew.env" "$base/brew.env"; do
+    [ -e "$cfg" ] || continue
+    [ -r "$cfg" ] || return 0
+    /usr/bin/grep -Eiq "^[[:space:]]*(export[[:space:]]+)?($keys|(http|https|all|no)_proxy)[[:space:]]*(=|$)" "$cfg" && return 0
+  done
+  return 1
+}
+
+# 只采信完整的首段与文件类型。探测样本不写入 Homebrew 缓存。
+jobs_brew_sample() {
+  local url="$1" family="$2" sample="$3" stats magic
+  shift 3
+  case "$url" in
+    https://ghcr.io/v2/homebrew/core/*) set -- -H 'Authorization: Bearer QQ==' ;;
+    *) set -- ;;
+  esac
+  stats="$(/usr/bin/curl -q -fsSL --proto '=https' --proto-redir '=https' "--$family" "$@" \
+    --connect-timeout 2 --max-time 4 --range 0-65535 --max-filesize 65536 \
+    -D "$sample.headers" -o "$sample" -w '%{http_code} %{size_download} %{speed_download}' "$url" 2>/dev/null)" || return 1
+  case "$stats" in '206 65536 '*) ;; *) return 1 ;; esac
+  LC_ALL=C /usr/bin/grep -Eiq '^content-range:[[:space:]]*bytes 0-65535/[0-9]+[[:space:]]*$' "$sample.headers" || return 1
+  magic="$(/usr/bin/od -An -tx1 -N2 "$sample" | /usr/bin/tr -d '[:space:]')"
+  case "$url/$magic" in *.json/7b*|*.json/5b*|*.tar.gz/1f8b|*/blobs/sha256:*/1f8b) ;; *) return 1 ;; esac
+  stats="${stats##* }"
+  printf '%s\n' "${stats%%.*}"
+}
+
+# 从当前 brew 解析的实际包名和摘要构造等价探测。未识别时仅验证 API。
+jobs_brew_object() {
+  local binary="$1" action="$2" item="" filename="" tag="" blob="" cached
+  local cache="${HOMEBREW_CACHE:-$HOME/Library/Caches/Homebrew}"
+  shift 2
+  for cached in "$cache"/api/internal/packages.*.jws.json; do
+    [ -f "$cached" ] || continue
+    cached="${cached##*/}"
+    case "$cached" in *[!a-zA-Z0-9._-]*) continue ;; esac
+    mirror_path="api/internal/$cached"
+    direct="https://formulae.brew.sh/$mirror_path"
+    break
+  done
+  case "$action" in install|upgrade|reinstall|fetch) ;; *) return 0 ;; esac
+  for item in "$@"; do
+    case "$item" in --cask|--build-from-source|-s) return 0 ;; -*) item=""; continue ;; *) break ;; esac
+  done
+  if [ -z "$item" ] && [ "$action" = upgrade ]; then
+    item="$("$binary" outdated --formula --quiet 2>/dev/null | /usr/bin/sed -n '1p')" || return 0
+  fi
+  item="${item#homebrew/core/}"
+  case "$item" in ''|-*|*[!a-zA-Z0-9_.@-]*) return 0 ;; esac
+  filename="$("$binary" --cache --formula "$item" 2>/dev/null)" || return 0
+  filename="${filename##*/}"
+  case "$filename" in *[!a-zA-Z0-9_.@-]*) return 0 ;; *--"$item"--*.bottle*.tar.gz) ;; *) return 0 ;; esac
+  filename="${filename#*--}"
+  tag="${filename%.bottle*}"
+  tag="${tag##*.}"
+  [ -x /usr/bin/jq ] || return 0
+  blob="$("$binary" info --formula --json=v2 "$item" 2>/dev/null | /usr/bin/jq -er --arg tag "$tag" --arg name "$item" '
+    .formulae[0] | select(.tap=="homebrew/core" and .name==$name) | .bottle.stable.files[$tag] |
+    select(.sha256 | test("^[a-f0-9]{64}$")) | select(.url==("https://ghcr.io/v2/homebrew/core/"+($name | gsub("@";"/"))+"/blobs/sha256:"+ .sha256)) | .url' 2>/dev/null)" || return 0
+  direct="$blob"
+  mirror_path="${item//@/%40}-${filename#*--}"
+}
+
+# 同一组 IPv4/IPv6 并行试取。只有明确的中国大陆出口才探测大陆镜像，包括重试。
+jobs_brew_routes() (
+  [ -z "${ZSH_VERSION:-}" ] || setopt LOCAL_OPTIONS NO_NOMATCH
+  local IFS=" " url=""
+  local binary="$1" prefix region group groups root family work speed best=0 pid pids="" n=0
+  local mirror_path=api/formula.jws.json direct=https://formulae.brew.sh/api/formula.jws.json
+  local tuna=https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles ustc=https://mirrors.ustc.edu.cn/homebrew-bottles
+  export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_API_AUTO_UPDATE_SECS=86400
+  prefix="$("$binary" --prefix 2>/dev/null)" || return 1
+  case "$prefix" in /*) ;; *) return 1 ;; esac
+  if jobs_brew_pinned "$prefix"; then printf '%s\n' pinned; return 0; fi
+  for url in "$@"; do
+    case "$url" in
+      "$binary"|homebrew/core/*|homebrew/cask/*) ;;
+      */*|--dry-run|--help) printf '%s\n' pinned; return 0 ;;
+    esac
+  done
+  region="${JOBS_DOWNLOAD_REGION:-$(jobs_brew_region)}"
+  groups=direct
+  case "$region" in
+    CN|cn)
+      groups="mirror direct"
+      [ -z "${JOBS_BREW_AVOID:-}" ] && [ "${JOBS_BREW_RETRY_ROUND:-1}" = 1 ] || groups=all ;;
+  esac
+  jobs_brew_object "$@" || return 1
+  work="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/jobs-brew-probe.XXXXXXXX")" || return 1
+  trap '/bin/rm -f -- "$work"/probe*; /bin/rmdir "$work" 2>/dev/null || :' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  printf 'Homebrew 出口 %s，探测 %s\n' "$region" "$mirror_path" >&2
+  : > "$work/probe0.ok" || return 1
+  for group in $(printf '%s\n' "$groups"); do
+    pids=""
+    for root in official "$tuna" "$ustc"; do
+      case "$group/$root" in direct/https:*|mirror/official) continue ;; esac
+      [ "$groups" = direct ] || [ "$root" != "${JOBS_BREW_AVOID:-}" ] || continue
+      url="$root/$mirror_path"
+      [ "$root" != official ] || url="$direct"
+      for family in ipv4 ipv6; do
+        [ "$groups" != direct ] || [ "$family" != "${JOBS_BREW_AVOID_FAMILY:-}" ] || continue
+        n=$((n+1))
+        (
+          speed="$(jobs_brew_sample "$url" "$family" "$work/probe$n")" || exit 0
+          case "$speed" in ''|*[!0-9]*|0) exit 0 ;; esac
+          printf '%s %s %s\n' "$speed" "$root" "$family" > "$work/probe$n.ok"
+        ) &
+        pids="$pids $!"
+      done
+    done
+    for pid in $(printf '%s\n' "$pids"); do wait "$pid" || :; done
+    best="$(/usr/bin/awk '($1>m){m=$1} END{printf "%.0f",m+0}' "$work"/probe*.ok 2>/dev/null)" || best=0
+    [ "$best" -lt 131072 ] || break
+    [ "$group" != mirror ] || printf 'Homebrew 首选线路不可用或低于 128 KiB/s，检测备用源。\n' >&2
+  done
+  [ "$best" -gt 0 ] || return 1
+  LC_ALL=C /usr/bin/sort -nr "$work"/probe*.ok
+)
+# 镜像安装器只在与独立官方内容逐字节一致后交给原安装路径。
+jobs_brew_installer() (
+  local download_status=0 dir official=https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh region
+  dir="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/jobs-installer.XXXXXXXX")" || return 1
+  trap '/bin/rm -f -- "$dir/main" "$dir/mirror"; /bin/rmdir "$dir" 2>/dev/null || :' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  region="${JOBS_DOWNLOAD_REGION:-$(jobs_brew_region)}"
+  set -- -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 15 --speed-limit 8192 --speed-time 6
+  if [ "$region" != CN ]; then
+    /usr/bin/curl "$@" "$official" -o "$dir/main" || {
+      download_status=$?
+      case "$download_status" in 129|130|143) return "$download_status" ;; esac
+      /bin/rm -f -- "$dir/main"
+    }
+    if [ "$download_status" -eq 0 ] && [ ! -s "$dir/main" ]; then
+      printf '%s\n' 'Homebrew 官方安装器响应为空，内容校验失败，未执行安装。' >&2
+      return 65
     fi
-    print -r -- "$family_option"
-    print -r -- "--connect-timeout 10"
-    print -r -- "--speed-limit ${speed_limit}"
-    print -r -- "--speed-time ${speed_seconds}"
-  } > "$JOBS_UPDATE_BREW_CURLRC"
+  fi
+  if [ ! -s "$dir/main" ]; then
+    if [ "$region" = CN ]; then
+      /usr/bin/curl "$@" https://mirrors.ustc.edu.cn/misc/brew-install.sh -o "$dir/mirror" || {
+        download_status=$?
+        case "$download_status" in 129|130|143) return "$download_status" ;; esac
+        /bin/rm -f -- "$dir/mirror"
+      }
+    fi
+    /usr/bin/curl "$@" -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/Homebrew/install/contents/install.sh?ref=HEAD' -o "$dir/main" || {
+      download_status=$?
+      case "$download_status" in 129|130|143) return "$download_status" ;; esac
+      /usr/bin/curl "$@" "$official" -o "$dir/main" || return $?
+    }
+    if [ -s "$dir/mirror" ] && /usr/bin/cmp -s "$dir/main" "$dir/mirror"; then
+      /bin/mv "$dir/mirror" "$dir/main" || return 1
+      printf '%s\n' 'Homebrew 中科大安装器已通过官方内容核对。' >&2
+    fi
+  fi
+  if [ "$(/usr/bin/head -1 "$dir/main")" != '#!/bin/bash' ] || ! /bin/bash -n "$dir/main"; then
+    printf '%s\n' 'Homebrew 官方安装器内容校验失败，未执行安装。' >&2
+    return 65
+  fi
+  /bin/cat "$dir/main"
+)
+# 官方元数据只用于锁定标签。镜像只取对应对象，暂存仓的 origin 保持不变。
+jobs_brew_release_route() {
+  local version="$1" round="$2" revision="" region="" mirror=""
+  [ -x /usr/bin/jq ] || return 0
+  jobs_brew_pinned "${HOMEBREW_PREFIX:-/usr/local}" && return 0
+  region="${JOBS_DOWNLOAD_REGION:-$(jobs_brew_region)}"
+  case "$region" in CN|cn) ;; *) return 0 ;; esac
+  case "$((round%3))" in
+    1) mirror=https://mirrors.tuna.tsinghua.edu.cn/git/homebrew/brew.git ;;
+    2) mirror=https://mirrors.ustc.edu.cn/brew.git ;;
+    *) return 0 ;;
+  esac
+  revision="$(/usr/bin/curl -q -fsS --max-time 5 --max-filesize 16384 "https://api.github.com/repos/Homebrew/brew/git/ref/tags/$version" 2>/dev/null |
+    /usr/bin/jq -er --arg tag "$version" 'select(.ref=="refs/tags/"+$tag) | .object.sha | select(test("^[0-9a-f]{40}$"))' 2>/dev/null)" || return 0
+  release_remote="$mirror"
+  release_ref="$revision"
 }
-# 选择探测速度更快的 IP 协议，并让后续 Homebrew 下载复用该选择。
+# <<< Jobs Homebrew regional downloads <<<
+# 每条命令按其目标选路，失败后排除刚失效的源并重新测速。
 jobs_update_select_preferred_ip_family() {
-  JOBS_UPDATE_IPV4_PROBE_SPEED="$(jobs_update_measure_ip_family_speed ipv4)"
-  JOBS_UPDATE_IPV6_PROBE_SPEED="$(jobs_update_measure_ip_family_speed ipv6)"
-
-  info_echo "Homebrew 下载线路探测：IPv4=$(jobs_update_format_download_speed "$JOBS_UPDATE_IPV4_PROBE_SPEED")，IPv6=$(jobs_update_format_download_speed "$JOBS_UPDATE_IPV6_PROBE_SPEED")"
-  if (( JOBS_UPDATE_IPV6_PROBE_SPEED > JOBS_UPDATE_IPV4_PROBE_SPEED )); then
-    JOBS_UPDATE_PREFERRED_IP_FAMILY="ipv6"
-    JOBS_UPDATE_SECONDARY_IP_FAMILY="ipv4"
-  else
-    JOBS_UPDATE_PREFERRED_IP_FAMILY="ipv4"
-    JOBS_UPDATE_SECONDARY_IP_FAMILY="ipv6"
-  fi
-
-  if (( JOBS_UPDATE_IPV4_PROBE_SPEED == 0 && JOBS_UPDATE_IPV6_PROBE_SPEED == 0 )); then
-    warn_echo "IPv4 / IPv6 探测均未获得有效速度，先从 IPv4 开始；正式下载失败后仍会自动切换。"
-  else
-    success_echo "Homebrew 下载首选线路：${JOBS_UPDATE_PREFERRED_IP_FAMILY}"
-  fi
-}
-# 初始化整轮 update 共用的 Homebrew 自适应下载策略。
-jobs_update_ensure_network_strategy() {
-  if (( JOBS_UPDATE_NETWORK_READY == 1 )); then
+  local routes="" choice="" speed="" result=0
+  while (( $# )) && [[ "${1:t}" != brew ]]; do shift; done
+  (( $# >= 2 )) || return 1
+  routes="$(jobs_brew_routes "$@")" || result=$?
+  case "$result" in 129|130|143) return "$result" ;; esac
+  if [[ "$routes" == pinned ]]; then
+    JOBS_UPDATE_ROUTE=pinned
+    JOBS_UPDATE_ROUTE_FAMILY=用户配置
+    info_echo 'Homebrew 沿用显式配置，跳过自动切源。'
     return 0
   fi
-  if [[ ! -x /usr/bin/curl ]]; then
-    warn_echo "未找到 /usr/bin/curl，Homebrew 下载将沿用默认网络策略。"
+  if [[ -z "$routes" ]]; then
+    warn_echo '未取到有效下载样本，保留官方地址和可用 IP 协议。'
     return 1
   fi
-
-  if (( ${+HOMEBREW_CURLRC} )); then
-    JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC_WAS_SET=1
-    JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC="$HOMEBREW_CURLRC"
+  choice="${routes%%$'\n'*}"
+  IFS=' ' read -r speed JOBS_UPDATE_ROUTE JOBS_UPDATE_ROUTE_FAMILY <<< "$choice"
+  if (( ${JOBS_UPDATE_CASK_MODE:-0} )); then
+    info_echo "Homebrew 索引选用 $JOBS_UPDATE_ROUTE（$JOBS_UPDATE_ROUTE_FAMILY，索引样本 $((speed/1024)) KiB/s）。Cask 安装包单独检测。"
+  else
+    info_echo "Homebrew 选用 $JOBS_UPDATE_ROUTE（$JOBS_UPDATE_ROUTE_FAMILY，样本 $((speed/1024)) KiB/s）。"
   fi
-  JOBS_UPDATE_BREW_CURLRC="$(mktemp -t jobs_update_homebrew_curlrc.XXXXXX)" || return 1
-  jobs_update_select_preferred_ip_family
-  jobs_update_write_brew_curlrc "$JOBS_UPDATE_PREFERRED_IP_FAMILY" adaptive || return 1
-  export HOMEBREW_CURLRC="$JOBS_UPDATE_BREW_CURLRC"
-  JOBS_UPDATE_NETWORK_READY=1
-  note_echo "已启用本轮 Homebrew 下载策略：测速只决定 curl 协议顺序；仅在传输近乎停滞时超时，失败后有限重试。Git 拉取沿用已有网络策略。"
 }
-# 清理临时网络配置，并恢复用户原有的 Homebrew curl 设置。
+# curl 的速度门槛只约束单次传输，避免凭共享缓存的总增量终止安装。
+jobs_update_write_brew_curlrc() {
+  local family="$1" guard_mode="$2"
+  JOBS_UPDATE_ACTIVE_LOW_SPEED_LIMIT_BPS=65536
+  JOBS_UPDATE_ACTIVE_LOW_SPEED_SECONDS=20
+  if [[ "$guard_mode" == final ]]; then
+    JOBS_UPDATE_ACTIVE_LOW_SPEED_LIMIT_BPS=8192
+    JOBS_UPDATE_ACTIVE_LOW_SPEED_SECONDS=45
+  fi
+  {
+    case "$family" in ipv4|ipv6) print -r -- "--$family" ;; esac
+    [[ "${3:-0}" != 1 ]] || print -r -- '--http1.1'
+    print -r -- '--connect-timeout 10'
+    print -r -- "--speed-limit $JOBS_UPDATE_ACTIVE_LOW_SPEED_LIMIT_BPS"
+    print -r -- "--speed-time $JOBS_UPDATE_ACTIVE_LOW_SPEED_SECONDS"
+  } > "$JOBS_UPDATE_BREW_CURLRC"
+}
+# 只将配置传给受控的单次命令，父环境及其它包管理器不变。
+jobs_update_ensure_network_strategy() {
+  (( JOBS_UPDATE_NETWORK_READY == 0 )) || return 0
+  [[ -x /usr/bin/curl ]] || return 1
+  JOBS_UPDATE_BREW_CURLRC="$(mktemp -t jobs_update_homebrew_curlrc.XXXXXX)" || return 1
+  JOBS_UPDATE_NETWORK_READY=1
+}
+# 清理临时网络配置。
 jobs_update_cleanup_network_strategy() {
-  jobs_update_stop_progress_monitor
   jobs_update_cleanup_command_outputs
+  if [[ -n "$JOBS_UPDATE_BREW_GIT_CONFIG" ]]; then
+    local scratch="${JOBS_UPDATE_BREW_GIT_CONFIG:h}"
+    /bin/rm -f -- "$JOBS_UPDATE_BREW_GIT_CONFIG" "$scratch/.gitconfig" "$scratch/.homebrew"
+    /bin/rmdir "$scratch" 2>/dev/null || true
+    JOBS_UPDATE_BREW_GIT_CONFIG=''
+  fi
   if (( JOBS_UPDATE_NETWORK_READY != 1 )) && [[ -z "$JOBS_UPDATE_BREW_CURLRC" && -z "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" ]]; then
     return 0
   fi
@@ -2498,100 +2883,201 @@ jobs_update_cleanup_network_strategy() {
   if [[ -n "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" && -f "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" ]]; then
     rm -f "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"
   fi
-  if (( JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC_WAS_SET == 1 )); then
-    export HOMEBREW_CURLRC="$JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC"
-  else
-    unset HOMEBREW_CURLRC
-  fi
   JOBS_UPDATE_NETWORK_READY=0
   JOBS_UPDATE_BREW_CURLRC=''
   JOBS_UPDATE_LAST_BREW_OUTPUT_FILE=''
-  JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC=''
-  JOBS_UPDATE_ORIGINAL_HOMEBREW_CURLRC_WAS_SET=0
 }
-# 更新首选 IP 协议，并重写后续 Homebrew 下载使用的速度守卫。
-jobs_update_prefer_ip_family() {
-  local family="$1"
-
-  JOBS_UPDATE_PREFERRED_IP_FAMILY="$family"
-  if [[ "$family" == "ipv4" ]]; then
-    JOBS_UPDATE_SECONDARY_IP_FAMILY="ipv6"
-  else
-    JOBS_UPDATE_SECONDARY_IP_FAMILY="ipv4"
-  fi
-  jobs_update_write_brew_curlrc "$family" adaptive
-}
-# 汇总 Homebrew 未完成下载缓存的当前字节数。
+# Homebrew 没有给出总量。共享缓存只能反映当前未完成的文件大小。
 jobs_update_homebrew_incomplete_bytes() {
-  local cache_dir="${HOMEBREW_CACHE:-${HOME}/Library/Caches/Homebrew}/downloads"
-  local file=""
-  local size=0
-  local total=0
-
-  [[ -d "$cache_dir" ]] || {
-    print -r -- "0"
-    return 0
-  }
-  while IFS= read -r -d '' file; do
-    size="$(stat -f '%z' "$file" 2>/dev/null || print -r -- "0")"
-    [[ "$size" == <-> ]] || size=0
-    total=$((total + size))
-  done < <(find "$cache_dir" -type f -name '*.incomplete' -print0 2>/dev/null)
-  print -r -- "$total"
-}
-# 把字节数转换成便于进度日志阅读的大小。
-jobs_update_format_download_bytes() {
-  local bytes="${1:-0}"
-
-  [[ "$bytes" == <-> ]] || bytes=0
-  if (( bytes >= 1048576 )); then
-    print -r -- "$((bytes / 1048576)) MiB"
-  elif (( bytes >= 1024 )); then
-    print -r -- "$((bytes / 1024)) KiB"
-  else
-    print -r -- "${bytes} B"
-  fi
-}
-# 在 Homebrew 隐藏 curl 进度条时输出缓存增长心跳。
-jobs_update_monitor_brew_progress() {
-  local desc="$1"
-  local family="$2"
-  local previous_bytes=""
-  local current_bytes=""
-  local delta_bytes=0
-
-  previous_bytes="$(jobs_update_homebrew_incomplete_bytes)"
-  while true; do
-    sleep "$JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS"
-    current_bytes="$(jobs_update_homebrew_incomplete_bytes)"
-    if (( current_bytes > previous_bytes )); then
-      delta_bytes=$((current_bytes - previous_bytes))
-      info_echo "${desc}（curl ${family}）仍在执行：观察到缓存最近增加 $(jobs_update_format_download_bytes "$delta_bytes")，未完成缓存共 $(jobs_update_format_download_bytes "$current_bytes")；个别资源可能已失败，最终以命令结果为准。"
-    else
-      gray_echo "${desc}（${family}）仍在执行，暂未观察到下载缓存增长；若持续低于阈值将自动超时。"
-    fi
-    previous_bytes=$current_bytes
+  local cache_dir="${HOMEBREW_CACHE:-${HOME}/Library/Caches/Homebrew}/downloads" file
+  local -a file_size
+  REPLY=0
+  for file in "$cache_dir"/**/*.incomplete(N.); do
+    zstat -A file_size +size -- "$file" 2>/dev/null || continue
+    (( REPLY += file_size[1] ))
   done
+  return 0
 }
-# 启动单个 Homebrew 命令对应的进度心跳。
-jobs_update_start_brew_progress_monitor() {
-  jobs_update_stop_progress_monitor
-  jobs_update_monitor_brew_progress "$1" "$2" &
-  JOBS_UPDATE_PROGRESS_MONITOR_PID=$!
-}
-# 停止当前进度提示并回收后台进程。
-jobs_update_stop_progress_monitor() {
-  [[ -n "$JOBS_UPDATE_PROGRESS_MONITOR_PID" ]] || return 0
-  jobs_update_specs_terminate_tree "$JOBS_UPDATE_PROGRESS_MONITOR_PID"
-  wait "$JOBS_UPDATE_PROGRESS_MONITOR_PID" 2>/dev/null || true
-  JOBS_UPDATE_PROGRESS_MONITOR_PID=""
-}
-# 判断 Homebrew 失败是否来自下载链路，以免对安装或权限错误盲目换线。
-jobs_update_brew_failure_is_network_related() {
-  [[ -n "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" && -f "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" ]] || return 1
-  if grep -Eqi 'Permission denied|Authentication failed|SSL certificate problem|certificate verify failed|returned error: (401|403)|HTTP(/[0-9.]+)? (401|403)|Repository not found' "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"; then
-    return 1
+jobs_update_format_download_bytes() {
+  local bytes="$1"
+  if (( bytes >= 1048576 )); then
+    printf -v REPLY '%.1f MiB' "$(( bytes / 1048576.0 ))"
+  elif (( bytes >= 1024 )); then
+    printf -v REPLY '%.1f KiB' "$(( bytes / 1024.0 ))"
+  else
+    REPLY="$bytes B"
   fi
+}
+# 采样状态由当前渲染器持有。只有同一文件连续增长的字节数才可计算下载速率。
+jobs_update_homebrew_progress() {
+  local family="$1" elapsed="$2" now="$3"
+  local file="${JOBS_UPDATE_ARTIFACT_FILE:-}" name="${JOBS_UPDATE_ARTIFACT_NAME:-}"
+  local total="${JOBS_UPDATE_ARTIFACT_BYTES:-}" identity='' amount='' change=''
+  local -i current=0 delta=0 rate=0 percent=0
+  local -A metadata
+  if [[ -z "$file" ]]; then
+    jobs_update_homebrew_incomplete_bytes
+    current=$REPLY
+    jobs_update_format_download_bytes "$current"
+    amount="$REPLY"
+    if [[ -n "${brew_sample[size]:-}" ]]; then
+      delta=$(( current - brew_sample[size] ))
+      if (( delta != 0 )); then
+        jobs_update_format_download_bytes "${delta#-}"
+        if (( delta > 0 )); then change=" · 增加 $REPLY"; else change=" · 减少 $REPLY"; fi
+      fi
+    fi
+    brew_sample=(size "$current")
+    REPLY="Homebrew 共享未完成缓存合计 $amount$change · ${elapsed} 秒"
+    return 0
+  fi
+
+  [[ "$name" == [A-Za-z0-9][A-Za-z0-9_.+@-]# ]] || name=Homebrew
+  if [[ ! -f "$file" || -L "$file" ]] || ! zstat -H metadata -- "$file" 2>/dev/null; then
+    brew_sample=()
+    REPLY="$name · 等待下载数据 · ${elapsed} 秒"
+    return 0
+  fi
+  current="${metadata[size]}"
+  identity="${metadata[device]}:${metadata[inode]}"
+  if [[ "${brew_sample[identity]:-}" == "$identity" ]] &&
+     (( current >= brew_sample[size] && now > brew_sample[time] )); then
+    rate=$(( 1.0 * (current - brew_sample[size]) / (now - brew_sample[time]) ))
+    jobs_update_format_download_bytes "$rate"
+    change=" · $REPLY/s"
+  fi
+  brew_sample=(identity "$identity" size "$current" time "$now")
+  jobs_update_format_download_bytes "$current"
+  amount="$REPLY"
+  if [[ "$total" == <1-> && ${#total} -le 15 ]] && (( current <= total )); then
+    percent=$(( 100 * current / total ))
+    jobs_update_format_download_bytes "$total"
+    amount+=" / $REPLY $percent%"
+  fi
+  REPLY="$name$change · $amount · ${elapsed} 秒${family:+ · $family}"
+}
+# 只折叠明确的下载进度。退出判断与日志始终读取原始纯文本。
+jobs_update_download_detail() {
+  local value="${1//$'\e'\[[0-9\;:]#m/}" lower
+  local -a match
+  local -i percentage
+  local -A units=(B 1 KB 1000 MB 1000000 GB 1000000000 TB 1000000000000
+                  KiB 1024 MiB 1048576 GiB 1073741824 TiB 1099511627776)
+  local -F received total
+  local percent='([0-9]{1,3}([.][0-9]+)?)[[:space:]]*%'
+  local sizes='([0-9]+([.][0-9]+)?)[[:space:]]*([KMGT]i?B|B)[[:space:]]*(/|of)[[:space:]]*([0-9]+([.][0-9]+)?)[[:space:]]*([KMGT]i?B|B)'
+  lower="${value:l}"
+  [[ "$lower" != *(error|warn|fail|fatal|curl:|错误|警告|失败|异常)* ]] || return 1
+  if [[ "$value" =~ "$sizes" ]]; then
+    REPLY="$MATCH"
+    if [[ "$value" =~ "$percent" ]]; then
+      REPLY+=" $MATCH"
+    else
+      received=$(( 1.0 * match[1] * units[$match[3]] ))
+      total=$(( 1.0 * match[5] * units[$match[7]] ))
+      if (( total > 0 && received <= total )); then
+        percentage=$(( 100.0 * received / total ))
+        REPLY+=" $percentage%"
+      fi
+    fi
+    return 0
+  fi
+  [[ "$lower" == *(download|fetching|receiving\ objects|下载|接收|获取)* ||
+     "$lower" == [[:space:]\[#=.\>0-9-]*%* ]] || return 1
+  [[ "$value" =~ "$percent" || "$value" =~ '[0-9][[:space:]]*[KMGT]i?B([[:space:]]|$)' ]] || return 1
+  REPLY="${value##[[:space:]]#}"
+}
+# 由同一个消费者显示原生输出与状态行，管道结束后没有独立计时进程。
+# 独立处理清行信号，保留主流程的取消与资源回收逻辑。
+jobs_update_render_downloads() (
+  emulate -L zsh
+  setopt extendedglob localtraps
+  unsetopt promptsubst promptbang
+  local interactive="$1" mode="$2" family="$3" progress_log="$4"
+  local line='' detail='' summary='' frame='' REPLY=''
+  local -A brew_sample=()
+  local -a spinner=('|' '/' '-' '\')
+  local -i visible=0 index=1 sampled=-1 logged=0 elapsed=0 width=0
+  local -F last_draw=0
+  local tty_flags=''
+  zmodload zsh/zselect && zmodload zsh/datetime && zmodload -F zsh/stat b:zstat || return 1
+  local -F started=$EPOCHREALTIME
+  trap '(( ! visible )) || printf "\r\e[2K"; return 130' INT
+  trap '(( ! visible )) || printf "\r\e[2K"; return 143' TERM HUP
+  while true; do
+    if zselect -t 12 -r 0; then
+      IFS= read -r line || break
+      if jobs_update_download_detail "$line"; then
+        detail="$REPLY"
+      else
+        (( ! visible )) || printf '\r\e[2K'
+        visible=0
+        [[ -z "$detail" || "$interactive" == 1 ]] || print -r -- "$detail"
+        detail=''
+        print -r -- "$line" || return 1
+        continue
+      fi
+    fi
+    elapsed=$(( EPOCHREALTIME - started ))
+    if (( elapsed != sampled )); then
+      sampled=$elapsed
+      case "$mode" in
+        brew)
+          jobs_update_homebrew_progress "$family" "$elapsed" "$EPOCHREALTIME"
+          summary="$REPLY"
+          ;;
+        task) summary="正在执行，已用时 $elapsed 秒" ;;
+        softwareupdate) summary="系统更新已等待 $elapsed 秒，上限 ${JOBS_SOFTWAREUPDATE_TIMEOUT_SECONDS:-7200} 秒" ;;
+        pub) summary="Dart pub 缓存修复仍在运行，已用时 $elapsed 秒" ;;
+      esac
+      if [[ -n "$summary" && -n "$progress_log" ]] && (( elapsed - logged >= JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS )); then
+        print -r -- "$summary" >> "$progress_log" || return 1
+        logged=$elapsed
+      fi
+    fi
+    frame="${detail:-$summary}"
+    [[ -n "$frame" && "$interactive" == 1 ]] || continue
+    (( ! visible || EPOCHREALTIME - last_draw >= 0.10 )) || continue
+    last_draw=$EPOCHREALTIME
+    # sudo 在 /dev/tty 上关闭回显后，暂停重绘，避免擦掉密码提示。
+    if [[ "${jobs_update_brew_terminal:-0}" == 1 ]]; then
+      tty_flags="$(/bin/stty -a 2>/dev/null </dev/tty)" || continue
+      [[ "$tty_flags" != *[[:space:]]-echo[[:space:]]* ]] || continue
+    fi
+    # 按终端列宽截断中文，转义百分号，留出空格、旋转符和末列。
+    width=$(( COLUMNS > 0 ? COLUMNS - 3 : 57 ))
+    if (( width > 0 )); then
+      frame="%${width}>>${frame//\%/%%}"
+      frame="${(%)frame} "
+    else
+      frame=''
+    fi
+    visible=1
+    printf '\r\e[2K\e[1;34m%s%s\e[0m' "$frame" "$spinner[index]" || return 1
+    (( index = index % 4 + 1 ))
+  done
+  (( ! visible )) || printf '\r\e[2K'
+  if (( ! interactive )); then
+    if [[ -n "$detail" ]]; then
+      print -r -- "$detail"
+    elif (( logged > 0 )) && [[ "$mode" == pub ]]; then
+      print -r -- "$summary"
+    fi
+  fi
+  return 0
+)
+# 判断 Homebrew 失败是否来自下载链路，以免对安装或权限错误盲目换线。
+jobs_update_brew_failure_is_permanent() {
+  [[ -n "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" && -f "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" ]] || return 1
+  jobs_update_output_is_sudo_denied "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" && return 0
+  if grep -Eqi 'Permission denied|Operation not permitted|No space left on device|Read-only file system|Authentication failed|SSL certificate problem|certificate verify failed|checksum mismatch|SHA-?256 mismatch|returned error: (400|401|403|404|410)|HTTP(/[0-9.]+)? (400|401|403|404|410)|Repository not found|curl: \((3|23|26|42|58|60|77)\)' "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"; then
+    return 0
+  fi
+  return 1
+}
+jobs_update_brew_failure_is_network_related() {
+  [[ -f "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" ]] || return 1
+  jobs_update_brew_failure_is_permanent && return 1
   grep -Eqi 'curl: \([0-9]+\)|Failed to download resource|Download failed|Could not resolve host|Failed to connect|Couldn.t connect|Connection timed out|Operation timed out|Operation too slow|SSL connect error|Recv failure|Send failure|HTTP/[0-9.]+ stream|unable to access|Fetching .+ failed|Could not read from remote repository|网络.*不可达|未执行 Git 网络命令' "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"
 }
 # 只识别 update 的系统锁冲突，不能把权限或其它安装错误当作网络重试。
@@ -2632,6 +3118,117 @@ jobs_update_wait_brew_update_lock() {
     (( elapsed += 1 ))
   done
 }
+# Git 的智能 HTTP 端点与 formula API 各自探测，拒绝把 HTML 登录页当成 Git 服务。
+jobs_update_brew_git_probe() {
+  local reply
+  reply="$(/usr/bin/curl -q -fsS --proto '=https' --connect-timeout 2 --max-time 4 \
+    --max-filesize 16384 -H 'Git-Protocol: version=2' \
+    "$1/info/refs?service=git-upload-pack" 2>/dev/null)" || return $?
+  [[ "$reply" == 000eversion\ 2$'\n'* && "$reply" == *fetch=* ]]
+}
+# 新版 bin/brew 只传递白名单环境。为这一个 update 建立临时 HOME，沿用原配置、缓存和日志。
+jobs_update_brew_git_home() {
+  local scratch="${JOBS_UPDATE_BREW_GIT_CONFIG:h}" include_file settings
+  settings="$scratch/.gitconfig"
+  : > "$settings" || return 1
+  for include_file in "${XDG_CONFIG_HOME:-$HOME/.config}/git/config" "$HOME/.gitconfig"; do
+    [[ -f "$include_file" ]] || continue
+    /usr/bin/git config --file "$settings" --add include.path "$include_file" || return 1
+  done
+  /usr/bin/git config --file "$settings" "includeIf.gitdir:$1/.git.path" "$JOBS_UPDATE_BREW_GIT_CONFIG" || return 1
+  if [[ -d "$HOME/.homebrew" && ! -L "$scratch/.homebrew" ]]; then
+    /bin/ln -s "$HOME/.homebrew" "$scratch/.homebrew" || return 1
+  fi
+  mapping=("HOME=$scratch" "HOMEBREW_CACHE=${HOMEBREW_CACHE:-$HOME/Library/Caches/Homebrew}"
+    "HOMEBREW_LOGS=${HOMEBREW_LOGS:-$HOME/Library/Logs/Homebrew}")
+}
+# brew update 会把 HOMEBREW_BREW_GIT_REMOTE 写回 origin。只给本次进程、该 Git 目录添加 URL 映射。
+jobs_update_brew_git_route() {
+  local binary="$1" repo origin target candidate count="${GIT_CONFIG_COUNT:-0}" probe_code
+  local tuna=https://mirrors.tuna.tsinghua.edu.cn/git/homebrew/brew.git ustc=https://mirrors.ustc.edu.cn/brew.git
+  local -a candidates mapping
+  local filtered=0 scratch
+  [[ "$JOBS_UPDATE_ROUTE" != pinned && "$count" == <0-999> ]] || return 0
+  [[ -z "${HOMEBREW_GIT_PATH+x}${GIT_EXECUTABLE+x}${HOMEBREW_BREW_GIT_REMOTE+x}${GIT_DIR+x}${GIT_WORK_TREE+x}" ]] || return 0
+  [[ "$binary" == */* ]] || binary="${commands[$binary]:-}"
+  [[ -x "$binary" ]] || return 0
+  repo="${binary:A:h:h}"
+  [[ -d "$repo/.git" && ! -L "$repo/.git" && "$repo" != *[\*\?\[\\]* ]] || return 0
+  origin="$(/usr/bin/git -C "$repo" config --local --get-all remote.origin.url 2>/dev/null)" || return 0
+  case "$origin" in https://github.com/Homebrew/brew|https://github.com/Homebrew/brew.git) ;; *) return 0 ;; esac
+  [[ "$(/usr/bin/git -C "$repo" remote get-url --all origin 2>/dev/null)" == "$origin" ]] || return 0
+  if /usr/bin/git -C "$repo" config --get-regexp '^http(\..*)?\.(extraheader|cookiefile|proxy|sslcert|sslkey)$' >/dev/null 2>&1; then
+    return 0
+  fi
+
+  if /usr/bin/grep -q 'exec /usr/bin/env -i .*FILTERED_ENV' "$binary" 2>/dev/null; then
+    [[ -z "${GIT_CONFIG_GLOBAL+x}${GIT_CONFIG_SYSTEM+x}${GIT_CONFIG_PARAMETERS+x}" ]] || return 0
+    filtered=1
+  fi
+  if [[ -z "$JOBS_UPDATE_GIT_REGION" ]]; then
+    JOBS_UPDATE_GIT_REGION="${JOBS_DOWNLOAD_REGION:-$(jobs_brew_region)}"
+  fi
+  candidates=("$origin")
+  if [[ "$JOBS_UPDATE_GIT_REGION" == (CN|cn) ]]; then
+    candidates=("$ustc" "$tuna" "$origin")
+    [[ "$JOBS_UPDATE_ROUTE" != https://mirrors.tuna.* ]] || candidates=("$tuna" "$ustc" "$origin")
+  fi
+  for candidate in "${candidates[@]}"; do
+    [[ "${JOBS_UPDATE_GIT_FAILED[(Ie)$candidate]}" == 0 ]] || continue
+    probe_code=0
+    jobs_update_brew_git_probe "$candidate" || probe_code=$?
+    case "$probe_code" in
+      0) target="$candidate"; break ;;
+      129|130|143) return "$probe_code" ;;
+      *) JOBS_UPDATE_GIT_FAILED+=("$candidate") ;;
+    esac
+  done
+  JOBS_UPDATE_GIT_SELECTED="${target:-$origin}"
+  local retry_http1=0
+  if [[ -z "$target" ]]; then
+    if [[ "${JOBS_UPDATE_GIT_FAILED[(Ie)$origin]}" != 0 && "$JOBS_UPDATE_GIT_REGION" != (CN|cn) ]] &&
+       ! /usr/bin/git -C "$repo" config --get-urlmatch http.version "$origin" >/dev/null 2>&1; then
+      target="$origin"
+      retry_http1=1
+      warn_echo 'Homebrew Git 直连失败，本次仅对 brew 仓库尝试 HTTP/1.1。'
+    else
+      warn_echo 'Homebrew Git 未取得有效握手，保留原仓库及 Git 网络入口。'
+      return 0
+    fi
+  fi
+  if [[ "$target" != "$origin" || "$filtered" == 1 || "$retry_http1" == 1 ]]; then
+    if [[ -z "$JOBS_UPDATE_BREW_GIT_CONFIG" ]]; then
+      scratch="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/jobs_update_homebrew_git.XXXXXXXX")" || return 1
+      JOBS_UPDATE_BREW_GIT_CONFIG="${scratch:A}/route.gitconfig"
+    fi
+    {
+      if [[ "$target" != "$origin" ]]; then
+        printf '[url "%s"]\n\tinsteadOf = %s\n' "$target" "$origin"
+      fi
+      if (( retry_http1 )); then
+        printf '[http "%s"]\n\tversion = HTTP/1.1\n' "$origin"
+      fi
+      if (( filtered && ! ${+GIT_HTTP_LOW_SPEED_LIMIT} && ! ${+GIT_HTTP_LOW_SPEED_TIME} )); then
+        printf '[http]\n\tlowSpeedLimit = %s\n\tlowSpeedTime = %s\n' \
+          "$JOBS_UPDATE_ACTIVE_LOW_SPEED_LIMIT_BPS" "$JOBS_UPDATE_ACTIVE_LOW_SPEED_SECONDS"
+      fi
+    } > "$JOBS_UPDATE_BREW_GIT_CONFIG" || return 1
+    if (( filtered )); then
+      jobs_update_brew_git_home "$repo" || return 1
+    else
+      mapping=("GIT_CONFIG_COUNT=$(( count + 1 ))"
+        "GIT_CONFIG_KEY_${count}=includeIf.gitdir:$repo/.git.path" "GIT_CONFIG_VALUE_${count}=$JOBS_UPDATE_BREW_GIT_CONFIG")
+    fi
+    if [[ "$(env "${mapping[@]}" /usr/bin/git -C "$repo" remote get-url origin 2>/dev/null)" != "$target" ]]; then
+      warn_echo 'Homebrew Git 临时映射未生效，保留原仓库地址。'
+      JOBS_UPDATE_GIT_SELECTED="$origin"
+      return 0
+    fi
+    brew_env+=("${mapping[@]}")
+  fi
+  info_echo "Homebrew Git 下载出口 $JOBS_UPDATE_GIT_REGION · $target"
+  return 0
+}
 # 使用指定 IP 协议执行一次 Homebrew 下载命令。
 jobs_update_run_brew_network_attempt() {
   local desc="$1"
@@ -2643,58 +3240,83 @@ jobs_update_run_brew_network_attempt() {
   local -a attempt_status
   shift 4
 
-  jobs_update_write_brew_curlrc "$family" "$guard_mode" || return 1
+  jobs_update_write_brew_curlrc "$family" "$guard_mode" "${JOBS_UPDATE_BREW_HTTP1_RETRY:-0}" || return 1
   [[ -n "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" ]] || return 1
   : > "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"
-  note_echo "${desc}（curl ${family}，连续 ${JOBS_UPDATE_ACTIVE_LOW_SPEED_SECONDS} 秒低于 ${JOBS_UPDATE_ACTIVE_LOW_SPEED_LIMIT_BPS} B/s 时终止下载；Git 连接不受 IP 切换控制）"
-  debug_echo "执行命令：HOMEBREW_CURLRC=<临时配置> HOMEBREW_CURL_RETRIES=${retries} $*"
-  jobs_update_start_brew_progress_monitor "$desc" "$family"
+  if [[ "$JOBS_UPDATE_ROUTE" == pinned ]]; then
+    note_echo "${desc}（沿用用户下载设置）"
+  elif (( ${JOBS_UPDATE_CASK_MODE:-0} )); then
+    note_echo "${desc}（Homebrew 复核缓存并处理剩余下载，连续 20 秒低于 64 KiB/s 时停止本次传输）"
+  else
+    note_echo "${desc}（$JOBS_UPDATE_ROUTE，curl ${family}，包下载连续 ${JOBS_UPDATE_ACTIVE_LOW_SPEED_SECONDS} 秒低于 $((JOBS_UPDATE_ACTIVE_LOW_SPEED_LIMIT_BPS/1024)) KiB/s 时停止本次传输）"
+  fi
+  debug_echo "执行命令：$*"
   brew_env=(env HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
-    HOMEBREW_CURLRC="$JOBS_UPDATE_BREW_CURLRC" HOMEBREW_CURL_RETRIES="$retries"
-    HOMEBREW_CURL_SPEED_LIMIT="$JOBS_UPDATE_ACTIVE_LOW_SPEED_LIMIT_BPS"
-    HOMEBREW_CURL_SPEED_TIME="$JOBS_UPDATE_ACTIVE_LOW_SPEED_SECONDS"
-    GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=60
     GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false GCM_INTERACTIVE=never)
+  if [[ "$JOBS_UPDATE_ROUTE" != pinned ]]; then
+    (( ${+GIT_HTTP_LOW_SPEED_LIMIT} || ${+GIT_HTTP_LOW_SPEED_TIME} )) ||
+      brew_env+=("GIT_HTTP_LOW_SPEED_LIMIT=$JOBS_UPDATE_ACTIVE_LOW_SPEED_LIMIT_BPS" "GIT_HTTP_LOW_SPEED_TIME=$JOBS_UPDATE_ACTIVE_LOW_SPEED_SECONDS")
+    brew_env+=("HOMEBREW_CURLRC=$JOBS_UPDATE_BREW_CURLRC" "HOMEBREW_CURL_RETRIES=$retries"
+      "HOMEBREW_CURL_SPEED_LIMIT=$JOBS_UPDATE_ACTIVE_LOW_SPEED_LIMIT_BPS"
+      "HOMEBREW_CURL_SPEED_TIME=$JOBS_UPDATE_ACTIVE_LOW_SPEED_SECONDS")
+  fi
   local git_wrapper="$JOBS_UPDATE_LIB_DIR/jobs_git_network_strategy/bin/git"
-  local brew_argument='' brew_action='' found_brew=0
+  local brew_argument='' brew_action='' brew_binary='' found_brew=0
   for brew_argument in "$@"; do
     if (( found_brew == 1 )); then
       brew_action="$brew_argument"
       break
     fi
-    [[ "${brew_argument:t}" == brew ]] && found_brew=1
+    if [[ "${brew_argument:t}" == brew ]]; then
+      brew_binary="$brew_argument"
+      found_brew=1
+    fi
   done
+  if [[ "$brew_action" == update ]]; then
+    jobs_update_brew_git_route "$brew_binary" || return $?
+  fi
+  if [[ "$JOBS_UPDATE_ROUTE" == https://mirrors.* ]]; then
+    if [[ "$brew_action" == update || " $* " == *' --cask '* ]]; then
+      brew_env+=("HOMEBREW_API_DOMAIN=$JOBS_UPDATE_ROUTE/api")
+    else
+      brew_env+=("HOMEBREW_BOTTLE_DOMAIN=$JOBS_UPDATE_ROUTE")
+    fi
+  fi
   if (( ! ${+HOMEBREW_GIT_PATH} )) && [[ -x "$git_wrapper" ]]; then
     brew_env+=("HOMEBREW_GIT_PATH=$git_wrapper")
     # update 的 Shell 入口可能优先选择系统 Git；显式复用其现有执行入口。
     if [[ "$brew_action" == update ]] && (( ! ${+GIT_EXECUTABLE} )); then
       brew_env+=("GIT_EXECUTABLE=$git_wrapper")
-      info_echo "Homebrew update Git 复用 Jobs 网络入口：$git_wrapper；代理仅影响本次 Git 及子进程，退出即撤回，审计沿用 Jobs Git 日志。"
+      info_echo "Homebrew update 备选 Git 入口：$git_wrapper。Homebrew 可能优先使用系统 Git。若选用 Jobs 代理，仅本次 Git 子进程生效，退出即撤回并保留脱敏审计。"
     fi
   fi
 
+  if jobs_update_brew_can_prompt "$@"; then
+    local jobs_update_brew_terminal=1
+    brew_env=(/usr/bin/env -u SUDO_ASKPASS "${brew_env[@]:1}")
+  fi
   if [[ "$confirmation_mode" == "yes" ]]; then
-    printf 'y\n' | "${brew_env[@]}" "$@" 2>&1 | jobs_update_log_stream "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"
+    printf 'y\n' | "${brew_env[@]}" "$@" 2>&1 | jobs_update_log_stream "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" brew "$family"
     attempt_status=("${pipestatus[@]}")
     local exit_code=${attempt_status[2]}
-    if (( attempt_status[3] != 0 )); then
-      exit_code=1
-    fi
+    local log_exit_code=${attempt_status[3]}
   else
-    "${brew_env[@]}" "$@" </dev/null 2>&1 | jobs_update_log_stream "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"
+    "${brew_env[@]}" "$@" </dev/null 2>&1 | jobs_update_log_stream "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" brew "$family"
     attempt_status=("${pipestatus[@]}")
     local exit_code=${attempt_status[1]}
-    if (( attempt_status[2] != 0 )); then
-      exit_code=1
-    fi
+    local log_exit_code=${attempt_status[2]}
   fi
-  if (( exit_code == 0 )) && grep -Eqi '(^|[[:space:]])(Error:|fatal:)|Failed to download resource|Download failed|未执行 Git 网络命令' "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"; then
+  if (( log_exit_code != 0 )); then
+    JOBS_UPDATE_BREW_LOG_FAILED=1
+    (( exit_code != 0 )) || exit_code="$log_exit_code"
+    warn_echo "${desc}：输出记录失败，不能确认本次结果。"
+  fi
+  if (( exit_code == 0 )) && grep -Eqi '(^|[[:space:]])(Error:|fatal:|curl: \([1-9][0-9]*\))|Failed to download resource|Download failed|未执行 Git 网络命令' "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"; then
     exit_code=1
-    warn_echo "${desc}：命令返回 0，但输出包含明确失败，按未完成处理。"
+    error_echo "${desc}：命令返回 0，但输出包含明确失败，按未完成处理。"
   fi
-  jobs_update_stop_progress_monitor
 
-  if (( exit_code == 0 )) && jobs_update_record_disabled_cask_from_output "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"; then
+  if jobs_update_brew_diagnostics "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" "$exit_code"; then
     return 0
   fi
   if (( exit_code == 0 )); then
@@ -2710,7 +3332,7 @@ jobs_update_run_brew_waiting_attempt() {
   shift 4
   jobs_update_run_brew_network_attempt "$desc" "$confirmation_mode" "$family" "$guard_mode" "$@"
   exit_code=$?
-  if (( exit_code != 0 )) && jobs_update_brew_failure_is_update_locked; then
+  if (( exit_code != 0 && exit_code != 130 && exit_code != 143 && ! JOBS_UPDATE_BREW_LOG_FAILED )) && jobs_update_brew_failure_is_update_locked; then
     if jobs_update_wait_brew_update_lock "$@"; then
       jobs_update_run_brew_network_attempt "$desc" "$confirmation_mode" "$family" "$guard_mode" "$@"
       return $?
@@ -2718,15 +3340,267 @@ jobs_update_run_brew_waiting_attempt() {
   fi
   return "$exit_code"
 }
-# 为所有 Homebrew 更新下载提供低速换线和有限重试。
+# 只向已知镜像查询公开的 GitHub Release，凭据、动态地址和无摘要包交给 brew。
+jobs_update_cask_sources() {
+  local name="$1" url="$2" version="$3" owner repo tag file
+  local -a match
+  local pattern='^https://github\.com/([a-zA-Z0-9_-]+)/([a-zA-Z0-9_][a-zA-Z0-9_.-]*)/releases/download/([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)/([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)$'
+  [[ "$url" =~ "$pattern" ]] || return 1
+  owner="$match[1]" repo="$match[2]" tag="$match[3]" file="$match[4]"
+  mirrors=("https://mirrors.sdu.edu.cn/github-release/${owner}_${repo}/$tag/$file")
+  if [[ "$name" == motrix && "$owner/$repo" == agalwood/Motrix && "$tag" == "v$version" &&
+        "$file" == "Motrix-$version-"(arm64|x64).dmg ]]; then
+    mirrors+=("https://dl.motrix.app/releases/$file")
+  fi
+  github_release="https://api.github.com/repos/$owner/$repo/releases/tags/$tag"
+}
+
+# GitHub 的公开附件 API 只用作兜底。按原始链接、大小及可用摘要匹配，不输出签名重定向地址。
+jobs_update_cask_api_asset() {
+  setopt localoptions pipefail
+  local api="$1" original="$2" sha="$3"
+  /usr/bin/curl -q -fsS --proto '=https' --connect-timeout 2 --max-time 5 --max-filesize 1048576 \
+    "$api" 2>/dev/null | /usr/bin/jq -er --arg url "$original" --arg sha "$sha" '
+    [.assets[] | select(.state == "uploaded" and .browser_download_url == $url and
+      (.digest == null or .digest == ("sha256:" + $sha)) and (.size > 0))] |
+    select(length == 1) | .[0] | [.id, .size] | @tsv' 2>/dev/null
+}
+
+jobs_update_cask_curl() {
+  /usr/bin/curl -q -fsL --proto '=https' --proto-redir '=https' --max-redirs 5 --retry 0 "$@"
+}
+
+# 采样文件不作为断点。只接受最终响应中完整的 256 KiB 首段和有效总长。
+jobs_update_cask_sample() {
+  local url="$1" family="$2" part="$3" expected="$4" stats total speed
+  local -a headers=()
+  [[ "$url" != https://api.github.com/* ]] || headers=(-H 'Accept: application/octet-stream')
+  stats="$(jobs_update_cask_curl "--$family" "${headers[@]}" --connect-timeout 2 --max-time 8 \
+    --range 0-262143 --max-filesize 262144 -D "$part.headers" -o "$part" \
+    -w '%{http_code} %{size_download} %{speed_download}' "$url")" || return $?
+  [[ "$stats" == '206 262144 '* && "$(/usr/bin/stat -f %z "$part" 2>/dev/null)" == 262144 ]] || return 1
+  total="$(LC_ALL=C /usr/bin/awk '
+    /^HTTP\// { range = ""; bad = 0 }
+    { sub(/\r$/, ""); key=tolower($1) }
+    key=="content-range:" && $2=="bytes" && $3 ~ /^0-262143\/[1-9][0-9]*$/ { split($3,a,"/"); range=a[2] }
+    key=="content-type:" && tolower($2) ~ /^(text\/|application\/(json|xml))/ { bad=1 }
+    END { if (!bad) print range }' "$part.headers")" || return 1
+  speed="${stats##* }"
+  speed="${speed%%.*}"
+  [[ "$speed" == <1-> && "$total" == <262144-> && ${#total} -le 13 ]] || return 1
+  [[ "$expected" == 0 || "$expected" == "$total" ]] || return 1
+  print -r -- "$speed $total $family"
+}
+
+# 两代 Homebrew 用不同的未完成文件名。描述符由本次预取的子 Shell 持有，退出时自动释放。
+jobs_update_cask_lock() {
+  local lock="$1" fd
+  zmodload zsh/system || return 1
+  sysopen -o creat,nofollow,cloexec -rw -m 644 -u fd "$lock" || return 1
+  /usr/bin/perl -MFcntl=:flock -e '
+    flock(STDIN,LOCK_EX|LOCK_NB) or exit 75;
+    my @a=stat(STDIN); my @b=lstat($ARGV[0]);
+    exit 75 unless -f STDIN && @b && $a[0]==$b[0] && $a[1]==$b[1];
+  ' "$lock" <&$fd
+}
+
+# 同一 URL 可能曾按服务端返回的另一文件名缓存。已有完成件由 brew 复验。
+jobs_update_cask_cached() {
+  local base="$1" file
+  for file in "$base"--*(N); do
+    [[ "$file" == *.incomplete ]] || return 0
+  done
+  return 1
+}
+
+# 独立临时文件完成全量校验后才发布。Homebrew 仍负责最终校验、隔离标记与安装。
+jobs_update_cask_transfer() {
+  local name="$1" region="$2" url="$3" family="$4" bytes="$5" scratch="$6" sha="$7" sum
+  local JOBS_UPDATE_ARTIFACT_FILE="$scratch/asset" JOBS_UPDATE_ARTIFACT_NAME="$name" JOBS_UPDATE_ARTIFACT_BYTES="$bytes"
+  local -a headers=() result
+  [[ "$url" != https://api.github.com/* ]] || headers=(-H 'Accept: application/octet-stream')
+  /bin/rm -f -- "$JOBS_UPDATE_ARTIFACT_FILE" || return 23
+  info_echo "$name 下载出口 $region · $url"
+  note_echo "$name 安装包（$family），连续 20 秒低于 64 KiB/s 自动切换。"
+  jobs_update_cask_curl "--$family" "${headers[@]}" --connect-timeout 5 \
+    --speed-limit 65536 --speed-time 20 --max-filesize "$bytes" -o "$JOBS_UPDATE_ARTIFACT_FILE" "$url" |
+    jobs_update_log_stream "$scratch/progress" brew "$family"
+  result=("${pipestatus[@]}")
+  (( result[1] == 0 )) || return "$result[1]"
+  (( result[2] == 0 )) || return 23
+  [[ "$(/usr/bin/stat -f %z "$JOBS_UPDATE_ARTIFACT_FILE" 2>/dev/null)" == "$bytes" ]] || return 18
+  sum="$(/usr/bin/shasum -a 256 < "$JOBS_UPDATE_ARTIFACT_FILE")" || return 23
+  [[ "${sum%% *}" == "$sha" ]] || return 65
+  return 0
+}
+
+# 按出口地区分组，优先组达标就直接下载。正式传输失败后继续探测未使用的路径。
+jobs_update_cask_fetch() (
+  setopt localtraps
+  local name="$1" original="$2" sha="$3" version="$4" dest="$5" locks="$6" region="$7"
+  local scratch='' github_release='' api_info id expected url family group sample pid code rate bytes choice
+  local -a mirrors groups urls pids samples
+  local -A attempted=()
+  local base="${dest:h}/${${dest:t}%%--*}" key
+  jobs_update_cask_sources "$name" "$original" "$version" || return 0
+  jobs_update_cask_cached "$base" && return 0
+  for key in "${base:t}" "${dest:t}"; do
+    jobs_update_cask_lock "$locks/$key.incomplete.download.lock" || {
+      code=$?
+      case "$code" in 129|130|143) return "$code" ;; esac
+      warn_echo "$name 安装包已有其它下载或无法上锁，交给 Homebrew 处理。"
+      return 0
+    }
+  done
+  jobs_update_cask_cached "$base" && return 0
+  scratch="$(/usr/bin/mktemp -d "${dest:h}/.jobs-cask.XXXXXXXX")" || return 1
+  trap '/bin/rm -f -- "$scratch"/{asset,progress,probe*}(N); /bin/rmdir "$scratch" 2>/dev/null || true' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+  case "$region" in
+    CN|cn) groups=(mirror official api) ;;
+    *) groups=(official api) ;;
+  esac
+  local -i seq=0
+  local -a deferred=()
+  for group in "${groups[@]}" remaining; do
+    expected=0
+    case "$group" in
+      mirror) urls=("${mirrors[@]}") ;;
+      official) urls=("$original") ;;
+      api)
+        api_info="$(jobs_update_cask_api_asset "$github_release" "$original" "$sha")" || {
+          code=$?
+          case "$code" in 129|130|143) return "$code" ;; esac
+          continue
+        }
+        read -r id expected <<< "$api_info"
+        [[ "$id" == <1-> && "$expected" == <1-> ]] || continue
+        urls=("${github_release%/tags/*}/assets/$id") ;;
+      remaining) urls=() ;;
+    esac
+    pids=()
+    samples=()
+    for url in "${urls[@]}"; do
+      for family in ipv4 ipv6; do
+        (( ++seq ))
+        sample="$scratch/probe$seq"
+        (
+          choice="$(jobs_update_cask_sample "$url" "$family" "$sample" "$expected")" || exit $?
+          print -r -- "$choice $url" > "$sample.ok"
+        ) &
+        pids+=("$!")
+      done
+    done
+    for pid in "${pids[@]}"; do
+      code=0
+      wait "$pid" || code=$?
+      case "$code" in 129|130|143) return "$code" ;; esac
+    done
+    for sample in "$scratch"/probe*.ok(N); do
+      samples+=("$(<"$sample")")
+      /bin/rm -f -- "$sample"
+    done
+    if [[ "$group" == remaining ]]; then samples=("${deferred[@]}"); fi
+    (( ${#samples} )) || continue
+    while read -r rate bytes family url; do
+      [[ -n "$url" && -z "${attempted[$url]-}" ]] || continue
+      if [[ "$group" != remaining ]] && (( rate < 131072 )); then
+        deferred+=("$rate $bytes $family $url")
+        continue
+      fi
+      attempted[$url]=1
+      info_echo "$name 安装包实测 $((rate/1024)) KiB/s（$family）。"
+      code=0
+      jobs_update_cask_transfer "$name" "$region" "$url" "$family" "$bytes" "$scratch" "$sha" || code=$?
+      case "$code" in
+        0)
+          if jobs_update_cask_cached "$base"; then
+            warn_echo "$name 缓存状态已变化，保留现有文件。"
+          elif /usr/bin/perl -e 'link($ARGV[0],$ARGV[1]) or exit 23' "$scratch/asset" "$dest"; then
+            success_echo "$name $version 安装包 SHA-256 已核对，交给 Homebrew 继续。"
+          else
+            code=$?
+            warn_echo "$name 安装包已校验，但无法写入 Homebrew 缓存（退出码 $code）。"
+            return "$code"
+          fi
+          return 0 ;;
+        129|130|143) return "$code" ;;
+        23) warn_echo "$name 无法写入下载或日志文件，已停止预取。"; return "$code" ;;
+        60) warn_echo "$name 下载源证书验证失败，已停止预取。"; return "$code" ;;
+        65) warn_echo "$name 安装包 SHA-256 不匹配，未写入 Homebrew 缓存。"; return "$code" ;;
+        *) warn_echo "$name 安装包下载失败（curl 退出码 $code），尝试其它可用下载路径。" ;;
+      esac
+    done < <(printf '%s\n' "${samples[@]}" | LC_ALL=C /usr/bin/sort -rn)
+  done
+  warn_echo "$name 未取得可用的安装包，保留缓存并由 Homebrew 按原地址尝试。"
+  return 0
+)
+
+# 以本机 brew 解析的待升级项为准。禁用项、私有 tap、专用下载参数和无校验文件不外发。
+jobs_update_cask_prepare() (
+  local binary="$1" prefix cache items metadata name url sha version digest dest region='' code
+  shift
+  local -a tokens requested=("$@")
+  [[ "$JOBS_UPDATE_ROUTE" != pinned && -x /usr/bin/jq && -x /usr/bin/perl && -x /usr/bin/shasum ]] || return 0
+  [[ -z "${HOMEBREW_GITHUB_API_TOKEN+x}${HOMEBREW_CASK_OPTS+x}" ]] || return 0
+  export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_API_AUTO_UPDATE_SECS=86400
+  prefix="$("$binary" --prefix 2>/dev/null)" || {
+    code=$?
+    case "$code" in 129|130|143) return "$code" ;; esac
+    return 0
+  }
+  [[ "$prefix" == /* && -d "$prefix/var/homebrew/locks" ]] || return 0
+  jobs_brew_pinned "$prefix" && return 0
+  [[ "$JOBS_UPDATE_ROUTE" != https://mirrors.* ]] || export HOMEBREW_API_DOMAIN="$JOBS_UPDATE_ROUTE/api"
+  items="$("$binary" outdated --cask --quiet 2>/dev/null)" || {
+    code=$?
+    case "$code" in 129|130|143) return "$code" ;; esac
+    return 0
+  }
+  for name in "${(@f)items}"; do
+    (( ! ${#requested} || ${requested[(Ie)$name]} )) || continue
+    [[ "$name" == [a-z0-9]* && "$name" != *[^a-z0-9@+._-]* ]] || continue
+    tokens+=("$name")
+  done
+  (( ${#tokens} )) || return 0
+  cache="$("$binary" --cache 2>/dev/null)" || {
+    code=$?
+    case "$code" in 129|130|143) return "$code" ;; esac
+    return 0
+  }
+  [[ "$cache" == /* && -d "$cache/downloads" && ! -L "$cache/downloads" && -w "$cache/downloads" ]] || return 0
+  metadata="$("$binary" info --cask --json=v2 "${tokens[@]}" 2>/dev/null)" || {
+    code=$?
+    case "$code" in 129|130|143) return "$code" ;; esac
+    return 0
+  }
+  while IFS=$'\t' read -r name version sha url; do
+    [[ -n "$name" && "${tokens[(Ie)$name]}" != 0 ]] || continue
+    digest="$(printf '%s' "$url" | /usr/bin/shasum -a 256)" || continue
+    digest="${digest%% *}"
+    dest="$cache/downloads/$digest--${url:t}"
+    jobs_update_cask_cached "$cache/downloads/$digest" && continue
+    [[ -n "$region" ]] || region="${JOBS_DOWNLOAD_REGION:-$(jobs_brew_region)}"
+    jobs_update_cask_fetch "$name" "$url" "$sha" "$version" "$dest" "$prefix/var/homebrew/locks" "$region" || return $?
+  done < <(print -r -- "$metadata" | /usr/bin/jq -r '
+    .casks[] | select(.tap == "homebrew/cask" and .installed and .disabled != true and
+      (.url_specs // {}) == {} and (.sha256 | strings | test("^[0-9a-f]{64}$")) and
+      (.url | strings | test("^https://github[.]com/[-A-Za-z0-9_./+]+/releases/download/[-A-Za-z0-9_./+]+$")) and
+      (.version | strings | test("^[-a-zA-Z0-9_.,+]+$"))) |
+    [.token,.version,.sha256,.url] | @tsv' 2>/dev/null)
+  return 0
+)
+
+
+# 只给本条命令的后续尝试切换 HTTP 版本；用户显式指定的 curl 配置优先。
 jobs_update_run_brew_adaptive_cmd() {
-  local desc="$1"
-  local confirmation_mode="$2"
-  local primary_family=""
-  local secondary_family=""
-  local exit_code=0
+  local desc="$1" confirmation_mode="$2"
+  local JOBS_UPDATE_BREW_DIAGNOSTICS=1 JOBS_UPDATE_BREW_HTTP1_RETRY=0 JOBS_UPDATE_BREW_LOG_FAILED=0
+  local -aU JOBS_UPDATE_BREW_DOWNLOADS=() retry_downloads=()
+  local family='' guard_mode=adaptive attempt=0 exit_code=0
   shift 2
-  (( JOBS_UPDATE_COMMAND_COUNT += 1 ))
 
   if ! jobs_update_ensure_network_strategy; then
     if [[ "$confirmation_mode" == "yes" ]]; then
@@ -2736,44 +3610,95 @@ jobs_update_run_brew_adaptive_cmd() {
     fi
     return $?
   fi
+  (( JOBS_UPDATE_COMMAND_COUNT += 1 ))
   if [[ -n "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" && -f "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" ]]; then
     rm -f "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"
   fi
   JOBS_UPDATE_LAST_BREW_OUTPUT_FILE="$(mktemp -t jobs_update_brew_output.XXXXXX)" || return 1
-  primary_family="$JOBS_UPDATE_PREFERRED_IP_FAMILY"
-  secondary_family="$JOBS_UPDATE_SECONDARY_IP_FAMILY"
 
-  jobs_update_run_brew_waiting_attempt "$desc" "$confirmation_mode" "$primary_family" adaptive "$@"
-  exit_code=$?
-  if (( exit_code == 0 )); then
-    jobs_update_prefer_ip_family "$primary_family"
-    return 0
+  local JOBS_UPDATE_ROUTE=official JOBS_UPDATE_ROUTE_FAMILY=自动 JOBS_BREW_AVOID='' JOBS_BREW_AVOID_FAMILY=''
+  local JOBS_UPDATE_GIT_REGION='' JOBS_UPDATE_GIT_SELECTED=''
+  local JOBS_UPDATE_CASK_MODE=0
+  if [[ "${1:t}" == brew && "${2:-}" == upgrade && "${3:-}" == --cask ]]; then
+    JOBS_UPDATE_CASK_MODE=1
   fi
-  if ! jobs_update_brew_failure_is_network_related; then
-    (( JOBS_UPDATE_DEFER_BREW_FAILURE == 1 )) || jobs_update_record_failure "$desc" "$exit_code"
-    return $exit_code
+  local -aU JOBS_UPDATE_GIT_FAILED=()
+  local route_result=0 first_source='' first_family='' previous_http1=0
+  for attempt in 1 2 3; do
+    if (( attempt == 1 || (! JOBS_UPDATE_CASK_MODE && previous_http1 == JOBS_UPDATE_BREW_HTTP1_RETRY) )); then
+      route_result=0
+      jobs_update_select_preferred_ip_family "$@" || route_result=$?
+      case "$route_result" in 129|130|143) return "$route_result" ;; esac
+      if (( route_result && attempt > 1 )); then
+        JOBS_UPDATE_ROUTE=official
+        JOBS_UPDATE_ROUTE_FAMILY=自动
+        [[ "$family" != ipv4 ]] || JOBS_UPDATE_ROUTE_FAMILY=ipv6
+        [[ "$family" != ipv6 ]] || JOBS_UPDATE_ROUTE_FAMILY=ipv4
+      fi
+    fi
+    previous_http1=$JOBS_UPDATE_BREW_HTTP1_RETRY
+    family="$JOBS_UPDATE_ROUTE_FAMILY"
+    if (( JOBS_UPDATE_CASK_MODE )); then
+      # API 探测结果只设置索引地址，不把它的 IP 协议强加给安装包。
+      family=自动
+      if (( attempt == 1 )); then
+        jobs_update_cask_prepare "$1" "${@:4}" || {
+          exit_code=$?
+          (( JOBS_UPDATE_DEFER_BREW_FAILURE == 1 )) || jobs_update_record_failure "$desc（Cask 安装包预取）" "$exit_code"
+          return "$exit_code"
+        }
+      fi
+    elif (( attempt == 1 )); then
+      first_source="$JOBS_UPDATE_ROUTE"
+      first_family="$family"
+    elif (( attempt == 3 )); then
+      guard_mode=final
+      if [[ "$JOBS_UPDATE_ROUTE" == official && "$route_result" != 0 ]]; then
+        JOBS_UPDATE_ROUTE="$first_source"
+        family="$first_family"
+      fi
+      warn_echo '最后一次下载尝试，放宽低速时限。'
+    fi
+    jobs_update_run_brew_waiting_attempt "$desc" "$confirmation_mode" "$family" "$guard_mode" "$@"
+    exit_code=$?
+    : > "$JOBS_UPDATE_BREW_CURLRC"
+    if (( exit_code == 0 )); then
+      if (( ${#retry_downloads} )); then
+        info_echo "此前下载失败的资源：${(j:、:)retry_downloads}。本次 Homebrew 命令重试成功。"
+      fi
+      return 0
+    fi
+    (( attempt < 3 && exit_code != 129 && exit_code != 130 && exit_code != 143 && ! JOBS_UPDATE_BREW_LOG_FAILED )) || break
+    jobs_update_brew_failure_is_network_related || break
+    retry_downloads+=("${JOBS_UPDATE_BREW_DOWNLOADS[@]}")
+    if (( JOBS_UPDATE_CASK_MODE )); then
+      (( attempt == 1 )) && [[ "$JOBS_UPDATE_ROUTE" != pinned ]] || break
+      JOBS_UPDATE_BREW_HTTP1_RETRY=1
+      warn_echo 'Cask 原生下载失败，保留缓存并用 HTTP/1.1 再试一次。'
+      continue
+    fi
+    JOBS_BREW_AVOID="$JOBS_UPDATE_ROUTE"
+    JOBS_BREW_AVOID_FAMILY="$family"
+    if [[ -n "$JOBS_UPDATE_GIT_SELECTED" ]] &&
+       /usr/bin/grep -Eqi 'fatal:|error: RPC failed|[Ff]etching .+ failed|git-upload-pack' "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"; then
+      JOBS_UPDATE_GIT_FAILED+=("$JOBS_UPDATE_GIT_SELECTED")
+    fi
+    if (( ! JOBS_UPDATE_BREW_HTTP1_RETRY )) && [[ "$JOBS_UPDATE_ROUTE" != pinned ]] &&
+       /usr/bin/grep -Eqi 'curl: \((16|56|92)\)|HTTP/2 stream|HTTP2 framing layer' "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"; then
+      JOBS_UPDATE_BREW_HTTP1_RETRY=1
+      warn_echo '传输中断或 HTTP/2 流错误，先在原线路使用 HTTP/1.1 重试。'
+    else
+      warn_echo '下载持续低速或连接失败，保留缓存并重新检测可用线路。'
+    fi
+  done
+  if jobs_update_output_is_sudo_denied "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"; then
+    desc+="（管理员授权不足）"
+  elif (( ${#JOBS_UPDATE_BREW_DOWNLOADS} )); then
+    desc+="（下载失败：${(j:、:)JOBS_UPDATE_BREW_DOWNLOADS}）"
+    warn_echo "${desc}。已保留下载缓存，请检查网络及上方诊断后重新运行 update。"
   fi
-
-  warn_echo "Homebrew 下载或 Git 拉取失败；将 curl 切换到 ${secondary_family} 后重试，保留现有下载缓存。"
-  jobs_update_run_brew_waiting_attempt "$desc" "$confirmation_mode" "$secondary_family" adaptive "$@"
-  exit_code=$?
-  if (( exit_code == 0 )); then
-    jobs_update_prefer_ip_family "$secondary_family"
-    return 0
-  fi
-  if ! jobs_update_brew_failure_is_network_related; then
-    (( JOBS_UPDATE_DEFER_BREW_FAILURE == 1 )) || jobs_update_record_failure "$desc" "$exit_code"
-    return $exit_code
-  fi
-
-  warn_echo "两轮均未完成；使用 curl ${primary_family} 做最后一次停滞时限更宽的尝试。不可达网络仍会失败，不表示 Git 线路已恢复。"
-  jobs_update_run_brew_waiting_attempt "$desc" "$confirmation_mode" "$primary_family" final "$@"
-  exit_code=$?
-  jobs_update_prefer_ip_family "$primary_family"
-  if (( exit_code != 0 && JOBS_UPDATE_DEFER_BREW_FAILURE != 1 )); then
-    jobs_update_record_failure "$desc" "$exit_code"
-  fi
-  return $exit_code
+  (( JOBS_UPDATE_DEFER_BREW_FAILURE == 1 )) || jobs_update_record_failure "$desc" "$exit_code"
+  return "$exit_code"
 }
 # 执行 brew update，遇到 Homebrew API 下载失败时自动降级为本地 tap 更新。
 jobs_update_run_brew_update() {
@@ -2798,7 +3723,7 @@ jobs_update_run_brew_update() {
     return 0
   fi
 
-  if [[ -n "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" ]] && grep -Eq "formulae\\.brew\\.sh/api|Failed to download .*\\.jws\\.json" "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"; then
+  if (( exit_code != 130 && exit_code != 143 && exit_code != 129 )) && ! jobs_update_brew_failure_is_permanent && [[ -n "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE" ]] && grep -Eq "formulae\\.brew\\.sh/api|Failed to download .*\\.jws\\.json" "$JOBS_UPDATE_LAST_BREW_OUTPUT_FILE"; then
     warn_echo "brew update API 数据下载失败，将使用 HOMEBREW_NO_INSTALL_FROM_API=1 降级重试。"
     warm_echo "说明：该模式会跳过 formulae.brew.sh API JSON 下载，改用本地 tap 更新，通常更慢但更稳。"
     jobs_update_run_brew_adaptive_cmd "brew update（本地 tap 降级重试）" plain env HOMEBREW_NO_INSTALL_FROM_API=1 "$brew_bin" update
@@ -2811,23 +3736,47 @@ jobs_update_run_brew_update() {
   (( exit_code == 0 )) || jobs_update_record_failure "Homebrew 本体及公式索引更新" "$exit_code"
   return $exit_code
 }
-# 执行 brew upgrade，托管模式下自动确认 Homebrew 的 y/n 提示。
+# 公式与 cask 各跑一次，避免一项下载失败让两组同时重试。
 jobs_update_run_brew_upgrade() {
-  if (( JOBS_UPDATE_TRUST_MODE == 1 )); then
-    jobs_update_run_brew_adaptive_cmd "brew upgrade（升级已安装 formula）" yes brew upgrade
-    return $?
-  fi
-
-  jobs_update_run_brew_adaptive_cmd "brew upgrade（升级已安装 formula）" plain brew upgrade
+  local confirmation=plain
+  (( JOBS_UPDATE_TRUST_MODE == 0 )) || confirmation=yes
+  jobs_update_run_brew_adaptive_cmd "brew upgrade --formula（升级已安装 formula）" "$confirmation" brew upgrade --formula
 }
-# 执行 brew cask 全局升级，托管模式下自动确认 Homebrew 的 y/n 提示。
+# 逐项清单只走各自的升级和保护逻辑。空列表绝不能退化成全量升级。
 jobs_update_run_brew_cask_upgrade() {
-  if (( JOBS_UPDATE_TRUST_MODE == 1 )); then
-    jobs_update_run_brew_adaptive_cmd "brew upgrade --cask（升级已安装 cask）" yes brew upgrade --cask
-    return $?
+  local confirmation=plain JOBS_UPDATE_BREW_CASK_BATCH=1 inventory='' rows='' name='' pinned='' rc=0
+  local -aU targets=()
+  JOBS_UPDATE_PINNED_CASKS=()
+  inventory="$(HOMEBREW_NO_AUTO_UPDATE=1 brew outdated --cask --json=v2)" || rc=$?
+  if (( rc == 0 )); then
+    rows="$(/usr/bin/jq -rs '
+      if length != 1 or (.[0].casks | type) != "array" then error("invalid cask list") else
+        .[0].casks[] |
+        if (.name | type == "string" and test("^[a-z0-9][a-z0-9@+._-]*$") and (test("[[:cntrl:]]") | not))
+           and ((has("pinned") | not) or (.pinned | type) == "boolean")
+        then [.name, (.pinned // false)] | @tsv else error("invalid cask entry") end
+      end' <<< "$inventory")" || rc=$?
   fi
-
-  jobs_update_run_brew_adaptive_cmd "brew upgrade --cask（升级已安装 cask）" plain brew upgrade --cask
+  if (( rc != 0 )); then
+    warn_echo '无法核对 Homebrew 待升级的 Cask 清单，停止额外批量升级，保留逐项检查。'
+    jobs_update_record_failure '读取 Homebrew Cask 待升级清单' "$rc"
+    return "$rc"
+  fi
+  while IFS=$'\t' read -r name pinned; do
+    [[ -n "$name" ]] || continue
+    if [[ "$pinned" == true ]]; then
+      JOBS_UPDATE_PINNED_CASKS[$name]=1
+      jobs_update_record_skip "brew cask 已锁定版本：$name" not-applicable
+    elif (( ! ${BREW_CASKS[(Ie)$name]} )); then
+      targets+=("$name")
+    fi
+  done <<< "$rows"
+  if (( ! ${#targets} )); then
+    info_echo '逐项清单以外没有待升级的 Cask。'
+    return 0
+  fi
+  (( JOBS_UPDATE_TRUST_MODE == 0 )) || confirmation=yes
+  jobs_update_run_brew_adaptive_cmd '升级逐项清单以外的 Cask' "$confirmation" brew upgrade --cask "${targets[@]}"
 }
 # 封装 append_once 对应的独立处理逻辑。
 append_once() {
@@ -3463,6 +4412,92 @@ jobs_update_show_readme_and_wait() {
   gray_echo '已知 y/n 确认自动处理；需要额外账号、路径或权限的项目报告未完成并继续。'
 }
 # ---------- 更新项：系统 / Xcode / Shell ----------
+# 由实际执行者持锁。前台结束等待后，另一入口也不能再次启动安装。
+jobs_update_softwareupdate_worker() {
+  local root="$1" task_dir="$2" lock_fd='' result=0
+  shift 2
+  trap '' HUP
+  if ! zsystem flock -t 0 -f lock_fd "$root/install.lock" 2>/dev/null; then
+    print -r -- "⚠ 已有系统更新在运行或无法取得互斥锁，本轮不重复安装。"
+    [[ ! -s "$root/latest" ]] || print -r -- "最近的系统更新记录：$(<"$root/latest")"
+    result=75
+  elif print -r -- "$task_dir" > "$root/latest"; then
+    "$@" || result=$?
+  else
+    result=1
+  fi
+  print -r -- "$result" > "$task_dir/exit-code.tmp" &&
+    /bin/mv "$task_dir/exit-code.tmp" "$task_dir/exit-code"
+}
+# 原生输出独立落盘，避免超时后安装进程仍持有前台日志管道。
+jobs_update_wait_for_softwareupdate() (
+  local idle_limit="$1" total_limit="$2" root="$HOME/Library/Logs/JobsEnvironmentUpdate"
+  local task_dir='' reader='' chunk='' code='' reason='' read_result=0
+  shift 2
+  umask 077
+  zmodload zsh/system && zmodload zsh/datetime || return 1
+  /bin/mkdir -p "$root" || return 1
+  [[ -O "$root" && ! -L "$root" && ! -L "$root/install.lock" && ! -L "$root/latest" ]] || return 1
+  : >> "$root/install.lock" || return 1
+  task_dir="$(/usr/bin/mktemp -d "$root/softwareupdate.XXXXXXXX")" || return 1
+  : > "$task_dir/output.log" || return 1
+  print -r -- "系统更新记录：$task_dir（原生输出 output.log，结束后写入 exit-code）"
+  print -r -- '取消后安装可能继续。若没有 exit-code，请到“系统设置 → 通用 → 软件更新”核对。'
+  # 让安装脱离通用的子进程强制清理，保留当前终端已有的 sudo 授权。
+  (
+    builtin cd / || exit 1
+    jobs_update_softwareupdate_worker "$root" "$task_dir" "$@" </dev/null > "$task_dir/output.log" 2>&1 &!
+  ) || return 1
+  exec {reader}< "$task_dir/output.log" || return 1
+  local -F started=$EPOCHREALTIME last_output=$EPOCHREALTIME now=0
+  while true; do
+    # 先取退出码再排空尾部，避免丢掉最后一条错误。
+    if [[ -z "$code" && -s "$task_dir/exit-code" ]]; then
+      code="$(<"$task_dir/exit-code")"
+      [[ "$code" == <0-255> ]] || return 1
+    fi
+    read_result=0
+    sysread -i "$reader" -s 65536 chunk || read_result=$?
+    now=$EPOCHREALTIME
+    if (( read_result == 0 )); then
+      print -rn -- "$chunk" || return 1
+      [[ -z "$code" ]] || continue
+      last_output=$now
+    elif (( read_result != 5 )); then
+      print -u2 -r -- "✖ 读取系统更新输出失败，请检查 $task_dir"
+      return 1
+    elif [[ -n "$code" ]]; then
+      return "$code"
+    fi
+    if (( now - started >= total_limit )); then
+      reason="累计等待达到 ${total_limit} 秒"
+    elif (( now - last_output >= idle_limit )); then
+      reason="连续 ${idle_limit} 秒没有新的原生输出"
+    fi
+    if [[ -n "$reason" ]]; then
+      # 到限的这一轮也可能刚好拿到结果，优先处理真实退出码。
+      [[ ! -s "$task_dir/exit-code" ]] || continue
+      print
+      print -r -- "⚠ 系统更新${reason}，停止前台等待，结果未确认。未强制终止安装，继续其它更新。"
+      print -r -- "请在“系统设置 → 通用 → 软件更新”核对进度，或查看 $task_dir"
+      return 124
+    fi
+    (( read_result == 0 )) || /bin/sleep 0.25
+  done
+)
+jobs_update_softwareupdate() {
+  local idle_limit="${JOBS_SOFTWAREUPDATE_IDLE_SECONDS:-900}" total_limit="${JOBS_SOFTWAREUPDATE_TIMEOUT_SECONDS:-7200}"
+  local JOBS_UPDATE_DOWNLOAD_MODE=softwareupdate
+  local -a install_cmd=(sudo -n /usr/sbin/softwareupdate --install --all --verbose)
+  if [[ "$idle_limit" != <1-86400> || "$total_limit" != <1-86400> ]]; then
+    warn_echo '系统更新的无输出时限和总等待时限必须是 1～86400 秒的整数。'
+    return 1
+  fi
+  warn_echo "自动安装全部可用系统更新。连续 ${idle_limit} 秒无原生输出或累计等待 ${total_limit} 秒后，记录未完成并继续，不强制终止安装。"
+  debug_echo "执行命令：${install_cmd[*]}"
+  jobs_update_execute_logged '等待 macOS 系统更新结果' sudo \
+    jobs_update_wait_for_softwareupdate "$idle_limit" "$total_limit" "${install_cmd[@]}"
+}
 jobs_update_clt() {
   if ! xcode-select -p >/dev/null 2>&1; then
     jobs_update_record_skip "未检测到 Xcode Command Line Tools。【MacOS】update.command 不负责安装，请运行 【MacOS】install.command 补装。"
@@ -3477,8 +4512,7 @@ jobs_update_clt() {
     jobs_update_record_skip "未检测到 xcodebuild，跳过 Xcode License 接受步骤"
   fi
 
-  warn_echo "softwareupdate --install --all 可能安装 macOS 可用系统更新，耗时较长。"
-  jobs_update_run_sudo_cmd "安装 macOS 可用软件更新" softwareupdate --install --all || true
+  jobs_update_softwareupdate
 }
 # 封装 jobs_update_xcode_ios_platform 对应的独立处理逻辑。
 jobs_update_xcode_ios_platform() {
@@ -3526,11 +4560,61 @@ jobs_update_verify_git_current() {
   print -r -- "已核验远端 ${remote}/${remote_ref#refs/heads/}：${remote_commit}，当前 HEAD 已包含该提交。"
 }
 # 保留官方升级流程并验证远端；整个过程只在验证完成后报告成功。
-jobs_update_upgrade_oh_my_zsh() {
-  local zsh_dir="$1"
-  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false GCM_INTERACTIVE=never ZSH="$zsh_dir" /bin/zsh "$zsh_dir/tools/upgrade.sh" || return $?
+jobs_update_upgrade_oh_my_zsh() (
+  local zsh_dir="$1" git_dir=''
+  local -x JOBS_OMZ_ROUTE_GIT="$JOBS_UPDATE_LIB_DIR/jobs_git_network_strategy/bin/git"
+  local -x JOBS_OMZ_ORIGINAL_PATH="$PATH"
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false GCM_INTERACTIVE=never ZSH="$zsh_dir"
+  git_dir="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/jobs-update-omz.XXXXXXXX")" || return 1
+  trap '/bin/rm -f -- "$git_dir/git" "$git_dir/response"; /bin/rmdir "$git_dir" 2>/dev/null || :' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  # 升级脚本会切换分支和恢复工作树。只包住它的网络命令，不能重跑整个升级流程。
+  /bin/cat > "$git_dir/git" <<'JOBS_OMZ_GIT' || return 1
+#!/bin/zsh -f
+export PATH="$JOBS_OMZ_ORIGINAL_PATH"
+case "$1" in
+  pull) [[ "$2" == --quiet && "$3" == --rebase && $# == 5 ]] || exec git "$@" ;;
+  fetch) [[ "$2" == --quiet && $# == 4 ]] || exec git "$@" ;;
+  -C) [[ "$2" == "$ZSH" && "$3" == ls-remote && "$4" == --exit-code && $# == 6 ]] || exec git "$@" ;;
+  *) exec git "$@" ;;
+esac
+remote="${argv[-2]}"
+[[ "$remote" == [[:alnum:]_]* && "$remote" != *[^[:alnum:]_./-]* ]] || exec git "$@"
+url="$(git -C "$ZSH" remote get-url --all "$remote" 2>/dev/null)" || exec git "$@"
+case "${url%/}" in
+  https://github.com/ohmyzsh/ohmyzsh|https://github.com/ohmyzsh/ohmyzsh.git) ;;
+  *) exec git "$@" ;;
+esac
+# 只对明确的传输中断重试。分支已变化、认证、证书及本地错误保留原结果。
+before="$(git -C "$ZSH" rev-parse --verify HEAD 2>/dev/null)" || exec git "$@"
+response="${0:A:h}/response"
+git "$@" 2> "$response"
+result=$?
+if (( result > 0 && result <= 128 )) &&
+   /usr/bin/grep -Eiq '^(fatal: unable to access .*: (Empty reply from server|Failed to connect to |Connection (reset|timed out)|Could not resolve host:|Operation timed out|Recv failure:|HTTP/2 stream)|error: RPC failed; curl (18|28|52|55|56|92) )' "$response" &&
+   ! /usr/bin/grep -Eiq 'authentication|certificate|permission denied|conflict|cannot rebase|HTTP [45][0-9][0-9]' "$response" &&
+   [[ -n "$before" && "$(git -C "$ZSH" rev-parse --verify HEAD 2>/dev/null)" == "$before" ]]; then
+  # 沿用用户 Git、代理和显式协议。系统 Git 可复用随包入口的探测及临时选路。
+  git_bin="$(whence -p git)"
+  protocol="$(git -C "$ZSH" config --get-urlmatch http.version "$url" 2>/dev/null)"
+  if [[ -z "$protocol" || "$protocol" == HTTP/1.1 ]]; then
+    if [[ "$git_bin" == /usr/bin/git && -x "$JOBS_OMZ_ROUTE_GIT" ]]; then
+      git_bin="$JOBS_OMZ_ROUTE_GIT"
+      print -u2 -r -- 'ℹ 复用 Jobs Git 网络入口，代理仅对本次 Git 进程及其子进程有效，退出即撤回。'
+    fi
+    print -u2 -r -- "⚠ Oh My Zsh 拉取或核验时传输中断，使用 Git HTTP/1.1 重试一次（$remote）。"
+    exec "$git_bin" -c http.version=HTTP/1.1 "$@"
+  fi
+fi
+/bin/cat "$response" >&2 || exit 1
+exit "$result"
+JOBS_OMZ_GIT
+  /bin/chmod 700 "$git_dir/git" || return 1
+  export PATH="$git_dir:$PATH"
+  /bin/zsh "$zsh_dir/tools/upgrade.sh" || return $?
   jobs_update_verify_git_current "$zsh_dir" origin
-}
+)
 # 更新既有 Oh My Zsh，缺少目录或官方入口时明确跳过。
 jobs_update_oh_my_zsh() {
   local zsh_dir="${ZSH:-${HOME}/.oh-my-zsh}" source_url=''
@@ -3588,6 +4672,12 @@ jobs_update_run_brew_doctor() {
   if (( log_exit_code == 0 && doctor_exit_code <= 1 && warning_count > 0 && diagnostic_error == 0 )); then
     (( JOBS_UPDATE_COMMAND_COUNT += 1 ))
     JOBS_UPDATE_HEALTH_WARNING_COUNT=$(( ${JOBS_UPDATE_HEALTH_WARNING_COUNT:-0} + warning_count ))
+    if /usr/bin/grep -Eq '^Warning: .*same name as core ' "$output_file"; then
+      warn_echo '检测到同名来源，请核对上方完整包名与 tap。保留现有来源，未自动移除。'
+    fi
+    if /usr/bin/grep -Fq 'Warning: You have unlinked kegs' "$output_file"; then
+      warn_echo '检测到未链接的公式。请先核对实际使用的版本和路径，未自动改写链接。'
+    fi
     /bin/rm -f -- "$output_file"
     warn_echo "brew doctor：检查完成，发现 ${warning_count} 项健康警告；已保留完整诊断，未计为升级失败。"
     return 0
@@ -3597,6 +4687,7 @@ jobs_update_run_brew_doctor() {
 }
 # ---------- 更新项：Homebrew ----------
 jobs_update_homebrew() {
+  JOBS_UPDATE_BREW_CLEANUP_PENDING=0
   if ! require_brew_or_skip; then
     return 0
   fi
@@ -3608,9 +4699,14 @@ jobs_update_homebrew() {
     return 1
   fi
   jobs_update_run_brew_upgrade || result=1
-  jobs_update_run_brew_cask_upgrade || result=1
+  jobs_update_run_brew_cask_upgrade || {
+    local cask_result=$?
+    case "$cask_result" in 129|130|143) return "$cask_result" ;; esac
+    result=1
+  }
   if (( result == 0 )); then
-    jobs_update_run_cmd "brew cleanup（清理旧版本缓存）" brew cleanup || result=1
+    # 等逐项 Cask 也成功后再清理，保留失败下载的续传缓存。
+    JOBS_UPDATE_BREW_CLEANUP_PENDING=1
   else
     warn_echo "部分升级未完成，跳过 brew cleanup，保留已安装版本及下载缓存供重试。"
   fi
@@ -3917,6 +5013,7 @@ jobs_update_brew_formulae() {
 # 保留原Brew双栈尝试与统计；仅Flutter SDK获取的网络失败进入下一轮。
 jobs_update_flutter_cask_sdk() {
   setopt localtraps
+  local jobs_update_flutter_brew=1
   local adapter="$JOBS_FLUTTER_NETWORK_RESOURCE_ROOT/【MacOS】FlutterSDK命令适配.sh/【MacOS】FlutterSDK命令适配.sh"
   local network="$JOBS_FLUTTER_NETWORK_RESOURCE_ROOT/【MacOS】FlutterSDK网络选路.zsh/【MacOS】FlutterSDK网络选路.zsh"
   local result=0 delay=2 interrupted=0 sleep_pid=''
@@ -3964,6 +5061,9 @@ jobs_update_brew_cask_one() {
   fi
   jobs_update_run_brew_update || return $?
 
+  # 本轮清单已确认锁定或停用，避免重复调用及重复计数。
+  [[ -z "${JOBS_UPDATE_PINNED_CASKS[$cask_name]:-}" ]] || return 0
+  [[ -z "${JOBS_UPDATE_DISABLED_CASKS[$cask_name]:-}" ]] || return 0
   tap_name="$(brew_cask_tap_name "$cask_name")"
   if [[ -n "$tap_name" ]]; then
     brew_trust_tap_if_required "$tap_name" || return $?
@@ -3995,6 +5095,13 @@ jobs_update_brew_cask_one() {
 
   local JOBS_UPDATE_ACTIVE_CASK="$cask_name"
   if [[ "$cask_name" == flutter ]]; then
+    # 先保护 Cask 会替换的 SDK，不能等到后面的 flutter upgrade 才检查。
+    local brew_prefix=''
+    brew_prefix="$(brew --prefix)" || return 1
+    [[ "$brew_prefix" == /* ]] || return 1
+    if [[ -e "$brew_prefix/share/flutter/.git" ]]; then
+      jobs_update_run_cmd '检查 Flutter cask 工作区' jobs_update_check_flutter_checkout "$brew_prefix/share/flutter" cask || return $?
+    fi
     jobs_update_flutter_cask_sdk || return $?
   else
     jobs_update_run_brew_adaptive_cmd "升级 brew cask：${cask_name}" plain brew upgrade --cask "$cask_name" || return $?
@@ -4013,11 +5120,20 @@ jobs_update_brew_casks() {
     failures_before="$JOBS_UPDATE_FAILURE_COUNT"
     exit_code=0
     jobs_update_brew_cask_one "$pkg" || exit_code=$?
+    case "$exit_code" in 129|130|143) return "$exit_code" ;; esac
     if (( exit_code != 0 )); then
       (( JOBS_UPDATE_FAILURE_COUNT > failures_before )) || jobs_update_record_failure "brew cask：${pkg}" "$exit_code"
       result=1
     fi
   done
+  if (( JOBS_UPDATE_BREW_CLEANUP_PENDING )); then
+    JOBS_UPDATE_BREW_CLEANUP_PENDING=0
+    if (( result == 0 )); then
+      jobs_update_run_cmd 'brew cleanup（清理旧版本缓存）' brew cleanup || result=1
+    else
+      warn_echo '逐项升级未完成，跳过 brew cleanup，保留缓存供重试。'
+    fi
+  fi
   return "$result"
 }
 # FVM 数字版本和频道缓存都可能被项目共用，不能原地升级。
@@ -4076,11 +5192,41 @@ jobs_update_find_global_flutter() {
   fi
   return 1
 }
-# 只维护已有 FVM 工具和独立全局 SDK；不安装全局环境、不改项目 SDK。
+# 在首次调用 Flutter 前核对 SDK 自己的工作区，避免为本地冲突反复测速。
+jobs_update_check_flutter_checkout() {
+  local sdk="$1" branch='' changes=''
+  local -a git_cmd=(/usr/bin/env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR
+    /usr/bin/git --no-optional-locks -c core.fsmonitor=false -C "$sdk")
+  local -a paths=(.)
+  if [[ ! -e "$sdk/.git" ]] || ! branch="$("${git_cmd[@]}" symbolic-ref --quiet --short HEAD)"; then
+    print -u2 -r -- "✖ 无法确认 Flutter SDK 的 Git 分支，停止该项升级：$sdk"
+    return 1
+  fi
+  # 非 stable 的 Flutter 允许锁文件变动。Cask 会替换整个目录，仍须保护。
+  if [[ "$branch" != stable && "${2:-}" != cask ]]; then
+    paths+=(':(exclude,glob)**/pubspec.lock')
+  fi
+  changes="$("${git_cmd[@]}" status --porcelain=v1 -- "${paths[@]}")" || {
+    print -u2 -r -- "✖ 无法读取 Flutter SDK 工作区，停止该项升级：$sdk"
+    return 1
+  }
+  [[ -z "$changes" ]] && return 0
+  print -u2 -r -- "✖ Flutter SDK 有本地改动（$branch），已保留原文件并停止该项升级，不再换源重试。"
+  print -u2 -r -- "${changes%%$'\n'*}"
+  print -u2 -r -- "请先核对并处理改动，再重新升级。查看全部改动：git -C ${(q)sdk} status --short"
+  return 1
+}
 jobs_update_upgrade_global_flutter() (
-  # Flutter upgrade 会处理当前工程依赖，切到 SDK 自身以保护调用方工程。
-  builtin cd "${1:h:h}" || return 1
-  jobs_flutter_sdk_command "$1" upgrade
+  local flutter_bin="${1:A}"
+  unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR
+  jobs_update_check_flutter_checkout "${flutter_bin:h:h}" || return $?
+  # upgrade 会向上查找 pubspec.yaml，SDK 根本身也是一个 Dart 工程。
+  if [[ -f /pubspec.yaml ]]; then
+    print -u2 -r -- '✖ 根目录含 pubspec.yaml，停止全局 Flutter 升级以保护工程依赖。'
+    return 1
+  fi
+  builtin cd / || return 1
+  jobs_flutter_sdk_command "$flutter_bin" upgrade
 )
 # 更新工具及全局环境，逐项保留失败结果。
 jobs_update_fvm_flutter() {
@@ -4113,7 +5259,7 @@ jobs_update_node_base() {
   jobs_update_source_nvm_if_needed
 
   if jobs_update_has nvm; then
-    jobs_update_run_cmd "nvm 安装 / 更新 LTS" nvm install --lts --reinstall-packages-from=current || true
+    jobs_update_run_cmd "nvm 安装 / 更新 LTS" jobs_update_nvm_lts || true
     jobs_update_run_cmd "nvm 设置 default=LTS" nvm alias default 'lts/*' || true
     jobs_update_run_cmd "nvm use default" nvm use default || true
   elif jobs_update_has node; then
@@ -4128,7 +5274,7 @@ jobs_update_node_base() {
   fi
 
   if jobs_update_has npm; then
-    jobs_update_run_cmd "升级 npm 自身" npm install -g --engine-strict npm || true
+    jobs_update_run_cmd "升级 npm 自身" jobs_npm_run npm npm install -g --engine-strict npm || true
     jobs_update_run_cmd "输出 npm 版本" npm -v || true
   fi
 }
@@ -4223,10 +5369,11 @@ jobs_update_npm_codegraph() {
     return 0
   fi
 
-  if ! jobs_update_run_cmd "更新 npm 全局包 CodeGraph" npm install -g --engine-strict @colbymchenry/codegraph; then
-    warn_echo "CodeGraph npm 升级失败。若日志里是 EACCES 权限问题，请优先修复 npm 全局目录权限，或手动执行：sudo npm install -g --engine-strict @colbymchenry/codegraph"
-    return 0
-  fi
+  jobs_update_run_cmd "更新 npm 全局包 CodeGraph" jobs_npm_run @colbymchenry%2fcodegraph npm install -g --engine-strict @colbymchenry/codegraph || {
+    local npm_result=$?
+    warn_echo "CodeGraph 升级失败。请按 npm 报错路径区分缓存与全局包目录，本次不自动提权。"
+    return "$npm_result"
+  }
 
   if jobs_update_has codegraph; then
     jobs_update_run_cmd "输出 CodeGraph 版本" codegraph --version || true
@@ -4472,6 +5619,11 @@ jobs_update_repair_gem_extensions() {
 jobs_update_gem() {
   local ruby_bin="${JOBS_UPDATE_GEM_CURRENT_RUBY:-}"
   [[ -n "$ruby_bin" ]] || ruby_bin="$(jobs_gemext_find_ruby)" || return 1
+  if [[ "${1:-}" == update || "${1:-}" == install ]]; then
+    local selected=""
+    selected="$(jobs_gem_source jobs_update_gem)" || return $?
+    [[ -z "$selected" ]] || set -- "$@" --clear-sources --source "$selected"
+  fi
   env -u RUBYOPT -u RUBYLIB -u RUBYGEMS_GEMDEPS -u BUNDLE_GEMFILE -u BUNDLE_BIN_PATH \
     "$ruby_bin" --disable-gems -rrubygems/gem_runner -e 'Gem::GemRunner.new.run(ARGV)' -- "$@"
 }
@@ -4613,7 +5765,17 @@ jobs_update_ruby_base() {
 }
 # 记录选源诊断，不将可能包含凭据的 curl/git 原始错误写入日志。
 jobs_update_specs_log() {
-  print -r -- "$1" >&2
+  local visible="$1" code='' tone=31 styled=''
+  if [[ -t 2 && -n "${TERM:-}" && "$TERM" != dumb && ${+NO_COLOR} == 0 &&
+        "${PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 &&
+        "$visible" =~ '退出码[： ]([0-9]+)' ]]; then
+    code="$match[1]"
+    [[ "$code" != 0 ]] || tone=32
+    styled=$'\e['"${tone}m$code"$'\e[0m'
+    visible="${visible/退出码：$code/退出码：$styled}"
+    visible="${visible/退出码 $code/退出码 $styled}"
+  fi
+  print -r -- "$visible" >&2
   print -r -- "$1" >> "$LOG_FILE"
 }
 # 校验环境变量中的整数时限，避免无效参数关闭超时保护。
@@ -4701,16 +5863,30 @@ jobs_update_specs_validate_payload() {
 # 对同一样本发送 GET；Git 候选同时核验真正刷新所需的 Git 与 GitHub API。
 jobs_update_specs_probe() {
   local candidate="$1" sample_url duration api_sha='' api_status='' command_result=0
+  local -a transport=()
+  [[ "${2:-}" != retry ]] || transport=(--http1.1)
   local sample_path="Specs/a/7/5/AFNetworking/$specs_sample_version/AFNetworking.podspec.json"
+  if [[ "$candidate" == tuna ]]; then
+    # 只访问已登记的清华 Specs。Git ref 的耗时与 GET 耗时分开报告。
+    zmodload zsh/datetime || return 1
+    local -F 6 started=$EPOCHREALTIME
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false GCM_INTERACTIVE=never \
+      git -c credential.interactive=false ls-remote --exit-code https://mirrors.tuna.tsinghua.edu.cn/git/CocoaPods/Specs.git HEAD \
+      > "$specs_work_dir/tuna.head" 2> "$specs_work_dir/tuna.error" || return 1
+    /usr/bin/grep -Eq '^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})[[:space:]]+HEAD$' "$specs_work_dir/tuna.head" || return 1
+    local -F 6 elapsed=$(( EPOCHREALTIME - started ))
+    print -r -- "$elapsed" > "$specs_work_dir/tuna.result"
+    return 0
+  fi
   sample_url="https://cdn.cocoapods.org/${sample_path}"
   [[ "$candidate" == git ]] && sample_url="https://raw.githubusercontent.com/CocoaPods/Specs/master/${sample_path}"
-  curl -q --silent --show-error --fail --location \
+  curl -q "${transport[@]}" --silent --show-error --fail --location \
     --connect-timeout "$specs_connect_timeout" --max-time "$specs_probe_timeout" \
-    --output "$specs_work_dir/$candidate.json" --write-out '%{time_total}' \
+    --proto '=https' --proto-redir '=https' --max-filesize 4194304 --output "$specs_work_dir/$candidate.json" --write-out '%{time_total}' \
     "$sample_url" > "$specs_work_dir/$candidate.time" 2> "$specs_work_dir/$candidate.error" || command_result=$?
   if (( command_result != 0 )); then
     print -r -- "podspec GET 失败，curl 退出码：$command_result。" > "$specs_work_dir/$candidate.reason"
-    return 1
+    return "$command_result"
   fi
   if ! jobs_update_specs_validate_payload "$specs_work_dir/$candidate.json"; then
     print -r -- "不是完整有效的 AFNetworking $specs_sample_version podspec。" > "$specs_work_dir/$candidate.reason"
@@ -4724,9 +5900,10 @@ jobs_update_specs_probe() {
       > "$specs_work_dir/git.head" 2> "$specs_work_dir/git.error" || command_result=$?
     if (( command_result != 0 )) || ! /usr/bin/grep -Eq '^[0-9a-fA-F]{40,64}[[:space:]]+HEAD$' "$specs_work_dir/git.head"; then
       print -r -- "Git ls-remote 未通过，退出码：$command_result。" > "$specs_work_dir/git.reason"
+      (( command_result == 0 )) || return "$command_result"
       return 1
     fi
-    curl -q --silent --show-error --fail --location \
+    curl -q "${transport[@]}" --silent --show-error --fail --location \
       --connect-timeout "$specs_connect_timeout" --max-time "$specs_probe_timeout" \
       --header 'Accept: application/vnd.github.v3.sha' --header 'User-Agent: CocoaPods' \
       --output "$specs_work_dir/git.api" --write-out '%{http_code}' \
@@ -4738,6 +5915,7 @@ jobs_update_specs_probe() {
     fi
     if (( command_result != 0 )) || [[ "$api_status" != 200 || ! "$api_sha" =~ '^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$' ]]; then
       print -r -- "GitHub API 提交校验未通过，curl 退出码：$command_result。" > "$specs_work_dir/git.reason"
+      (( command_result == 0 )) || return "$command_result"
       return 1
     fi
   fi
@@ -4747,7 +5925,7 @@ jobs_update_specs_probe() {
 jobs_update_specs_run_candidate() (
   trap - EXIT INT TERM
   local candidate="$1" worker_pid timer_pid candidate_result=0
-  jobs_update_specs_probe "$candidate" &
+  jobs_update_specs_probe "$@" &
   worker_pid=$!
   (
     /bin/sleep "$specs_probe_timeout" || exit 0
@@ -4761,16 +5939,22 @@ jobs_update_specs_run_candidate() (
   if [[ -f "$specs_work_dir/$candidate.timeout" ]]; then
     /bin/mv -- "$specs_work_dir/$candidate.timeout" "$specs_work_dir/$candidate.reason"
     /bin/rm -f -- "$specs_work_dir/$candidate.result"
-    return 1
+    return 28
   fi
   return "$candidate_result"
 )
-# 移植 Swift 挂载脚本的同样本实测策略；双源失败时保留缓存并拒绝联网刷新。
+# 复测仅限本轮超时的目标。固定同一份样本、已有代理和源，避免把错误响应当成可恢复超时。
 jobs_update_specs_select_source() (
   local specs_mode="${JOBS_SPECS_SOURCE:-auto}" REPLY
+  local region="${JOBS_DOWNLOAD_REGION:-unknown}" tuna_ready="${2:-0}"
+  local -a specs_candidates=(cdn git)
+  # 登记过镜像也不能跨地区探测。只有确认大陆出口时才加入首轮和复测候选。
+  [[ "${region:u}" == CN && "$specs_mode" == auto ]] || tuna_ready=0
+  [[ "$tuna_ready" != 1 ]] || specs_candidates+=(tuna)
   local git_registered="${1:-1}"
   local specs_probe_timeout specs_connect_timeout specs_work_dir specs_sample_version candidate process_id reason selected
-  local -a specs_pids=()
+  local -a specs_pids=() timed_out=()
+  local phase index probe_result interrupted=0 recovered=0
   case "$specs_mode" in
     auto|cdn|git) ;;
     *) jobs_update_specs_log '⚠ JOBS_SPECS_SOURCE 仅支持 auto、cdn、git。'; return 1 ;;
@@ -4789,15 +5973,45 @@ jobs_update_specs_select_source() (
     jobs_update_specs_log '⚠ 官方版本索引未提供可用样本，未验证 podspec，保留现有缓存并跳过 Specs 刷新。'
     return 1
   fi
-  jobs_update_specs_log "ℹ CocoaPods 同样本网络探测：模式 ${specs_mode}，两源并发，每源整体限时 ${specs_probe_timeout}s。"
-  for candidate in cdn git; do
-    jobs_update_specs_run_candidate "$candidate" &
-    specs_pids+=("$!")
+  jobs_update_specs_log "ℹ CocoaPods 同样本网络探测：模式 ${specs_mode}，候选并发，每源整体限时 ${specs_probe_timeout}s。"
+  for phase in initial retry; do
+    if [[ "$phase" == retry ]]; then
+      [[ "$specs_mode" == auto && ! -s "$specs_work_dir/cdn.result" ]] || break
+      if [[ "$tuna_ready" == 1 && -s "$specs_work_dir/tuna.result" ]] && (( $(< "$specs_work_dir/tuna.result") < 3 )); then
+        break
+      fi
+      [[ "$git_registered" == 0 || ! -s "$specs_work_dir/git.result" ]] || break
+      (( ${#timed_out} )) || break
+      specs_candidates=("${timed_out[@]}")
+      # 仅对默认握手时限留出代理建链余量，单轮墙钟与显式设置不变。
+      if [[ -z "${JOBS_SPECS_CONNECT_TIMEOUT+x}" ]]; then
+        specs_connect_timeout=$(( specs_probe_timeout < 5 ? specs_probe_timeout : 5 ))
+      fi
+      jobs_update_specs_log "ℹ 首轮没有可刷新的源。沿用当前代理重测超时候选 ${(j:, :)specs_candidates}，HTTP 请求改用 HTTP/1.1，仅再测一次，每源最多 ${specs_probe_timeout}s。"
+      recovered=1
+    fi
+    for candidate in "${specs_candidates[@]}"; do
+      jobs_update_specs_run_candidate "$candidate" "$phase" &
+      specs_pids+=("$!")
+    done
+    index=0
+    for process_id in "${specs_pids[@]}"; do
+      (( ++index ))
+      candidate="${specs_candidates[$index]}"
+      probe_result=0
+      wait "$process_id" 2>/dev/null || probe_result=$?
+      case "$probe_result" in
+        129|130|143) interrupted="$probe_result" ;;
+        28)
+          if [[ "$phase" == initial && ( "$candidate" != git || "$git_registered" == 1 ) ]]; then
+            timed_out+=("$candidate")
+          fi
+          ;;
+      esac
+    done
+    specs_pids=()
+    (( interrupted == 0 )) || return "$interrupted"
   done
-  for process_id in "${specs_pids[@]}"; do
-    wait "$process_id" 2>/dev/null || true
-  done
-  specs_pids=()
   for candidate in cdn git; do
     if [[ -f "$specs_work_dir/$candidate.result" ]]; then
       jobs_update_specs_log "✔ $candidate 可用，相同 podspec GET 耗时：$(< "$specs_work_dir/$candidate.result")s。"
@@ -4823,9 +6037,21 @@ jobs_update_specs_select_source() (
     selected=cdn
     jobs_update_specs_log 'ℹ Git 小文件更快但尚无本地 Git Specs；改用已通过探测的 CDN，避免冷克隆。'
   fi
+  if [[ "$tuna_ready" == 1 && -s "$specs_work_dir/tuna.result" ]]; then
+    local -F mirror_time="$(< "$specs_work_dir/tuna.result")"
+    if [[ -s "$specs_work_dir/git.result" ]] && ! /usr/bin/cmp -s "$specs_work_dir/git.head" "$specs_work_dir/tuna.head"; then
+      jobs_update_specs_log '⚠ 清华与 GitHub HEAD 不一致，跳过镜像。'
+    elif (( mirror_time < 3 )); then
+      selected=tuna
+      jobs_update_specs_log "✔ 已登记的清华 Specs 可用，Git HEAD 查询 ${mirror_time}s。"
+    fi
+  fi
   if [[ ! -f "$specs_work_dir/$selected.result" ]]; then
     jobs_update_specs_log '⚠ 本次没有通过探测的所选源；保留现有缓存，跳过 Specs 刷新。网络尚未恢复。'
     return 1
+  fi
+  if [[ "$selected" == cdn && "$recovered" == 1 && -n "${jobs_specs_repo_dir:-}" ]]; then
+    : > "$jobs_specs_repo_dir/recovered-cdn" || return 1
   fi
   if [[ "$specs_mode" == auto ]]; then
     jobs_update_specs_log "✔ 本次优先刷新 $selected 公共源；真实刷新出现网络错误时才重测并尝试已登记的另一公共源。此探测不保证完整刷新成功。"
@@ -4876,7 +6102,7 @@ jobs_update_specs_run_cmd() (
     jobs_update_run_cmd "$desc（总时限 ${specs_update_timeout}s）" env \
       COCOAPODS_CDN_MAX_CONCURRENCY="$cdn_concurrency" \
       GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false GCM_INTERACTIVE=never \
-      GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=30 "$@" 2>&1 | /usr/bin/tee "$specs_work_dir/command.output"
+      GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT-131072}" GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME-20}" "$@" 2>&1 | /usr/bin/tee "$specs_work_dir/command.output"
     local -a command_stages=("${pipestatus[@]}")
     print -r -- "${command_stages[1]}|${command_stages[2]}" > "$specs_work_dir/command.status"
     (( command_stages[2] == 0 )) || return 1
@@ -4951,14 +6177,28 @@ module JobsCocoaPodsNetwork
     end
 
     inherited = { kind: :inherited, environment: {} }
-    return remember_route(project_root, inherited) if usable?(runner, inherited, project_root, timeout)
+    started = monotonic_time
+    inherited_ok = usable?(runner, inherited, project_root, timeout)
+    duration = monotonic_time - started
+    return remember_route(project_root, inherited) if inherited_ok && duration < 3
 
-    routes = system_proxy_routes(timeout).reject { |route| route[:proxy] == explicit }
-    results = routes.map do |route|
-      Thread.new { [route, usable?(runner, route, project_root, timeout)] }
-    end.map(&:value)
-    selected = results.find { |_route, successful| successful }
-    return remember_route(project_root, selected.first) if selected
+    # 包括空值在内的显式网络设置不由自动探测替换。
+    pinned = ENV.key?('JOBS_POD_PROXY_URL') || PROXY_KEYS.any? { |key| ENV.key?(key) }
+    unless pinned
+      _, configured, timed_out = run_bounded({}, ['git', 'config', '--get-urlmatch', 'http.proxy', PROBE_URL], project_root, 1)
+      pinned = configured || timed_out
+    end
+    unless pinned
+      results = system_proxy_routes(timeout).map do |route|
+        Thread.new do
+          begin_time = monotonic_time
+          [route, monotonic_time - begin_time] if usable?(runner, route, project_root, timeout)
+        end
+      end.map(&:value).compact
+      selected = results.min_by(&:last)
+      return remember_route(project_root, selected.first) if selected && (!inherited_ok || selected.last < duration)
+    end
+    return remember_route(project_root, inherited) if inherited_ok
 
     log('当前链路和已配置代理均未通过 Git HEAD 探测；继续交给源码归档回退及 CocoaPods，不代表安装成功。')
     @results[project_root] = :unavailable
@@ -5281,14 +6521,23 @@ module JobsUpdatePodNetwork
     end
     protected_environment = ENV.key?('JOBS_POD_PROXY_URL') || network::PROXY_KEYS.any? { |key| ENV.key?(key) }
     protected_environment ||= configured_git_proxy?(project_root, timeout)
+    direct_first = !protected_environment && ENV.fetch('JOBS_DOWNLOAD_REGION', '').match?(/\A[A-Z]{2}\z/) &&
+                   !%w[CN XX].include?(ENV['JOBS_DOWNLOAD_REGION'])
+    started = network.monotonic_time
+    direct_ok = direct_first && network.usable?(runner, inherited, project_root, timeout)
+    return use_route(inherited) if direct_ok && network.monotonic_time - started < 3
+
     unless protected_environment
       results = network.system_proxy_routes(timeout).map do |route|
-        Thread.new { [route, network.usable?(runner, route, project_root, timeout)] }
-      end.map(&:value)
-      selected = results.find { |_route, usable| usable }
+        Thread.new do
+          begin_time = network.monotonic_time
+          [route, network.monotonic_time - begin_time] if network.usable?(runner, route, project_root, timeout)
+        end
+      end.map(&:value).compact
+      selected = results.min_by(&:last)
       return use_route(selected.first) if selected
     end
-    return use_route(inherited) if network.usable?(runner, inherited, project_root, timeout)
+    return use_route(inherited) if direct_ok || (!direct_first && network.usable?(runner, inherited, project_root, timeout))
 
     :unavailable
   rescue StandardError
@@ -5383,7 +6632,11 @@ jobs_update_specs_repo_cleanup() {
 # 同一子 Shell 内准备代理、选择公共源并刷新；返回后父环境完全不变。
 jobs_update_cocoapods_repos() (
   local selected source_list source_name='' source_url='' row repo_name='' cdn_repo='' git_repo=''
-  local fallback='' fallback_repo='' verified_fallback=''
+  local fallback='' fallback_repo='' verified_fallback='' tuna_repo='' tuna_ready=0
+  local -x JOBS_DOWNLOAD_REGION="${JOBS_DOWNLOAD_REGION:-}"
+  if [[ -z "$JOBS_DOWNLOAD_REGION" && "${JOBS_SPECS_SOURCE:-auto}" == auto ]]; then
+    JOBS_DOWNLOAD_REGION="$(jobs_brew_region)" || JOBS_DOWNLOAD_REGION=unknown
+  fi
   local JOBS_UPDATE_SPECS_OUTCOME_FILE=''
   local jobs_specs_repo_dir=''
   local git_registered=0 result=0 jobs_pod_route_payload=''
@@ -5405,6 +6658,10 @@ jobs_update_cocoapods_repos() (
       if [[ -n "$source_name" && "$source_name" != -* && "$source_name" != *$'\t'* ]]; then
         case "$source_url" in
           https://cdn.cocoapods.org) [[ -n "$cdn_repo" ]] || cdn_repo="$source_name" ;;
+          https://mirrors.tuna.tsinghua.edu.cn/git/cocoapods/specs.git)
+            [[ -n "$tuna_repo" ]] || tuna_repo="$source_name"
+            tuna_ready=1
+            ;;
           https://github.com/cocoapods/specs.git|https://github.com/cocoapods/specs)
             [[ -n "$git_repo" ]] || git_repo="$source_name"
             ;;
@@ -5415,10 +6672,15 @@ jobs_update_cocoapods_repos() (
     fi
   done
   [[ -n "$git_repo" ]] && git_registered=1
-  selected="$(jobs_update_specs_select_source "$git_registered")" || return 1
+  selected="$(jobs_update_specs_select_source "$git_registered" "$tuna_ready")" || return $?
+  if [[ "$selected" == cdn && -f "$jobs_specs_repo_dir/recovered-cdn" && -z "${COCOAPODS_CDN_MAX_CONCURRENCY+x}" ]]; then
+    local COCOAPODS_CDN_MAX_CONCURRENCY=2
+    jobs_update_specs_log 'ℹ CDN 复测已通过，本次刷新将并发降至 2，以实际刷新结果为准。'
+  fi
   case "$selected" in
     cdn) repo_name="$cdn_repo" ;;
     git) repo_name="$git_repo" ;;
+    tuna) repo_name="$tuna_repo" ;;
     *) return 1 ;;
   esac
   if [[ -z "$repo_name" ]]; then
@@ -5437,9 +6699,13 @@ jobs_update_cocoapods_repos() (
     case "$selected" in
       cdn) fallback=git; fallback_repo="$git_repo" ;;
       git) fallback=cdn; fallback_repo="$cdn_repo" ;;
+      tuna)
+        fallback=cdn; fallback_repo="$cdn_repo"
+        if [[ -z "$fallback_repo" ]]; then fallback=git; fallback_repo="$git_repo"; fi
+        ;;
     esac
     [[ -n "$fallback_repo" ]] || return "$result"
-    warn_echo "所选公共源刷新发生网络错误（exit ${result}）；重新实测已登记的 ${fallback} 源，健康时额外刷新一次，保留原缓存。"
+    warn_echo "所选公共源刷新发生网络错误（退出码 ${result}）；重新实测已登记的 ${fallback} 源，健康时额外刷新一次，保留原缓存。"
     verified_fallback="$(JOBS_SPECS_SOURCE="$fallback" jobs_update_specs_select_source "$git_registered")" || return "$result"
     [[ "$verified_fallback" == "$fallback" ]] || return "$result"
     jobs_update_specs_run_cmd "刷新 CocoaPods 备用公共源：$fallback_repo" pod repo update "$fallback_repo" --verbose
@@ -5520,23 +6786,14 @@ jobs_update_python_base() {
     info_echo '该 Python 的 pip 由 Homebrew 管理，随 Homebrew Python 公式升级；本项校验其可用版本。'
     jobs_update_run_cmd "检查 Homebrew Python pip 版本" "$JOBS_PYTHON_BIN" -m pip --version
   else
-    jobs_update_run_cmd "Python pip 自升级" "$JOBS_PYTHON_BIN" -m pip install --upgrade pip
+    jobs_update_run_cmd "Python pip 自升级" jobs_pip_run "$JOBS_PYTHON_BIN" -m pip install --upgrade pip
   fi
-}
-# Dart 批量重新获取缓存包期间可能长时间没有原生输出。
-jobs_update_monitor_pub_cache() {
-  local started_at=$SECONDS
-
-  while /bin/sleep "$JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS"; do
-    info_echo "Dart pub 缓存修复仍在运行，已用时 $(( SECONDS - started_at )) 秒。按 Ctrl+C 可取消本轮。"
-  done
 }
 # 仅在前台交互终端读取明确选择，普通更新子命令继续使用关闭的标准输入。
 jobs_update_confirm_pub_cache_repair() {
   local answer=''
   (( ${jobs_update_pub_prompt_allowed:-0} == 1 )) || return 1
-  /bin/ps -o pgid= -o tpgid= -p "$$" 2>/dev/null |
-    LC_ALL=C /usr/bin/awk 'NF == 2 && $1 == $2 && $1 > 0 { foreground = 1 } END { exit !foreground }' || return 1
+  jobs_update_foreground_tty || return 1
   print -r -- '➤ Dart pub 缓存：直接回车保留缓存并更新；输入任意字符后回车先修复缓存（可能重新下载）再更新：' |
     jobs_prompt_filter --question >&2
   IFS= read -r answer 2>/dev/null </dev/tty || return 1
@@ -5557,12 +6814,9 @@ jobs_update_pub_cache() {
     if print -r -- "$repair_help" | /usr/bin/grep -Eq -- '(^|[[:space:]])--all([[:space:]=,]|$)'; then
       repair_args+=(--all)
     fi
-    info_echo "Dart pub 将重新获取所选缓存包，可能需要下载和解压。每 ${JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS} 秒报告用时。"
-    jobs_update_stop_progress_monitor
-    jobs_update_monitor_pub_cache &
-    JOBS_UPDATE_PROGRESS_MONITOR_PID=$!
+    info_echo "Dart pub 将重新获取并解压所选缓存包，日志每 ${JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS} 秒记录用时。"
+    local JOBS_UPDATE_DOWNLOAD_MODE=pub
     jobs_update_run_cmd "Dart ${(j: :)repair_args}" dart "${repair_args[@]}" || result=1
-    jobs_update_stop_progress_monitor
     return "$result"
   else
     jobs_update_record_skip "未检测到 dart，无法修复 Dart pub 缓存"
@@ -5631,6 +6885,10 @@ update() {
   JOBS_UPDATE_SUCCEEDED_STEPS=0
   JOBS_UPDATE_FAILED_DESCRIPTIONS=()
   JOBS_UPDATE_BREW_UPDATE_RESULTS=()
+  JOBS_UPDATE_DISABLED_CASKS=()
+  JOBS_UPDATE_PINNED_CASKS=()
+  JOBS_UPDATE_BREW_CLEANUP_PENDING=0
+  JOBS_UPDATE_UNTRUSTED_TAPS=()
   JOBS_UPDATE_RETRY_TITLES=()
   JOBS_UPDATE_RETRY_CALLBACKS=()
   JOBS_UPDATE_RETRY_SKIP_COUNT=0
@@ -5652,7 +6910,7 @@ update() {
     (( ran_count++ ))
   fi
 
-  if jobs_update_prompt_run "是否更新 Homebrew？" "执行 brew update / upgrade / cask upgrade / cleanup / doctor。"; then
+  if jobs_update_prompt_run "是否更新 Homebrew？" "更新索引、公式和逐项清单外的 Cask。完成逐项升级后再清理缓存。"; then
     jobs_update_run_selected_step "Homebrew 更新" jobs_update_homebrew
     (( ran_count++ ))
   fi
@@ -5786,9 +7044,10 @@ jobs_update_cleanup_runtime() {
 jobs_update_main() {
   setopt LOCAL_OPTIONS LOCAL_TRAPS TRAPS_ASYNC
   local -x NONINTERACTIVE=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false GCM_INTERACTIVE=never SUDO_ASKPASS=/usr/bin/false
-  local jobs_update_pub_prompt_allowed=0
+  local jobs_update_pub_prompt_allowed=0 jobs_update_brew_prompt_allowed=0
   if [[ -t 0 && -t 2 ]]; then
     jobs_update_pub_prompt_allowed=1
+    [[ ! -t 1 ]] || jobs_update_brew_prompt_allowed=1
   fi
   if [[ "${JOBS_MAC_ENV_SOURCE_MODE:-}" != 1 ]]; then
     trap 'jobs_update_cleanup_runtime' EXIT
@@ -5798,6 +7057,10 @@ jobs_update_main() {
   # 展示默认执行策略，不等待输入。
   jobs_update_show_readme_and_wait
   jobs_update_prepare_unattended_mode
+  # 同一次更新复用同一个出口判断，避免重试或不同工具得到互相矛盾的结果。
+  local -x JOBS_DOWNLOAD_REGION="${JOBS_DOWNLOAD_REGION:-$(jobs_brew_region)}"
+  [[ -n "$JOBS_DOWNLOAD_REGION" ]] || JOBS_DOWNLOAD_REGION=unknown
+  [[ "$JOBS_DOWNLOAD_REGION" != cn ]] || JOBS_DOWNLOAD_REGION=CN
   # 授权后关闭业务输入，未知子工具只能报告未完成。
   update "$@" </dev/null
   local exit_code=$?
@@ -5823,11 +7086,16 @@ show_script_intro_and_wait() {
   print -r -- '脚本名称：【MacOS】update.command' | jobs_intro_style title
   print -r -- '核心用途：自动维护 macOS 开发工具、语言运行时和已安装依赖。' | jobs_intro_style body
   print -r -- '运行策略：终端 update 与右键 update 均默认低打扰，不需要附加参数或逐项确认。' | jobs_intro_style body
-  print -r -- '管理员权限：启动时可能输入一次系统密码，本轮保活，后续使用 sudo -n；不保存密码。' | jobs_intro_style body
+  print -r -- '管理员权限：启动时可能输入系统密码。仅 Homebrew 可在前台按需再次请求，其他提权命令使用 sudo -n。' | jobs_intro_style body
+  print -r -- 'Cask：清单内应用单独升级，其他应用按待更新名单处理。未取得管理员授权的项目会列入未完成。' | jobs_intro_style body
+  print -r -- 'Homebrew 索引、bottle 和 Cask 安装包分别选路。仅中国大陆自动使用境内镜像，境外或地区未知走官方线路。保留自定义源与代理。' | jobs_intro_style body
+  print -r -- '下载时在同一行显示可用的下载量或百分比，末尾旋转符表示仍在运行。Homebrew 可定位目标时显示该文件的下载量与速率；否则仅显示共享未完成缓存合计和变化。' | jobs_intro_style body
+  print -r -- '系统更新：保留自动安装全部更新。前台等待到限后记录未完成并继续，系统安装可能仍在进行。' | jobs_intro_style body
   print -r -- 'Python 环境：自动维护 Homebrew 运行时和必要依赖，Tk 公式随 Homebrew Python 解析，不替换系统 Python。' | jobs_intro_style body
   print -r -- 'Flutter：已配置的独立全局 SDK 升至当前频道最新版本；没有则跳过且不安装，项目 FVM SDK 保持不变。' | jobs_intro_style body
+  print -r -- '升级前检查 SDK 工作区。本地改动冲突时保留文件并停止该项，网络中断仍自动重试。' | jobs_intro_style body
   print -r -- 'Dart pub：直接回车保留缓存并更新，输入任意字符后回车先修复缓存再更新。后台沿用缓存。' | jobs_intro_style body
-  print -r -- "缓存修复可能重新下载包，终端及日志每 ${JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS} 秒报告用时。" | jobs_intro_style body
+  print -r -- "缓存修复可能重新下载包，终端原位刷新，日志每 ${JOBS_UPDATE_PROGRESS_INTERVAL_SECONDS} 秒记录用时。" | jobs_intro_style body
   print -r -- 'Android SDK：已有 SDK 动态获取 Google 最高正式平台与 Build Tools，保留旧版本与项目绑定。' | jobs_intro_style body
   print -r -- '未完成项：记录具体原因并继续，收尾汇总后退出；需要重试时直接再运行 update。' | jobs_intro_style body
   print -r -- '影响范围：系统更新、已安装工具、用户 Shell 配置、SDK 和包缓存；不自动打开下载页面。' | jobs_intro_style body
@@ -5863,7 +7131,14 @@ jobs_update_run_confirmed_flow() {
     fi
     jobs_brew_activate || return $?
   fi
-  jobs_update_main "$@"
+  local result=0
+  jobs_update_main "$@" || result=$?
+  if (( result == 0 )); then
+    success_echo 'update 退出码 0'
+  else
+    error_echo "update 退出码 $result"
+  fi
+  return "$result"
 }
 # 编排只读自述、有效入口初始化和默认更新流程。
 main() {

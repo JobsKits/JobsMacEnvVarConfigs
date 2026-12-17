@@ -1,5 +1,7 @@
 # [**Homebrew**](https://brew.sh/) 诊断与包类型隔离测试
 
+![Jobs出品，必属精品](https://picsum.photos/1500/400)
+
 <!-- jobs-toc:start -->
 <!-- jobs-toc:source {"v":2,"token":"[toc]"} -->
 <details>
@@ -10,10 +12,6 @@
 
 </details>
 <!-- jobs-toc:end -->
-
----
-
-![Jobs出品，必属精品](https://picsum.photos/1500/400)
 
 ---
 

@@ -1,6 +1,6 @@
 #!/bin/zsh
 # 脚本自述：frun 进入 Flutter 备战状态，输入或拖入独立 main 的 Dart 源码运行。
-# 影响范围：仅在所属 Flutter 工程内运行目标，Flutter 可能写入依赖与构建缓存。
+# 影响范围：按所属工程策略准备 SDK。鸿蒙使用独立副本，Flutter 可能写入依赖与构建缓存。
 # 运行提示：无参时提交路径即确认运行；有参时回车确认；Ctrl+C / q 退出。
 # shell: zsh
 # >>> Jobs terminal style protection v1 >>>
@@ -527,18 +527,25 @@ SCRIPT_DIR=""
 LOG_FILE=""
 FRUN_TARGET=""
 FRUN_PROJECT=""
+FRUN_ROUTER_ROOT=""
 FRUN_DEVICE=""
 FRUN_DRY_RUN=0
 FRUN_YES=0
 FRUN_INTERACTIVE=0
 FRUN_COLOR=0
-typeset -a FRUN_FLUTTER_ARGS=() FRUN_SDK=()
+typeset -a FRUN_FLUTTER_ARGS=() FRUN_SDK=() FRUN_COMMAND=() FRUN_PACKAGE_ARGS=()
 # 按当前终端能力展示标题、说明与询问；日志始终保持纯文本。
 frun_display() {
   local role="$1" message="$2" sgr='0;34'
   case "$role" in title) sgr='1;31' ;; question) sgr='1;36' ;; success) sgr='1;32' ;; error) sgr='1;31' ;; esac
   if (( FRUN_COLOR )); then
-    printf '\033[%sm%s\033[0m\n' "$sgr" "$message" >&2
+    local visible="$message"
+    if [[ "$message" =~ '退出码[：: ]+(-?[0-9]+)' ]]; then
+      local number="$match[1]" shade=$'\033[1;31m' label="$MATCH"
+      [[ "$number" != 0 ]] || shade=$'\033[1;32m'
+      visible="${message/$label/${label%$number}$shade$number$'\033['${sgr}m}"
+    fi
+    printf '\033[%sm%s\033[0m\n' "$sgr" "$visible" >&2
   else
     print -u2 -r -- "$message"
   fi
@@ -551,16 +558,17 @@ frun：独立运行 Flutter 工程中的 Dart main 入口
 
   frun                         进入备战状态；输入 / 拖入单个 .dart 后回车运行
   frun 路径.dart               运行指定源码（先回车确认）
-  frun -d chrome 路径.dart     显式选择设备；不指定时交给 Flutter 原生选择
-  frun --dry-run 路径.dart     只校验路径、入口、pubspec、SDK并打印命令
+  frun -d chrome 路径.dart     指定完整设备 ID，鸿蒙可用 hdc list targets 查看
+  frun --dry-run 路径.dart     只检查入口与启动计划（也可用 --check）
   frun --yes 路径.dart         明确授权非交互执行；仅适合已知目标
   frun 路径.dart -- --release  透传 flutter run 参数（禁止覆盖 -t / --target）
 
 无参模式在运行结束后继续等待下一份源码；q / quit / exit、Ctrl+C 或输入结束退出。
 支持中文、空格、引号、Finder 拖入的 Shell 转义路径及 ~/；不执行输入中的 Shell 表达式。
-SDK 优先所属工程的 .fvm/flutter_sdk；确认后按需补齐 FVM 或 Flutter，复检成功后运行。
-普通辅助文件 / part 不可直接运行；不会替源码生成 main，也不会复制源码到临时工程。
-不执行 clean、升级或额外 pub get；flutter run 自身可能解析依赖、获取组件并写构建缓存。
+Jobs 双 SDK 工程和配套 JobsByPubs 示例执行项目 Ruby 脚本，按需联网准备最新正式版。请仅运行可信工程。
+没有 -d 时用 fzf 合并普通与鸿蒙设备；自动化请指定 -d。鸿蒙使用项目的独立副本。
+其它工程优先所属工程的 .fvm/flutter_sdk，设备交给 Flutter 选择。缺失的 SDK 按需准备。
+辅助文件 / part 不可直接运行。Flutter 可能解析依赖、获取组件并写构建缓存。
 Flutter 原始输入输出直连终端：r 热重载、R 热重启、q 结束；日志仅记调度和退出码。
 HELP
 }
@@ -575,7 +583,8 @@ show_script_intro_and_wait() {
   done
   frun_display title 'frun｜Flutter Demo 独立运行'
   frun_display body '1、输入 / 拖入含 main 的 .dart，自动定位所属工程及 SDK。'
-  frun_display body '2、仅运行该目标；缺少所属 SDK 或 FVM 时自动准备并复检。Flutter 可能更新依赖缓存和构建产物。'
+  frun_display body '2、Jobs 双 SDK 工程执行项目 Ruby 脚本，按设备准备最新版，鸿蒙在独立副本运行。请仅提交可信工程。'
+  frun_display body '   其它工程按需准备 FVM 或 Flutter。运行可能联网、更新依赖缓存和构建产物。'
   frun_display body '3、Ctrl+C 取消；备战状态输入 q 退出。日志在确认后的系统临时目录生成。'
 }
 # 解析自有选项，Flutter 参数必须放在 -- 之后，避免路径被误判。
@@ -584,7 +593,7 @@ frun_parse_arguments() {
   SCRIPT_DIR="${ENTRY_PATH:h}"
   while (( $# )); do
     case "$1" in
-      --dry-run) FRUN_DRY_RUN=1 ;;
+      --dry-run|--check) FRUN_DRY_RUN=1 ;;
       --yes) FRUN_YES=1 ;;
       -d|--device)
         (( $# >= 2 )) && [[ -n "$2" ]] || { frun_display error '✖ --device 需要设备 ID。'; exit 2; }
@@ -670,6 +679,107 @@ frun_find_project() {
   fi
   FRUN_PROJECT="$directory"
 }
+# 只认主工程和明确声明双版本的 JobsByPubs 包。入口仍相对最近的 pubspec。
+frun_find_router() {
+  local root="$FRUN_PROJECT" package="$FRUN_PROJECT" router='' ruby_bin=''
+  FRUN_ROUTER_ROOT=''
+  FRUN_PACKAGE_ARGS=()
+  FRUN_SDK=()
+  [[ -f "$FRUN_PROJECT/pubspec.ohos.yaml" ]] || return 0
+  [[ "${package:t}" != example ]] || package="${package:h}"
+  if [[ "${package:h:t}" == JobsByPubs && "${package:t}" == Jobs*ByPub &&
+        -f "$package/pubspec.yaml" && -f "$package/pubspec.ohos.yaml" ]]; then
+    root="${package:h:h}"
+  fi
+  router="$root/Scripts/Tools/flutter.rb/flutter.rb"
+  [[ -f "$root/pubspec.yaml" && -f "$root/pubspec.ohos.yaml" && -f "$router" ]] || return 0
+  /usr/bin/grep -Eq "^name:[[:space:]]*(jobs_flutter_base_config|'jobs_flutter_base_config'|\"jobs_flutter_base_config\")[[:space:]]*(#.*)?$" "$root/pubspec.yaml" || return 0
+  [[ -r "$router" && "${router:A}" == "$router" ]] || {
+    frun_display error "✖ 请检查项目内的 SDK 入口，须为可读原文件：$router"; return 2
+  }
+  ruby_bin="$(whence -p ruby)" || { frun_display error '✖ 请先安装或修复 Ruby，再运行双 SDK 工程。'; return 127; }
+  FRUN_ROUTER_ROOT="$root"
+  [[ "$FRUN_PROJECT" == "$root" ]] || FRUN_PACKAGE_ARGS=(--package "${FRUN_PROJECT#"$root"/JobsByPubs/}")
+  FRUN_SDK=("$ruby_bin" "$router")
+}
+# 设备 ID 是唯一标识，名称仅供显示。与项目入口复用同一套 hdc 发现规则。
+frun_device_rows() {
+  local -a sdk=("${FRUN_SDK[@]}" stable)
+  if (( $1 )); then
+    sdk=("$FRUN_ROUTER_ROOT/.fvm/flutter_sdk/bin/flutter")
+    [[ -x "$sdk[1]" ]] || { frun_display error '✖ 官方 SDK 链接不可用，请重新启动 frun。'; return 127; }
+  fi
+  local catalog=''
+  catalog="$("${sdk[@]}" devices --machine)" || return $?
+  "$FRUN_SDK[1]" -rjson -e '
+    require ARGV.fetch(0)
+    devices = {}
+    JSON.parse(STDIN.read).each do |d|
+      next if d["isSupported"] == false
+      devices[d.fetch("id")] = [d["name"], d["targetPlatform"]].compact.join(" · ")
+    end
+    JobsFlutter.hdc_targets.each { |id| devices[id] = "鸿蒙 · OHOS" }
+    devices.each do |id, label|
+      next if id.empty? || id.match?(/[[:space:][:cntrl:]]/)
+      puts "#{label.gsub(/[[:cntrl:]]/, " ")}\t#{id}"
+    end
+  ' "$FRUN_SDK[2]" <<< "$catalog"
+}
+# 消费与左方向键一起到达的按键，避免残留回车确认上一屏。
+frun_drain_back() {
+  local pending='' started=$SECONDS
+  while IFS= read -r -s -k 1 -t 0.15 pending 2>/dev/null; do
+    [[ "$pending" != $'\003' && "$pending" != $'\004' ]] || return 130
+    (( SECONDS - started < 2 )) || return 130
+  done
+  return 0
+}
+# 刷新只复用首轮已经准备好的官方 SDK。取消、返回及刷新都不能成为设备参数。
+frun_choose_device() {
+  [[ -n "$FRUN_ROUTER_ROOT" && -z "$FRUN_DEVICE" ]] || return 0
+  [[ -t 0 && -t 1 ]] || { frun_display error '✖ 非交互运行双 SDK 工程请指定 -d 完整设备ID。'; return 2; }
+  local -x FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' FZF_DEFAULT_COMMAND=''
+  local picker='' rows='' choice='' key='' item='' refresh=0 result=0
+  local -a choices=() options=(--no-multi --layout=reverse --bind=up:up,down:down
+    --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left
+    --header="运行设备 · ↑/↓ 选择、回车确认、← 返回、Esc 取消")
+  picker="$(whence -p fzf)" && "$picker" --version >/dev/null &&
+    printf 'probe\n' | "$picker" "${options[@]}" --filter=probe >/dev/null || {
+      frun_display error '✖ 请安装或修复 fzf，或用 -d 直接指定完整设备 ID。'; return 127
+    }
+  while true; do
+    rows="$(builtin cd -q -- "$FRUN_ROUTER_ROOT" && frun_device_rows "$refresh")" || {
+      frun_display error '✖ 读取设备失败，请检查项目 SDK 与 hdc。'; return 1
+    }
+    refresh=1
+    choices=('刷新设备' '取消本轮')
+    if [[ -n "$rows" ]]; then
+      choices=("${(@f)rows}" "${choices[@]}")
+    else
+      frun_display body '未发现可用设备，请接入设备后刷新。'
+    fi
+    choice="$(printf '%s\n' "${choices[@]}" | "$picker" "${options[@]}")"
+    result=$?
+    key="${choice%%$'\n'*}"
+    if [[ "$key" == *left ]]; then
+      if (( ! FRUN_INTERACTIVE && FRUN_YES )); then return 130; fi
+      frun_drain_back || return $?
+      return 20
+    fi
+    (( result != 130 )) || return 130
+    (( result == 0 )) || { frun_display error "✖ 未选择设备，fzf 退出码 $result。"; return "$result"; }
+    item="${choice#*$'\n'}"
+    case "$item" in
+      '刷新设备') continue ;;
+      '取消本轮') return 130 ;;
+    esac
+    [[ "$item" == *$'\t'?* && $'\n'"$rows"$'\n' == *$'\n'"$item"$'\n'* ]] || {
+      frun_display error '✖ 设备选择无效。'; return 2
+    }
+    FRUN_DEVICE="${item##*$'\t'}"
+    return 0
+  done
+}
 # 本地 SDK 优先；存在 FVM 声明时不回退到另一套全局 Flutter。
 frun_resolve_sdk() {
   local directory="$FRUN_PROJECT" fvm_root='' flutter_bin=''
@@ -699,14 +809,25 @@ frun_resolve_sdk() {
 }
 # 展示所属工程、真实入口和无损参数引用；只读模式不执行任何 SDK 命令。
 frun_print_plan() {
-  local -a command_args=("${FRUN_SDK[@]}" run -t "$FRUN_TARGET")
-  [[ -z "$FRUN_DEVICE" ]] || command_args+=(-d "$FRUN_DEVICE")
-  command_args+=("${FRUN_FLUTTER_ARGS[@]}")
   frun_display body "工程：$FRUN_PROJECT"
   frun_display body "入口：$FRUN_TARGET"
-  if (( ${#FRUN_SDK[@]} )); then
-    frun_display body "命令：${(j: :)${(@q)command_args}}"
+  FRUN_COMMAND=()
+  (( ${#FRUN_SDK[@]} )) || return 0
+  if [[ -n "$FRUN_ROUTER_ROOT" ]]; then
+    local -a route=("${FRUN_SDK[@]}" run "${FRUN_PACKAGE_ARGS[@]}")
+    frun_display body '项目按设备选择 SDK，鸿蒙使用专版及独立副本，其它平台使用官方 stable。'
+    if [[ -z "$FRUN_DEVICE" ]]; then
+      local -a preview=("${route[@]}" -d '设备ID' -t "${FRUN_TARGET#"$FRUN_PROJECT"/}" "${FRUN_FLUTTER_ARGS[@]}")
+      frun_display body "确认后选择设备，再运行：${(j: :)${(@q)preview}}"
+      return 0
+    fi
+    FRUN_COMMAND=("${route[@]}" -d "$FRUN_DEVICE" -t "${FRUN_TARGET#"$FRUN_PROJECT"/}")
+  else
+    FRUN_COMMAND=("${FRUN_SDK[@]}" run -t "$FRUN_TARGET")
+    [[ -z "$FRUN_DEVICE" ]] || FRUN_COMMAND+=(-d "$FRUN_DEVICE")
   fi
+  FRUN_COMMAND+=("${FRUN_FLUTTER_ARGS[@]}")
+  frun_display body "命令：${(j: :)${(@q)FRUN_COMMAND}}"
 }
 # 确认后创建每次独立日志；Flutter 的 stdin/stdout 保持直连 TTY。
 frun_initialize_run() {
@@ -721,19 +842,19 @@ frun_initialize_run() {
 # 适配器仅准备 SDK；交互业务直接启动，防止日志监督层夺走 TTY。
 frun_run_target() {
   local flutter_lib="$SCRIPT_DIR/../_lib/【MacOS】jobs_flutter_lib.zsh/【MacOS】jobs_flutter_lib.zsh"
-  [[ -f "$flutter_lib" ]] || { frun_display error "✖ 缺少随包 Flutter 私有库：$flutter_lib"; return 127; }
   frun_initialize_run || return $?
   (
     builtin cd -q -- "$FRUN_PROJECT" || exit 1
-    source "$flutter_lib" || exit $?
-    local -a flutter_sdk_command=() command_args=()
-    jobs_flutter_prepare_sdk flutter || exit $?
-    FRUN_SDK=("${flutter_sdk_command[@]}")
+    if [[ -z "$FRUN_ROUTER_ROOT" ]]; then
+      [[ -f "$flutter_lib" ]] || { frun_display error "✖ 缺少随包 Flutter 私有库：$flutter_lib"; exit 127; }
+      source "$flutter_lib" || exit $?
+      local -a flutter_sdk_command=()
+      jobs_flutter_prepare_sdk flutter || exit $?
+      FRUN_SDK=("${flutter_sdk_command[@]}")
+    fi
     frun_print_plan || exit $?
-    command_args=("${FRUN_SDK[@]}" run -t "$FRUN_TARGET")
-    [[ -z "$FRUN_DEVICE" ]] || command_args+=(-d "$FRUN_DEVICE")
-    command_args+=("${FRUN_FLUTTER_ARGS[@]}")
-    "${command_args[@]}"
+    (( ${#FRUN_COMMAND[@]} )) || exit 2
+    "${FRUN_COMMAND[@]}"
   )
   local result_code=$?
   frun_display body "Flutter 已结束，退出码：$result_code"
@@ -753,16 +874,22 @@ frun_prepare_target() {
   frun_resolve_path "$1" || return $?
   frun_validate_entry || return $?
   frun_find_project || return $?
-  (( ! FRUN_DRY_RUN )) || frun_resolve_sdk || return $?
+  frun_find_router || return $?
+  [[ -n "$FRUN_ROUTER_ROOT" ]] || (( ! FRUN_DRY_RUN )) || frun_resolve_sdk || return $?
 }
 # 备战模式将路径提交作为本次启动确认，运行结束后继续接收下一份源码。
 frun_dispatch() {
-  local input_path='' result_code=0
+  local input_path='' result_code=0 requested_device="$FRUN_DEVICE"
   if (( ! FRUN_INTERACTIVE )); then
     frun_prepare_target "$FRUN_TARGET" || exit $?
     frun_print_plan || exit $?
     (( ! FRUN_DRY_RUN )) || exit 0
-    frun_confirm_target || exit $?
+    while true; do
+      frun_confirm_target || exit $?
+      frun_choose_device && break
+      result_code=$?
+      (( result_code == 20 )) || exit "$result_code"
+    done
     frun_run_target
     exit $?
   fi
@@ -772,7 +899,13 @@ frun_dispatch() {
     frun_display question '输入 / 拖入一个 .dart 后回车运行；q 退出：'
     IFS= read -r input_path || exit 0
     case "$input_path" in q|quit|exit) exit 0 ;; '') continue ;; esac
+    FRUN_DEVICE="$requested_device"
     frun_prepare_target "$input_path" || continue
+    frun_choose_device || {
+      result_code=$?
+      (( result_code != 130 )) || exit 130
+      continue
+    }
     frun_run_target
     result_code=$?
     (( result_code != 130 && result_code != 143 && result_code != 129 )) || exit "$result_code"
