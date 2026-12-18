@@ -790,7 +790,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 
 
 # ---------- 基础路径 ----------
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题绿色加粗，正文绿色常规字重；非彩色终端输出纯文本。
 # >>> Jobs Homebrew install choice >>>
 # 输出安装诊断，避免混入返回的命令路径。
 # JOBS_INPUT_CHOICE_STYLE_BEGIN
@@ -1548,9 +1548,7 @@ jobs_brew_install_or_exit() {
 # <<< Jobs Homebrew install choice <<<
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -1564,9 +1562,9 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-${(%):-%x}}")" && pwd)"
 SCRIPT_PATH="${SCRIPT_DIR}/$(basename -- "$0")"
@@ -2358,9 +2356,11 @@ show_intro_and_wait() {
   print
 
   [[ -t 0 && -t 2 ]] || { print -u2 -r -- '请在可交互终端确认；非终端输入不执行安装或同步。'; return 2; }
-  local _answer=""
-  IFS= read -r "_answer?$(jobs_prompt_render '👉 按回车继续安装 / 同步；任意非空输入取消：')" || return 130
-  [[ -z "$_answer" ]] || return 2
+  local jobs_intro_answer=''
+  while true; do
+    IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+    [[ -z "$jobs_intro_answer" ]] && break
+  done
 }
 # 收集并校验用户输入，决定后续执行路径。
 prompt_replace_system_zshrc() {

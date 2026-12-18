@@ -528,6 +528,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -535,7 +536,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -563,15 +569,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -1045,20 +1055,17 @@ error_echo() {
 # 第一屏说明影响范围，确认之前不创建日志或写入目标。
 show_script_intro_and_wait() {
   prepare_display
-  print_styled '1;31' "======== Jobs 文件拆分（${SCRIPT_PATH:t}）========"
-  print_styled '0;34' "工具版本：$SCRIPT_VERSION"
-  print_styled '0;34' '1、每次手动输入 / 拖入单文件或目录；空输入、无效路径和无可拆文件持续重问，不递归。'
-  print_styled '0;34' '2、分卷上限：50 MiB、100 MiB、1900 MiB 或自定义 MiB。'
-  print_styled '0;34' '3、先在独占临时目录生成分卷，大小和 SHA-256 校验成功后发布。'
-  jobs_prompt_output print_styled '0;34' '4、已有分卷目录不覆盖；删除源文件必须精确输入 YES，回车保留。'
-  print_styled '0;34' '5、仅检查系统工具与 fzf，不安装或升级软件，不修改 Shell 配置。'
-  print_styled '0;34' "日志：${LOG_FILE}；Ctrl+C 可取消。"
+  print_styled '1;32' "======== Jobs 文件拆分（${SCRIPT_PATH:t}）========"
+  print_styled '0;32' '1、每次手动输入 / 拖入单文件或目录；空输入、无效路径和无可拆文件持续重问，不递归。'
+  print_styled '0;32' '2、分卷上限：50 MiB、100 MiB、1900 MiB 或自定义 MiB。'
+  print_styled '0;32' '3、先在独占临时目录生成分卷，大小和 SHA-256 校验成功后发布。'
+  print_styled '0;32' '4、已有分卷目录不覆盖；删除源文件必须精确输入 YES，回车保留。'
+  print_styled '0;32' "日志：${LOG_FILE}；Ctrl+C 可取消。"
   if [[ ! -t 0 ]]; then
     print_styled '1;31' '✖ 缺少可交互输入，请在终端中运行。'
     exit 1
   fi
-  jobs_prompt_output printf '➤ 按 [Enter] 继续，或 Ctrl+C 退出：'
-  IFS= jobs_list_intro_read -r REPLY || exit 1
+  jobs_list_intro_read || return $?
 }
 # 确认后初始化运行选项、相对定位和日志。
 initialize_runtime() {

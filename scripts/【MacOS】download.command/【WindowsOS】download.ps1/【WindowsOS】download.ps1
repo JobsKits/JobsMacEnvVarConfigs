@@ -1151,18 +1151,20 @@ function Get-JobsOptions {
 }
 # 自述前不落盘，确认后才处理输入及依赖。
 function Confirm-JobsDownload {
-    Write-Host @'
-【WindowsOS】download · 下载你有权保存的网页视频或媒体直链
-单条默认保存到当前目录，多条归入同一文件夹。Ctrl+C 停止，保留已完成文件。
-单网址交互下载只确认一次。每轮结束后可粘贴下一条网址，沿用当前选项。空行或无效地址会重问，按 Ctrl+C 退出。
-网页视频：HLS 默认由 FFmpeg 封装成 MP4。同页有可用视频流时，跳过疑似播放器测试用的微型无声片段。
-普通网页优先查找已授权且网址唯一匹配的标签页，自动模式未命中可用无界面浏览器扫描。
---current-tab 只读复用已有标签，不改变播放状态。需在 Chrome 的 chrome://inspect/#remote-debugging 启用并允许连接。
-只有 --new-browser-login 或 JOBS_DOWNLOAD_SCAN=fresh 会打开独立登录窗口，最多等待 180 秒。
-需要的 yt-dlp、FFmpeg 缺失时会通过 WinGet 补装。已配置的 cobalt 可接收原网址，复用标签或独立登录除外。
-'@
+    $intro = @(
+        'download · 下载有权保存的网页视频或媒体直链，默认保存到当前目录。'
+        '可复用已授权的浏览器标签页。使用 cobalt 时会向配置的 API 提交网址。'
+        '缺少 yt-dlp 或 FFmpeg 时通过 WinGet 补装。Ctrl+C 停止，保留已完成文件。'
+    )
+    $color = ![Console]::IsOutputRedirected -and !(Test-Path Env:NO_COLOR) -and $env:TERM -ne 'dumb' -and $env:PLAIN_OUTPUT -ne '1'
+    foreach ($line in $intro) {
+        if ($color) { Write-Host $line -ForegroundColor Green } else { Write-Host $line }
+    }
     if ([Console]::IsInputRedirected) { throw '请在交互终端确认后下载。' }
-    if ((Read-JobsDownloadLine '按回车继续，输入任意字符后回车或按 Ctrl+C 取消：') -ne '') { throw [OperationCanceledException]::new() }
+    do {
+        $answer = Read-JobsDownloadLine '按回车继续，Ctrl+C 取消：'
+        if ($null -eq $answer) { throw [OperationCanceledException]::new() }
+    } while ($answer.Length -gt 0)
 }
 # 读取单行文本，不经命令解释器展开粘贴内容。
 function Read-JobsDownloadLine {

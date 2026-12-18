@@ -1202,7 +1202,7 @@ zsh/custom/【MacOS】local.zsh/【MacOS】local.zsh
 | `orc` / `ORC` | 图片／PDF 的本地 OCR；无参数可输入或拖入路径，支持全部大小写组合，依赖和模型首次按需准备 |
 | `gif` | 终端 / 全屏录制并转为高质量 GIF / MP4，按回车默认录制当前终端，进入设置菜单可选择全屏录制 |
 | `jrecord` | 依赖体检及条件式自愈，用 fzf 搜索并选择一个应用窗口录制，保存独立 MP4；默认无声音，不覆盖已有输出 |
-| `jshot` | 交互输入浏览器地址或本地文件路径，空输入或格式无效时继续询问。可输入或拖入保存目录或新的 PNG 路径 |
+| `jshot` | 交互输入浏览器地址或本地文件路径，空输入或格式无效时继续询问。可输入或拖入保存目录或新的 PNG 路径。保存后继续等待下一页，按 `Ctrl+C` 结束 |
 | `simios` | Xcode 升级后检测并下载 / 补齐 iOS Simulator Runtime |
 | `list` | 打开 fzf 功能菜单，集中展示可执行能力 |
 | `tunnel` | 启动、查看或停止 [ngrok 内网穿透](./scripts/【MacOS】tunnel.command/README.md) |
@@ -1336,7 +1336,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 
 > **目的：** 按需更新已使用的开发工具链，并汇总每项维护结果。
 
-**桌面入口：** 在 [Finder 扩展管理面板](../../OS@Extension/MacOS@Extension/README.md) 勾选“更新开发环境（update）”安装／更新后，系统桌面空白右键可打开独立 Terminal，无参数执行同源随包脚本。与终端直接输入 `update` 一样默认低打扰，不再使用 `-t`，不等待开场、逐项或收尾重试输入；不依赖本仓或终端 alias。这里的终端环境管理面板只部署短命令，右键入口由独立 `JobsEnvironmentUpdater` 工程管理，源码、依赖变更须另同步菜单包并更新安装。
+**桌面入口：** 在 [Finder 扩展管理面板](../../OS@Extension/MacOS@Extension/README.md) 勾选“更新开发环境（update）”安装／更新后，系统桌面空白右键可打开独立 Terminal，无参数执行同源随包脚本。与终端直接输入 `update` 一样默认低打扰，不再使用 `-t`，绿色自述后按回车开始，非空输入重问，缺少交互标准输入时停止，逐项和收尾不另行等待；不依赖本仓或终端 alias。这里的终端环境管理面板只部署短命令，右键入口由独立 `JobsEnvironmentUpdater` 工程管理，源码、依赖变更须另同步菜单包并更新安装。
 
 * 显示说明并检查可用工具，按顺序自动维护系统工具、Homebrew、语言环境和依赖，必要依赖自动准备。
   * 终端启动时复用或集中获取一次管理员授权并在本轮保活，后续使用 `sudo -n`；后台须已有授权，受限命令明确报告未完成。参数仅保留帮助，`-t` / `--trust` / `--unattended` 不再接受。

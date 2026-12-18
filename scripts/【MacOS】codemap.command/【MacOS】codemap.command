@@ -793,6 +793,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -800,7 +801,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -828,15 +834,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -1616,27 +1626,17 @@ jobs_intro_style() {
     BEGIN { esc = sprintf("%c", 27) }
     {
       if (!color || $0 ~ /^[[:space:]]*$/) { print; next }
-      printf "%s%s%s\n", esc (role == "title" ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (role == "title" ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 # 首先说明索引影响，并阻止缺少交互输入的误调用。
 show_script_intro_and_wait() {
-  print -r -- '====================== codemap：构建代码地图 ======================' | jobs_intro_style title
-  print -r -- '1、codemap：构建当前目录；codemap 目录 [更多目录...]：构建指定目录。' | jobs_intro_style body
-  print -r -- '2、支持手工输入、Finder 拖入路径及多个目录；含空格路径请加引号或直接拖入。' | jobs_intro_style body
-  print -r -- '3、首次初始化 .codegraph，已有地图则完整重建；索引文件与内部 .gitignore 均位于 .codegraph。' | jobs_intro_style body
-  print -r -- '4、经 list 进入且 CodeGraph 不可用时，确认后补齐官方 CLI 及所需 Node/npm，复检后建图。' | jobs_intro_style body
-  print -r -- "5、日志：${TMPDIR:-/tmp}/codemap.log；确认前按 Ctrl+C 取消。" | jobs_intro_style body
-  print -r -- '==================================================================' | jobs_intro_style title
-  if [[ ! -t 0 ]]; then
-    print -u2 -r -- '✖ 当前没有可交互输入，请在终端中重新运行 codemap。'
-    exit 1
-  fi
-  if ! IFS= jobs_list_intro_read -r "?$(jobs_prompt_render "👉 已了解用途与影响，按回车继续；按 Ctrl+C 取消：")" _; then
-    print -u2 -r -- '✖ 输入已结束，未执行代码地图构建。'
-    exit 1
-  fi
+  print -r -- 'codemap' | jobs_intro_style title
+  print -r -- "初始化或完整重建当前目录或指定目录的 .codegraph 索引。" | jobs_intro_style body
+  print -r -- "可拖入多个目录。从 list 进入时按需准备 Node、npm 和 CodeGraph。" | jobs_intro_style body
+  [[ -t 0 ]] || { print -u2 -r -- "请在交互终端确认。"; return 2; }
+  jobs_list_intro_read || return $?
 }
 # 确认后初始化路径、日志和 Shell 选项，不改变调用者的当前目录。
 initialize_script_runtime() {

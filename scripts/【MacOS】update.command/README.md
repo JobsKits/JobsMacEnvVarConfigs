@@ -34,6 +34,8 @@
 > **Python 环境预检**。实际调用 [**Python**](https://www.python.org/) 前使用本文件内嵌的预检函数，通过 [**Homebrew**](https://brew.sh/) 管理运行时。完整更新入口还需携带文末说明的 `_lib/` SDK 网络资源。预检共用本轮公式索引结果，先实际验证并复用满足 `3.11+` 的 Homebrew Python。需要准备时才按公式目录选取兼容的正式版本，定向安装或修复并复检。
 > 无参数 `update` 默认自动维护必要运行时，不借用系统 Python 绕过检查；缺失 Homebrew 时报告未完成，由安装入口配置安装路径，不在更新中询问路径或自动换路。
 >
+> 脚本包使用相邻的 `_lib/`。已安装的 `bin/update` 只在 `jobs_update_resolve_installed_lib` 查找当前用户的环境目录，先核对路径和网络模块。移植独立包可注释这一行调用。缺少模块时跳过依赖它的 FVM 和 Flutter 阶段。
+>
 > 经 [`list` 的“环境更新”入口](../【MacOS】list.command/README.md)确认后，默认流程所需的 Homebrew 缺失时由当前位置选择、安装并复检。更新 npm 包时若当前 Node.js／npm 不可用，会尝试复用已具备该目标包的其它健康工具链。未安装的目标包留给安装菜单。
 ## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 <font id=前言>前言</font></span><!-- jobs-toc:heading-end -->
 
@@ -47,7 +49,7 @@
 【MacOS】update.command 维护 【MacOS】install.command 已安装 / 初始化的开发工具和依赖，不拉取或克隆工作区源码仓库。
 ```
 
-该脚本适合 `.command` 双击运行，也可以在终端直接输入 `update`。无参数时，显示自述后按顺序维护。交互终端可在启动时要求系统密码，Homebrew 需要提权时可再次请求。FVM／Flutter 更新前可选择是否修复 Dart Pub 缓存。
+该脚本适合 `.command` 双击运行，也可以在终端直接输入 `update`。无参数时，先显示绿色自述，按回车后维护系统和开发环境。交互终端可在启动时要求系统密码，Homebrew 需要提权时可再次请求。FVM／Flutter 更新前可选择是否修复 Dart Pub 缓存。
 
 Finder 扩展管理面板中勾选“更新开发环境（update）”安装／更新后，系统桌面空白处提供“🔄 更新开发环境（update）”。点击后在独立 Terminal 会话运行 App 包内脚本，采用与终端 `update` 相同的缓存选择和结果汇总。菜单管理独立于终端 alias／PATH。两处按共同交互结对维护，并同步适用的包内资源。见[桌面右键入口](../../../../OS@Extension/MacOS@Extension/【MacOS】更新开发环境（update）/README.md)、[Finder 扩展管理面板](../../../../OS@Extension/MacOS@Extension/README.md)及[资产盘点](../../../../OS@Extension/项目相关报告/右键菜单顺序资产盘点.md#environment-update)。
 
@@ -75,7 +77,9 @@ update --help
 
 `bin/update` 使用环境目录 `Scripts/_lib` 下的 Flutter 和 Git 私有库。环境目录由 `JOBS_MAC_ENV_HOME` 决定，默认为 `~/.JobsMacEnv`。直接执行工程脚本时使用相邻的 `scripts/_lib`。
 
-直接运行即自动执行维护，不需要 `-t`。脚本在 [**Homebrew**](https://brew.sh/) `Do you want to proceed with the upgrade? [y/n]` 这类已知确认点定点输入 `y`。Homebrew 按公网出口选源，使用真实样本测速并在传输持续缓慢时换线。缓存增量只用于进度显示。
+移植时可注释脚本内唯一一行 `jobs_update_resolve_installed_lib`。该函数只处理已安装的 `bin/update`，检查个人目录及入口文件是否存在和可读。独立包继续从相对位置找库。更新不扫描开发工程，工程清理见 [clean](../【MacOS】clean.command/README.md)。
+
+直接按回车后开始维护，无需附加参数。脚本在 [**Homebrew**](https://brew.sh/) `Do you want to proceed with the upgrade? [y/n]` 这类已知确认点定点输入 `y`。Homebrew 按公网出口选源，使用真实样本测速并在传输持续缓慢时换线。缓存增量只用于进度显示。
 
 支持颜色的终端将退出码 `0` 显示为绿色，非零显示为红色。命令返回 `0` 但结果校验失败时保留原始数字，并将失败计入汇总。日志、重定向和禁色模式保留纯文本。
 
@@ -89,7 +93,7 @@ quicktype 等其他工具的提权继续使用 `sudo -n`。Homebrew 仅在符合
 
 终端 `update`、直接运行脚本和桌面右键使用同一默认交互约定：
 
-- 自述只展示，不等待回车，按既定顺序自动执行各项维护及必要依赖准备。
+- 首屏说明系统更新、工具和缓存的影响。按回车继续，非空输入重问，`Ctrl+C`、输入结束或无交互输入时停止。禁色和重定向输出使用纯文本。
 - 在支持 ANSI 的终端中，“下载出口”后的 URL 用蓝色下划线，其余 URL 用绿色下划线，地址前后的原样式继续生效。重定向输出、关闭颜色的终端和日志文件保留纯文本。
 - 启动后只有 Homebrew 可以按需再次请求管理员密码。其他提权使用 `sudo -n`，授权不足计入未完成。
 - Dart 可用时，在前台终端的 FVM／Flutter 更新前询问一次缓存选择。直接回车保留缓存并继续更新。输入任意字符（含空格）后回车，先用 `dart pub cache repair` 重新获取缓存包，再继续更新。输入结束或后台运行时沿用缓存。
@@ -504,7 +508,7 @@ Homebrew 换线会重新执行当前幂等的 `brew update` / `brew upgrade --fo
 $TMPDIR/update.log
 ```
 
-日志以纯文本落盘。支持 ANSI 的交互终端使用绿色粗体显示升级完成行，非 TTY、`TERM=dumb` 和 `NO_COLOR` 不输出 ANSI。帮助和参数错误保留上一份日志；无参数合法启动进入本轮更新后初始化日志。最终汇总区分完成、部分执行、跳过和失败，另列 Homebrew 健康告警数量，不以最后一条命令成功覆盖此前错误。
+日志以纯文本落盘。支持 ANSI 的交互终端使用绿色粗体显示升级完成行，非 TTY、`TERM=dumb` 和 `NO_COLOR` 不输出 ANSI。帮助和参数错误保留上一份日志；首屏确认后才初始化日志。最终汇总区分完成、部分执行、跳过和失败，另列 Homebrew 健康告警数量，不以最后一条命令成功覆盖此前错误。
 
 ## <span id="jobs-toc-heading-15" data-jobs-toc="v2">八、结构约定 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -545,7 +549,7 @@ update "$@"
 | `【MacOS】homebrew_network_tests.zsh/【MacOS】homebrew_network_tests.zsh` | 地区优先级、实际 bottle、私有源、持续低速、协议重试、恢复后的最终状态、索引共享、失败索引门禁、API 降级、缓存保留、curl 配置还原 |
 | `【MacOS】flutter_gem_tests.zsh/【MacOS】flutter_gem_tests.zsh` | 全局 Flutter 发现、未安装跳过、项目及 FVM 缓存保护、SDK 失败后停止后续动作、doctor 错误、隔离标记查询失败、只读插件、用户 Gem 安装与路径边界 |
 | `【MacOS】update_audit_tests.zsh/【MacOS】update_audit_tests.zsh` | 含空格路径、配置写入失败、健康发现、Python 无人值守授权与只读边界、包管理约束、信号退出与私有临时文件回收 |
-| `【MacOS】entrypoint_tests.zsh/【MacOS】entrypoint_tests.zsh` | 帮助与旧参数拒绝、默认 TTY／非 TTY 无需额外输入、一次管理员授权、后台授权不足、保活回收、退出码数字配色、下载出口蓝色下划线及普通链接绿色下划线、日志初始化与纯文本输出 |
+| `【MacOS】entrypoint_tests.zsh/【MacOS】entrypoint_tests.zsh` | 帮助与旧参数拒绝、启动空回车、非空重问、重定向停止、一次管理员授权、后台授权不足、保活回收、退出码数字配色、下载出口蓝色下划线及普通链接绿色下划线、日志初始化与纯文本输出 |
 | [Homebrew 诊断测试](./Tests/【MacOS】brew_diagnostics_tests.zsh/README.md) | doctor 健康警告与执行失败分类、go-task 官方公式及包类型、tap 失败传播 |
 | [Android SDK 测试](./Tests/【MacOS】android_sdk_tests.zsh/README.md) | 正式版数值排序与预览排除、定向安装和复检、SDK／JDK 发现、Flutter 工具与许可自愈、超时及失败传播 |
 | [Ruby 运行时测试](./Tests/【MacOS】ruby_runtime_tests.zsh/README.md) | PATH 中旧 gem 隔离、相同解释器绑定、缺少 gem 启动器及失败传播 |
@@ -560,8 +564,10 @@ flowchart TD
     A([启动 【MacOS】update.command 或终端 update]) --> B{参数是否合法}
     B -->|帮助| C([仅显示帮助 不写日志])
     B -->|其它参数| D([报告参数错误 不开始更新])
-    B -->|无参数| E[显示内置自述 不等待]
-    E --> F[启动授权并保活<br/>仅前台 Homebrew 可按需再次请求密码]
+    B -->|无参数| E{终端显示自述并等空回车}
+    E -->|输入文字或空格| E
+    E -->|取消或无交互输入| X([停止更新 保留原日志])
+    E -->|空回车| F[启动授权并保活<br/>仅前台 Homebrew 可按需再次请求密码]
     F --> G[按顺序自动维护及准备必要依赖]
     G --> P{当前项为 Dart Pub 缓存且 Dart 可用}
     P -->|是| Q{前台输入任意字符后回车}

@@ -23,7 +23,7 @@
 
 ## 🔥 <span id="前言">前言</span>
 
-新开终端输入 `frun`，再手动输入或把一个 `.dart` 文件拖入终端，回车即运行该 Demo。源码必须有直接 `main` 入口，继续使用它所属的 [**Flutter**](https://flutter.dev/) 工程、依赖、资源及平台宿主，不需要打开 Demo 总目录 App。
+新开终端输入 `frun`，阅读自述后按回车，再手动输入或把一个 `.dart` 文件拖入终端，回车即运行该 Demo。源码必须有直接 `main` 入口，继续使用它所属的 [**Flutter**](https://flutter.dev/) 工程、依赖、资源及平台宿主，不需要打开 Demo 总目录 App。
 
 ## 一、<span id="usage">运行示例</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
@@ -54,7 +54,7 @@ frun --help
 
 | 输入 | 行为与默认值 |
 | --- | --- |
-| 无参数 | 备战循环；提交有效路径即确认启动，运行结束后可换 Demo；空输入或无效目标重新询问 |
+| 无参数 | 回车进入备战循环，提交有效路径即确认启动，运行结束后可换 Demo；空输入或无效目标重新询问 |
 | 单个 `.dart` | 先显示目标和所属工程，按回车确认后运行一次 |
 | `-d ID` / `--device ID` | 指定完整设备 ID。省略时，Jobs 双 SDK 工程合并两类设备供选择，其它工程沿用 Flutter 的选择器 |
 | `--dry-run` / `--check` | 需要明确路径。只校验入口与打印计划，不执行项目脚本、不调用 SDK、不联网、不创建日志 |

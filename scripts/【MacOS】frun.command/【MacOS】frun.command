@@ -1,7 +1,7 @@
 #!/bin/zsh
 # 脚本自述：frun 进入 Flutter 备战状态，输入或拖入独立 main 的 Dart 源码运行。
 # 影响范围：按所属工程策略准备 SDK。鸿蒙使用独立副本，Flutter 可能写入依赖与构建缓存。
-# 运行提示：无参时提交路径即确认运行；有参时回车确认；Ctrl+C / q 退出。
+# 运行提示：无参先按回车进入备战，提交路径后运行。有参先核对计划再按回车，Ctrl+C 取消。
 # shell: zsh
 # >>> Jobs terminal style protection v1 >>>
 # 临时保护当前终端配色，业务进程自行管理原有退出清理。
@@ -537,7 +537,7 @@ typeset -a FRUN_FLUTTER_ARGS=() FRUN_SDK=() FRUN_COMMAND=() FRUN_PACKAGE_ARGS=()
 # 按当前终端能力展示标题、说明与询问；日志始终保持纯文本。
 frun_display() {
   local role="$1" message="$2" sgr='0;34'
-  case "$role" in title) sgr='1;31' ;; question) sgr='1;36' ;; success) sgr='1;32' ;; error) sgr='1;31' ;; esac
+  case "$role" in title) sgr='1;32' ;; intro) sgr='0;32' ;; question) sgr='1;36' ;; success) sgr='1;32' ;; error) sgr='1;31' ;; esac
   if (( FRUN_COLOR )); then
     local visible="$message"
     if [[ "$message" =~ '退出码[：: ]+(-?[0-9]+)' ]]; then
@@ -582,10 +582,10 @@ show_script_intro_and_wait() {
     [[ "$item" != --help && "$item" != -h ]] || { frun_help; exit 0; }
   done
   frun_display title 'frun｜Flutter Demo 独立运行'
-  frun_display body '1、输入 / 拖入含 main 的 .dart，自动定位所属工程及 SDK。'
-  frun_display body '2、Jobs 双 SDK 工程执行项目 Ruby 脚本，按设备准备最新版，鸿蒙在独立副本运行。请仅提交可信工程。'
-  frun_display body '   其它工程按需准备 FVM 或 Flutter。运行可能联网、更新依赖缓存和构建产物。'
-  frun_display body '3、Ctrl+C 取消；备战状态输入 q 退出。日志在确认后的系统临时目录生成。'
+  frun_display intro '1、输入 / 拖入含 main 的 .dart，自动定位所属工程及 SDK。'
+  frun_display intro '2、Jobs 双 SDK 工程执行项目 Ruby 脚本，按设备准备最新版，鸿蒙在独立副本运行。请仅提交可信工程。'
+  frun_display intro '   其它工程按需准备 FVM 或 Flutter。运行可能联网、更新依赖缓存和构建产物。'
+  frun_display intro '3、Ctrl+C 取消；备战状态输入 q 退出。日志在确认后的系统临时目录生成。'
 }
 # 解析自有选项，Flutter 参数必须放在 -- 之后，避免路径被误判。
 frun_parse_arguments() {
@@ -864,10 +864,11 @@ frun_run_target() {
 frun_confirm_target() {
   (( FRUN_DRY_RUN || FRUN_YES )) && return 0
   [[ -t 0 && -t 1 ]] || { frun_display error '✖ 实际运行需要交互终端；自动化调用须显式传 --yes。'; return 2; }
-  local answer=''
-  frun_display question '运行此 Demo？[回车继续 / 其它输入取消]'
-  IFS= read -r answer || return 130
-  [[ -z "$answer" ]]
+  local jobs_intro_answer=''
+  while true; do
+    IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+    [[ -z "$jobs_intro_answer" ]] && break
+  done
 }
 # 完成单目标校验；失败保持明确退出码，不运行 SDK。
 frun_prepare_target() {
@@ -894,6 +895,7 @@ frun_dispatch() {
     exit $?
   fi
   [[ -t 0 && -t 1 ]] || { frun_display error '✖ 备战模式需要终端；可用 --dry-run 路径只读检查。'; exit 2; }
+  frun_confirm_target || exit $?
   while true; do
     frun_display title 'Flutter 已进入备战状态'
     frun_display question '输入 / 拖入一个 .dart 后回车运行；q 退出：'

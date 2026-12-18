@@ -1,8 +1,7 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】list.command
-# - 核心用途：执行“list”对应的自动化任务。
-# - 影响范围：可能修改当前项目、用户环境或脚本指定的目标。
+# - 核心用途：搜索并打开 JobsMacEnv 功能菜单，--plain 仅列清单。
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 
 # >>> Jobs Homebrew regional downloads >>>
@@ -792,6 +791,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -799,7 +799,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -827,15 +832,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -846,7 +855,7 @@ jobs_list_intro_read() {
 
 
 # ---------- 基础路径 ----------
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题绿色加粗，正文绿色常规字重；非彩色终端输出纯文本。
 # >>> Jobs Homebrew install choice >>>
 # 输出安装诊断，避免混入返回的命令路径。
 # JOBS_INPUT_CHOICE_STYLE_BEGIN
@@ -1646,9 +1655,7 @@ jobs_brew_install_required_package() (
 
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -1662,9 +1669,9 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-${(%):-%x}}")" && pwd)"
 SCRIPT_PATH="${SCRIPT_DIR}/$(basename -- "$0")"
@@ -2043,7 +2050,7 @@ run_function_feature() {
     return 1
   fi
 
-  note_echo "执行自定义命令：$function_name"
+  print -r -- "执行自定义命令：$function_name" | tee -a "$LOG_FILE" | jobs_intro_style title
   jobs_list_confirm_start || return $?
   "$function_name"
 }
@@ -2139,18 +2146,11 @@ show_menu() {
 }
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
-  print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- '脚本名称：【MacOS】list.command' | jobs_intro_style title
-  print -r -- '核心用途：搜索并打开 JobsMacEnv 功能菜单。--plain 直接列出文字清单。' | jobs_intro_style body
-  print -r -- '影响范围：交互菜单自动准备缺失或损坏的 fzf。选中并确认功能后，按实际操作补齐必要工具并复检。' | jobs_intro_style body
-  print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
-  print -r -- '============================================================================' | jobs_intro_style title
-  if [[ ! -t 0 ]]; then
-    print -u2 -r -- '当前没有可交互输入，请在终端中重新运行。'
-    return 1
-  fi
-  [[ -t 0 && -t 2 ]] || { print -u2 -r -- '请在可交互终端确认；未执行后续业务。'; return 2; }
-  read -r "?$(jobs_prompt_render "👉 已了解脚本用途与影响，按回车继续；按 Ctrl+C 取消：")" _ || return 130
+  print -r -- 'list' | jobs_intro_style title
+  print -r -- "搜索并打开 JobsMacEnv 功能菜单，--plain 仅列清单。" | jobs_intro_style body
+  print -r -- "按需补齐 fzf，选中并确认后才准备对应功能的工具。" | jobs_intro_style body
+  [[ -t 0 && -t 2 ]] || { print -u2 -r -- "请在交互终端确认。"; return 2; }
+  jobs_list_intro_read || return $?
 }
 # 执行入口下沉后的完整业务流程和控制逻辑。
 run_main_business_flow() {

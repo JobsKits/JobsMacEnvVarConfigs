@@ -1,7 +1,7 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】simios.command
-# - 核心用途：执行“simios”对应的移动端项目自动化任务。
+# - 核心用途：检查 Xcode 和 iOS Runtime，缺少运行时会下载并复检，已有版本可选择更新。
 # - 影响范围：可能修改项目依赖、生成文件、构建产物或开发工具配置。
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 # JobsMacEnv function module / executable script.
@@ -11,7 +11,7 @@
 # - 被 zsh/custom/【MacOS】local.zsh/【MacOS】local.zsh source 时，只注册 simios 函数，不自动执行。
 # - 作为 ~/.local/bin/simios 或 Scripts/【MacOS】simios.command/【MacOS】simios.command 直接执行时，自动进入主流程。
 
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题绿色加粗，正文绿色常规字重；非彩色终端输出纯文本。
 # JOBS_INPUT_CHOICE_STYLE_BEGIN
 # 只展示提示选项；不读取答案、不改变默认值、返回码或业务环境。
 
@@ -20,6 +20,7 @@
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -27,7 +28,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -55,15 +61,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -397,9 +407,7 @@ jobs_prompt_tee() {
 
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -413,9 +421,9 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 _jobs_simios_module_file="${(%):-%N}"
 # 按当前输出级别记录终端信息，并同步写入脚本日志。
@@ -474,32 +482,7 @@ _jobs_simios_run_root() {
   fi
 }
 # 展示脚本用途和影响范围，并在执行前等待用户确认。
-_jobs_simios_show_readme_and_wait() {
-  clear || true
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_BOLD$JOBS_SIMIOS_C_CYAN" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" | jobs_intro_style title
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_BOLD$JOBS_SIMIOS_C_CYAN" "              simios" | jobs_intro_style title
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_BOLD$JOBS_SIMIOS_C_CYAN" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" | jobs_intro_style title
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_BLUE" "用途：检测完整 Xcode 环境，然后下载 / 补齐 iOS Simulator Runtime。" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_GREEN" "执行顺序：" | jobs_intro_style title
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  1) 检测 macOS / Xcode.app 是否存在" | jobs_intro_style body
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  2) 检测 xcodebuild 是否来自完整 Xcode，而不是只有 Command Line Tools" | jobs_intro_style body
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  3) 检测 xcode-select 指向；不强制永久改系统，可临时使用 DEVELOPER_DIR" | jobs_intro_style body
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  4) 检测 Xcode 首次启动组件 / license / 磁盘空间 / 网络连通" | jobs_intro_style body
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  5) 缺少可用 iOS Runtime 时自动下载及复检，已有 Runtime 时可选择更新" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_YELLOW" "交互规则：" | jobs_intro_style title
-  jobs_prompt_output _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  - 普通安装 / 更新 / 升级动作：回车跳过，输入任意字符后回车执行" | jobs_intro_style body | jobs_prompt_filter
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  - 必须修复项：脚本会明确说明原因，再让你继续" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_GREEN" "核心下载命令：" | jobs_intro_style title
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  xcodebuild -downloadPlatform iOS -verbose" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_YELLOW" "说明：" | jobs_intro_style title
-  _jobs_simios_cecho "$JOBS_SIMIOS_C_GRAY" "  xcodebuild 常见 verbose 参数是单横线 -verbose；如果你的版本支持 --verbose，脚本会自动使用 --verbose。" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  _jobs_simios_log "开始体检 Xcode 和 iOS Runtime。"
-}
+
 # 封装 _jobs_simios_require_macos 对应的独立处理逻辑。
 _jobs_simios_require_macos() {
   _jobs_simios_section "系统检测"
@@ -773,8 +756,7 @@ _jobs_simios_main() {
     JOBS_SIMIOS_LIB_DIR="${JOBS_MAC_ENV_HOME:-$HOME/.JobsMacEnv}/Scripts/_lib"
   fi
 
-  # 展示脚本说明并等待用户确认影响范围。
-  _jobs_simios_show_readme_and_wait || return $?
+  _jobs_simios_log "开始体检 Xcode 和 iOS Runtime。"
   # 检查当前步骤所需的环境、路径或输入条件。
   _jobs_simios_require_macos || return $?
   # 执行当前流程中的独立业务步骤：_jobs_simios_choose_xcode_app。
@@ -806,17 +788,10 @@ _jobs_simios_module_file_abs="${_jobs_simios_module_file:A}"
 _jobs_simios_argv0_abs="${0:A}"
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
-  print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- '脚本名称：【MacOS】simios.command' | jobs_intro_style title
-  print -r -- '核心用途：执行“simios”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：按需准备 Xcode 组件与 iOS Runtime；Apple 安装授权或许可仍由本人在系统界面确认。' | jobs_intro_style body
-  print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
-  print -r -- '============================================================================' | jobs_intro_style title
-  if [[ ! -t 0 ]]; then
-    print -u2 -r -- '当前没有可交互输入，请在终端中重新运行。'
-    exit 1
-  fi
-  jobs_list_intro_read -r "?$(jobs_prompt_render "👉 已了解脚本用途与影响，按回车继续；按 Ctrl+C 取消：")" _ || exit 1
+  print -r -- 'simios' | jobs_intro_style title
+  print -r -- "检查 Xcode 和 iOS Runtime，缺少运行时会下载并复检，已有版本可选择更新。" | jobs_intro_style body
+  [[ -t 0 ]] || { print -u2 -r -- "请在交互终端确认。"; return 2; }
+  jobs_list_intro_read || return $?
 }
 # 统一收口脚本入口，仅委托已经拆分完成的业务流程。
 main() {

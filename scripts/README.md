@@ -52,7 +52,7 @@
 | [`【MacOS】frun.command/`](./【MacOS】frun.command/README.md) | `frun` 输入或拖入单个 Dart main 独立运行。Jobs 双 SDK 工程按设备选择官方或鸿蒙专版，支持只读计划和 Flutter 参数透传。 |
 | [`【MacOS】install_jdk17.command/`](./【MacOS】install_jdk17.command/README.md) | 检测 JDK 17，按 Temurin、Zulu、OpenJDK 候选安装并复检。 |
 | [`【MacOS】install.command/`](./【MacOS】install.command/README.md) | 通过分类多选菜单安装所选开发依赖；不同于上一层的环境配置同步入口。 |
-| [`【MacOS】update.command/`](./【MacOS】update.command/README.md) | 无参数默认低打扰，自动维护开发工具、语言运行时和依赖，最多启动阶段系统密码，不等待逐项或收尾重试输入；保留 Homebrew 更新锁等待及 Flutter／CocoaPods 网络适配；Flutter 只升级已有独立全局环境，保留项目 FVM；已有 Android SDK 按 Google 官方目录安装最高正式平台和 Build Tools；[桌面右键入口](../../../OS@Extension/MacOS@Extension/【MacOS】更新开发环境（update）/README.md)由 Finder 面板独立安装，随包运行同源完整脚本，遵循同一默认交互约定。 |
+| [`【MacOS】update.command/`](./【MacOS】update.command/README.md) | 无参数先显示绿色自述，空回车后维护开发工具、语言运行时和依赖。启动和 Homebrew 提权时可能要求系统密码，不等待逐项或收尾重试输入；保留 Homebrew 更新锁等待及 Flutter／CocoaPods 网络适配；Flutter 只升级已有独立全局环境，保留项目 FVM；已有 Android SDK 按 Google 官方目录安装最高正式平台和 Build Tools；[桌面右键入口](../../../OS@Extension/MacOS@Extension/【MacOS】更新开发环境（update）/README.md)由 Finder 面板独立安装，随包运行同源完整脚本，遵循同一默认交互约定。 |
 | [`【MacOS】pods.command/`](./【MacOS】pods.command/README.md) | 选择本地 Pod / podspec，在独立检查环境运行 `pod lib lint`。 |
 | [`【MacOS】repair_gem_extensions.command/`](./【MacOS】repair_gem_extensions.command/README.md) | 默认检查缺失的 Ruby 原生扩展；显式修复时备份、重建、验证，失败恢复。 |
 | [`【MacOS】codemap.command/`](./【MacOS】codemap.command/README.md) | 为当前或一个 / 多个指定目录构建 CodeGraph 索引，支持拖入路径。 |
@@ -90,7 +90,7 @@
 
 > **目的：** 打开当前 [**Xcode**](https://developer.apple.com/xcode/) 对应的模拟器管理应用。
 
-- 展示脚本内置自述并等待一次回车，Ctrl+C 取消。
+- 显示绿色自述。空回车继续，非空输入重新等待，Ctrl+C 或输入结束取消。
 - 加载相邻会话库，优先遵循显式开发目录，再检查系统所选 Xcode 和常见安装位置。
 - Xcode 27 使用 Device Hub，旧版使用 Simulator；按完整路径启动并保留失败退出码。
 - 将启动路径和错误写入系统临时目录中的 `i.log`；需要 iOS 运行时则另行使用 `simios`。

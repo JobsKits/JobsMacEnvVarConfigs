@@ -1,8 +1,7 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】flat.command
-# - 核心用途：执行“flat”对应的自动化任务。
-# - 影响范围：可能修改当前项目、用户环境或脚本指定的目标。
+# - 核心用途：解码参数或输入的 URL 文本，--plus 将加号视为空格。可用时复制到剪贴板。
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 
 # >>> Jobs Homebrew regional downloads >>>
@@ -792,6 +791,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -799,7 +799,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -827,15 +832,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -846,7 +855,7 @@ jobs_list_intro_read() {
 
 
 # ---------- 基础路径 ----------
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题绿色加粗，正文绿色常规字重；非彩色终端输出纯文本。
 
 # >>> Jobs Homebrew install choice >>>
 # 输出安装诊断，避免混入返回的命令路径。
@@ -2082,9 +2091,7 @@ jobs_envflat_python_preflight() {
 
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -2098,9 +2105,9 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-${(%):-%x}}")" && pwd)"
 SCRIPT_PATH="${SCRIPT_DIR}/$(basename -- "$0")"
@@ -2137,45 +2144,7 @@ underline_echo() { log "\033[4m$1\033[0m"; }
 
 # ---------- 运行配置 ----------
 MODE="unquote"
-# ---------- 交互 ----------
-show_readme_and_wait() {
-  clear
-  bold_echo "flat - 去乱码 / URL 解码工具" | jobs_intro_style title
-  gray_echo "脚本路径：$SCRIPT_PATH" | jobs_intro_style body
-  gray_echo "日志路径：$LOG_FILE" | jobs_intro_style body
-  print -r -- "" | jobs_intro_style body
-  note_echo "功能说明" | jobs_intro_style body
-  log "  1. 还原 URL 百分号编码文本，例如：%E4%BD%A0%E5%A5%BD。" | jobs_intro_style body
-  log "  2. 支持命令参数直接解码，也支持交互输入。" | jobs_intro_style body
-  log "  3. 解码结果会打印到终端。" | jobs_intro_style body
-  log "  4. macOS 下检测到 pbcopy 时，会自动复制结果到剪贴板。" | jobs_intro_style body
-  print -r -- "" | jobs_intro_style body
-  note_echo "常用方式" | jobs_intro_style body
-  log "  flat" | jobs_intro_style body
-  log "  flat \"%E4%BD%A0%E5%A5%BD\"" | jobs_intro_style body
-  log "  flat --plus \"hello+world%21\"" | jobs_intro_style body
-  print -r -- "" | jobs_intro_style body
-  note_echo "参数说明" | jobs_intro_style body
-  log "  --plus    把 + 一并解析为空格，适合表单编码文本。" | jobs_intro_style body
-  log "  -h        显示帮助。" | jobs_intro_style body
-  log "  --help    显示帮助。" | jobs_intro_style body
-  print -r -- "" | jobs_intro_style body
-  note_echo "流程" | jobs_intro_style body
-  log "  启动 flat" | jobs_intro_style body
-  log "      ↓" | jobs_intro_style body
-  log "  显示本内置自述并等待回车" | jobs_intro_style body | jobs_prompt_filter
-  log "      ↓" | jobs_intro_style body
-  log "  读取参数或进入交互输入" | jobs_intro_style body
-  log "      ↓" | jobs_intro_style body
-  log "  使用 python3 或 ruby 解码" | jobs_intro_style body
-  log "      ↓" | jobs_intro_style body
-  log "  打印结果并复制到剪贴板" | jobs_intro_style body
 
-  print -r -- "" | jobs_intro_style body
-  print -u2 -r -- "$(jobs_prompt_render "已阅读内置自述，按回车继续执行；按 Ctrl+C 取消。")"
-  local _answer=""
-  IFS= jobs_list_intro_read -r _answer
-}
 # 封装 pause_to_exit 对应的独立处理逻辑。
 pause_to_exit() {
   log ""
@@ -2266,7 +2235,6 @@ handle_arguments() {
         shift
         ;;
       -h|--help)
-        show_readme_and_wait
         print_usage
         pause_to_exit
         return 0
@@ -2281,7 +2249,6 @@ handle_arguments() {
     esac
   done
 
-  show_readme_and_wait
   [[ "$MODE" == "plus" ]] && warn_echo "已启用 --plus：+ 会被解析为空格。"
 
   if (( $# > 0 )); then
@@ -2321,22 +2288,11 @@ interactive_loop() {
 }
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
-  print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  if [[ "${JOBS_LIST_PARENT_MENU:-}" == list ]]; then
-    print -r -- 'Python 环境：确认后检查 Homebrew 和 Python，仅在本功能所需依赖缺失或损坏时补齐。' | jobs_intro_style body
-  else
-    print -r -- "Python 环境：确认后更新 Homebrew；缺失时选择安装路径，Python 不满足要求才修复。" | jobs_intro_style body
-  fi
-  print -r -- '脚本名称：【MacOS】flat.command' | jobs_intro_style title
-  print -r -- '核心用途：执行“flat”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
-  print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
-  print -r -- '============================================================================' | jobs_intro_style title
-  if [[ ! -t 0 ]]; then
-    print -u2 -r -- '当前没有可交互输入，请在终端中重新运行。'
-    exit 1
-  fi
-  jobs_list_intro_read -r "?$(jobs_prompt_render "👉 已了解脚本用途与影响，按回车继续；按 Ctrl+C 取消：")" _ || exit 1
+  print -r -- 'flat' | jobs_intro_style title
+  print -r -- "解码参数或输入的 URL 文本，--plus 将加号视为空格。可用时复制到剪贴板。" | jobs_intro_style body
+  print -r -- "按需准备 Homebrew 和 Python。" | jobs_intro_style body
+  [[ -t 0 ]] || { print -u2 -r -- "请在交互终端确认。"; return 2; }
+  jobs_list_intro_read || return $?
 }
 # 编排脚本的高层业务流程。
 # 初始化脚本运行环境，并集中承载原有的顶层执行逻辑。

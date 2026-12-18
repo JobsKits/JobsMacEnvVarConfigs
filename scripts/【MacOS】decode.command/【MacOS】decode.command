@@ -1,8 +1,7 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】decode.command
-# - 核心用途：执行“decode”对应的自动化任务。
-# - 影响范围：可能修改当前项目、用户环境或脚本指定的目标。
+# - 核心用途：将 URL 编码还原为文本并复制到剪贴板。按需准备 Homebrew 和 Python。
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 
 # >>> Jobs Homebrew regional downloads >>>
@@ -792,6 +791,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -799,7 +799,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -827,15 +832,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -846,7 +855,7 @@ jobs_list_intro_read() {
 
 
 # ---------- 基础路径 ----------
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题绿色加粗，正文绿色常规字重；非彩色终端输出纯文本。
 
 # >>> Jobs Homebrew install choice >>>
 # 输出安装诊断，避免混入返回的命令路径。
@@ -2082,9 +2091,7 @@ jobs_envdecode_python_preflight() {
 
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -2098,9 +2105,9 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-${(%):-%x}}")" && pwd)"
 SCRIPT_PATH="${SCRIPT_DIR}/$(basename -- "$0")"
@@ -2134,41 +2141,7 @@ gray_echo()      { log "[0;90m$1[0m"; }
 bold_echo()      { log "[1m$1[0m"; }
 # 按当前输出级别记录终端信息，并同步写入脚本日志。
 underline_echo() { log "[4m$1[0m"; }
-# ---------- 内置自述 ----------
-jobs_decode_show_readme_and_wait() {
-  clear 2>/dev/null || true
-  cat <<'EOFREADME' | jobs_intro_style auto | jobs_prompt_filter
-============================================================
-decode - URL 解码
-============================================================
 
-这是 【MacOS】decode.command 的内置自述，不读取同级 README.md。
-
-功能：
-  交互式 URL Decode，并自动复制结果到剪贴板。
-
-结构：
-  Scripts/【MacOS】decode.command/【MacOS】decode.command
-  Scripts/【MacOS】decode.command/README.md
-
-运行：
-  decode
-  decode [参数...]
-
-说明：
-  - 终端可输入的自定义命令都应独立收进 Scripts。
-  - README.md 只作为源码说明；运行时展示的是脚本内置自述。
-  - 日志路径：/tmp/decode.log
-============================================================
-EOFREADME
-
-  if [[ -t 0 && "${JOBS_MAC_ENV_SKIP_README:-}" != "1" ]]; then
-    print -r -- "" | jobs_intro_style body
-    print -u2 -r -- "$(jobs_prompt_render "按回车继续执行 decode...")"
-    local _answer=""
-    IFS= jobs_list_intro_read -r _answer
-  fi
-}
 # ---------- 命令实现 ----------
 # 🔥 URL Decode REPL（decode -> 解码 + 自动 pbcopy）🔥
 decode() {
@@ -2220,30 +2193,16 @@ PY
 }
 # ---------- 主流程统一收口 ----------
 jobs_decode_main() {
-  # 展示脚本说明并等待用户确认影响范围。
-  jobs_decode_show_readme_and_wait || return 1
   jobs_envdecode_python_preflight confirmed || return 1 # 确认后使用内嵌函数准备 Homebrew Python。
   # 执行当前流程中的独立业务步骤：decode。
   decode "$@"
 }
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
-  print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  if [[ "${JOBS_LIST_PARENT_MENU:-}" == list ]]; then
-    print -r -- 'Python 环境：确认后检查 Homebrew 和 Python，仅在本功能所需依赖缺失或损坏时补齐。' | jobs_intro_style body
-  else
-    print -r -- "Python 环境：确认后更新 Homebrew；缺失时选择安装路径，Python 不满足要求才修复。" | jobs_intro_style body
-  fi
-  print -r -- '脚本名称：【MacOS】decode.command' | jobs_intro_style title
-  print -r -- '核心用途：执行“decode”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
-  print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
-  print -r -- '============================================================================' | jobs_intro_style title
-  if [[ ! -t 0 ]]; then
-    print -u2 -r -- '当前没有可交互输入，请在终端中重新运行。'
-    exit 1
-  fi
-  jobs_list_intro_read -r "?$(jobs_prompt_render "👉 已了解脚本用途与影响，按回车继续；按 Ctrl+C 取消：")" _ || exit 1
+  print -r -- 'decode' | jobs_intro_style title
+  print -r -- "将 URL 编码还原为文本并复制到剪贴板。按需准备 Homebrew 和 Python。" | jobs_intro_style body
+  [[ -t 0 ]] || { print -u2 -r -- "请在交互终端确认。"; return 2; }
+  jobs_list_intro_read || return $?
 }
 # 统一收口脚本入口，仅委托已经拆分完成的业务流程。
 # 只有独立入口确认后才清空本轮日志并加载业务模块。

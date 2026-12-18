@@ -777,6 +777,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -784,7 +785,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -812,15 +818,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -844,7 +854,7 @@ jobs_list_intro_read() {
 # ==============================================================================
 
 
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题绿色加粗，正文绿色常规字重；非彩色终端输出纯文本。
 # JOBS_INPUT_CHOICE_STYLE_BEGIN
 # 只展示提示选项；不读取答案、不改变默认值、返回码或业务环境。
 # URL仅供显示；纯文本日志传color=0。
@@ -1253,9 +1263,7 @@ jobs_prompt_tee() {
 
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -1269,9 +1277,9 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 
@@ -1697,69 +1705,15 @@ repair_x_command_wait_prompt_if_possible() {
 }
 # 展示脚本用途和影响范围，并在执行前等待用户确认。
 show_readme_and_block() {
-    clear 2>/dev/null || true
-  print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- '脚本名称：【MacOS】pods.command' | jobs_intro_style title
-  print -r -- '核心用途：执行“pods”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
-  print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
-  print -r -- '============================================================================' | jobs_intro_style title
-
-    echo "" | jobs_intro_style body
-    bold_echo "====================== 本地 Pod 编译自检工具 ======================" | jobs_intro_style title
-    echo "" | jobs_intro_style body
-
-    info_echo "用途：检查某个本地 CocoaPods Pod 是否能在自己的 podspec 环境下独立编译通过。" | jobs_intro_style body
-    info_echo "执行方式：终端输入 pods，或从 list 菜单选择“本地 Pod 自检”。" | jobs_intro_style body
-    echo "" | jobs_intro_style body
-
-    highlight_echo "本工具会执行以下流程：" | jobs_intro_style title
-    gray_echo "1. 自动检查并修复 【MacOS】x.command 等待文案：按回车继续执行 ..." | jobs_intro_style body | jobs_prompt_filter
-    gray_echo "2. 打印本自述，并等待你按回车继续" | jobs_intro_style body | jobs_prompt_filter
-    gray_echo "3. 自检 pod 命令是否存在" | jobs_intro_style body
-    gray_echo "4. 如果 pod 不存在，则执行：sudo gem install cocoapods" | jobs_intro_style body
-    gray_echo "5. 如果 pod 已存在，则询问是否升级 CocoaPods：回车跳过，输入任意字符后回车执行升级" | jobs_intro_style body | jobs_prompt_filter
-    gray_echo "6. 询问本地 Pod 根目录（会记住上次输入；下次回车直接沿用）" | jobs_intro_style body | jobs_prompt_filter
-    gray_echo "7. 询问需要自检的目标 Pod 名" | jobs_intro_style body
-    gray_echo "8. 智能分析目标 Pod 依赖，只收集真实依赖到的本地 podspec" | jobs_intro_style body
-    gray_echo "9. 执行 pod lib lint，并区分源码编译结果与 podspec 校验结果" | jobs_intro_style body
-    gray_echo "10. 如果智能依赖解析仍缺本地依赖，自动切换全量兼容模式重试一次" | jobs_intro_style body
-    gray_echo "11. 单个 Pod 自检结束后不关闭窗口，可直接进入下一个 Pod 的自检流程" | jobs_intro_style body
-    echo "" | jobs_intro_style body
-
-    warn_echo "【MacOS】x.command 文案说明：" | jobs_intro_style title
-    gray_echo "• 如果本工具是被旧 【MacOS】x.command 外层执行器启动的，外层已打印的旧文案本次无法撤回" | jobs_intro_style body
-    gray_echo "• 本工具会在运行后自动修复能定位到的 【MacOS】x.command，下一次执行时生效" | jobs_intro_style body
-    echo "" | jobs_intro_style body
-
-    warn_echo "本地 Pod 根目录说明：" | jobs_intro_style title
-    gray_echo "• 这个目录下面通常有多个兄弟文件夹" | jobs_intro_style body
-    gray_echo "• 每个兄弟文件夹里面通常都有自己的 *.podspec" | jobs_intro_style body
-    gray_echo "• 目标 Pod 会被 lint；真实依赖到的兄弟 podspec 会作为本地依赖参与解析" | jobs_intro_style body
-    echo "" | jobs_intro_style body
-
-    warn_echo "注意事项：" | jobs_intro_style title
-    gray_echo "• 选定目标后自动补齐 Xcode iOS SDK 与 CocoaPods；Apple 许可或权限由系统界面确认" | jobs_intro_style body
-    gray_echo "• pod lib lint 会暴露 public_header_files、source_files、frameworks、resources、subspec 依赖等问题" | jobs_intro_style body
-    gray_echo "• 如果日志中出现 BUILD SUCCEEDED，但随后出现 lint ERROR，本工具会明确标记为：编译通过，podspec 校验失败" | jobs_intro_style body
-    gray_echo "• 默认不再把所有兄弟 podspec 全量塞给 --include-podspecs，避免无关 Pod 污染本次自检" | jobs_intro_style body
-    gray_echo "• 本工具默认使用：--platforms=ios --private --verbose --no-clean --allow-warnings" | jobs_intro_style body
-    gray_echo "• --no-clean 会保留 CocoaPods 临时目录，方便你排查编译错误" | jobs_intro_style body
-    gray_echo "• 每次自检结束后：回车继续检查下一个 Pod；输入 r 可更换根目录；输入 q 退出" | jobs_intro_style body | jobs_prompt_filter
-    echo "" | jobs_intro_style body
-
-    warm_echo "当前脚本：${SCRIPT_PATH}" | jobs_intro_style body
-    warm_echo "日志文件：${LOG_FILE}" | jobs_intro_style body
-    echo "" | jobs_intro_style body
-
-    if [[ "${JOBS_LIST_PARENT_MENU:-}" == list ]]; then
-        jobs_list_intro_read -r ignored_input
-    else
-        pause_for_enter "$(jobs_prompt_render "👉 请确认开始执行。按回车继续，或按 Ctrl+C 取消...")"
-    fi
-    print_divider
-    repair_x_command_wait_prompt_if_possible
-    print_divider
+  print -r -- 'pods' | jobs_intro_style title
+  print -r -- "选择本地 Pod 和根目录，解析依赖并用 CocoaPods 检查能否独立编译。" | jobs_intro_style body
+  print -r -- "会记住根目录、检查旧版 x.command 等待提示，按需准备 CocoaPods 和 Xcode 组件。" | jobs_intro_style body
+  print -r -- "日志：${LOG_FILE}" | jobs_intro_style body
+  [[ -t 0 ]] || return 130
+  jobs_list_intro_read || return $?
+  print_divider
+  repair_x_command_wait_prompt_if_possible
+  print_divider
 }
 # 查找能实际启动的 CLI，跳过 PATH 中的旧 shim 和损坏安装。
 find_gem_bin() {

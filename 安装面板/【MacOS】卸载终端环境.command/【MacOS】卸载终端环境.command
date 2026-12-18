@@ -531,21 +531,22 @@ typeset -a CHOSEN
 
 # 自述确认与最终卸载确认分开，EOF 不能放行。
 show_uninstall_intro_and_wait() {
-  print -r -- 'JobsMacEnv 终端环境卸载'
-  print -r -- '用途：多选配置或终端命令，按管理面板收据恢复安装前内容。'
-  print -r -- '范围：当前用户 .JobsMacEnv、.local/bin、.zshrc；不卸载 Homebrew / SDK / 模型。'
-  print -r -- '没有收据的旧安装、用户后来修改的文件会保留，并列为未完成。'
-  print -r -- '日志与备份：用户资源库 Application Support 的 JobsMacEnvManager/logs、history。'
-  print -r -- '选择器：↑/↓ 或 Tab 移动，回车勾选／取消，空格确认；Esc 取消，子层 ← 返回。'
-  [[ -t 0 && -t 1 ]] || { print -u2 -r -- '需要交互终端；自动化请直接调用环境管理后端的 --uninstall --yes。'; return 2; }
-  local answer=""
-  if [[ -z "${NO_COLOR+x}" && -n "${TERM:-}" && "$TERM" != dumb ]]; then
-    printf '\033[1;32m按回车阅读后继续\033[0m；\033[1;31m输入任意字符后回车取消\033[0m：'
-  else
-    printf '按回车阅读后继续；输入任意字符后回车取消：'
-  fi
-  IFS= read -r answer || return 130
-  [[ -z "$answer" ]] || return 130
+    local jobs_intro_format='%s\n'
+    if [[ -t 1 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" &&
+          "${PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]] &&
+       ! env | LC_ALL=C /usr/bin/grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
+        jobs_intro_format='\033[0;32m%s\033[0m\n'
+    fi
+    printf "$jobs_intro_format"  'JobsMacEnv 终端环境卸载' \
+        '按收据恢复所选 .JobsMacEnv 配置、.local/bin 快捷命令或 .zshrc，先预览再确认。' \
+        '保留无收据、内容已变的文件及 Homebrew、SDK、模型。' \
+        '日志与备份在用户资源库 Application Support 的 JobsMacEnvManager/logs、history。'
+    [[ -t 0 && -t 1 ]] || { print -u2 -r -- '需要交互终端；自动化请直接调用环境管理后端的 --uninstall --yes。'; return 2; }
+    local jobs_intro_answer=''
+    while true; do
+      IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && break
+    done
 }
 initialize_uninstall_runtime() {
   setopt NO_NOMATCH PIPE_FAIL

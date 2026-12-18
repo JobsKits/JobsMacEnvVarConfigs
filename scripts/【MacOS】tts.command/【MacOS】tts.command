@@ -1,8 +1,7 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】tts.command
-# - 核心用途：执行“tts”对应的自动化任务。
-# - 影响范围：可能修改当前项目、用户环境或脚本指定的目标。
+# - 核心用途：选择 Supertonic、MOSS 或 VoxCPM2 生成并播放语音。
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 
 # >>> Jobs Homebrew regional downloads >>>
@@ -792,6 +791,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -799,7 +799,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -827,15 +832,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -846,7 +855,7 @@ jobs_list_intro_read() {
 
 
 # ---------- 基础路径 ----------
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题绿色加粗，正文绿色常规字重；非彩色终端输出纯文本。
 
 # >>> Jobs Homebrew install choice >>>
 # 输出安装诊断，避免混入返回的命令路径。
@@ -2060,9 +2069,7 @@ tts_prepare_venv() {
 
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -2076,9 +2083,9 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-${(%):-%x}}")" && pwd)"
 SCRIPT_PATH="${SCRIPT_DIR}/$(basename -- "$0")"
@@ -2235,8 +2242,7 @@ confirm_tts_engine() {
   local answer=""
   if (( engine_menu_shown )); then
     jobs_read_config_answer '👉 按回车进入朗读；← 返回引擎选择；Ctrl+C 取消：'
-  else
-    jobs_list_intro_read -r "?$(jobs_prompt_render '👉 按回车进入朗读；按 Ctrl+C 取消：')" _
+
   fi
 }
 # 封装 print_engine_banner 对应的独立处理逻辑。
@@ -2258,32 +2264,7 @@ print_engine_banner() {
 }
 # 展示脚本用途和影响范围，并在执行前等待用户确认。
 show_readme_and_wait() {
-  clear
-  highlight_echo "==================== 【MacOS】🔊Supertonic 本地朗读 ====================" | jobs_intro_style title
-  color_echo "用途：输入文本，调用本机 TTS 生成语音并立即播放。" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  info_echo "Supertonic 服务：${SERVER_URL}" | jobs_intro_style body
-  info_echo "默认虚拟环境：${SUPERTONIC_VENV_DIR}" | jobs_intro_style body
-  info_echo "英文等支持语言：走 Supertonic" | jobs_intro_style body
-  info_echo "中文：默认走 macOS say，避免 Supertonic 中文发音错误" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  note_echo "常用输入：" | jobs_intro_style title
-  gray_echo "  直接输入文本            立即朗读，例如：fuck / 你好" | jobs_intro_style body
-  gray_echo "  :zh-voices              查看本机中文语音" | jobs_intro_style body
-  gray_echo "  :zh-voice Tingting      指定中文语音" | jobs_intro_style body
-  gray_echo "  :zh-rate 200            指定中文语速" | jobs_intro_style body
-  gray_echo "  :zh-engine say          中文走 macOS say，默认推荐" | jobs_intro_style body
-  gray_echo "  :zh-engine supertonic   中文也强制走 Supertonic，不推荐" | jobs_intro_style body
-  gray_echo "  :voice F1               切换 Supertonic 声音" | jobs_intro_style body
-  gray_echo "  :lang en                切换 Supertonic 语言" | jobs_intro_style body
-  gray_echo "  :docs                   打开本地接口文档" | jobs_intro_style body
-  gray_echo "  :stop                   停止本脚本启动的后台服务" | jobs_intro_style body
-  gray_echo "  :quit                   退出" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  warn_echo "说明：Supertonic 当前没有 zh 中文模型；中文默认交给 macOS say。" | jobs_intro_style body
-  gray_echo "日志：${LOG_FILE}" | jobs_intro_style body
-  highlight_echo "=======================================================================" | jobs_intro_style title
-  echo "" | jobs_intro_style body
+  print -r -- 'Supertonic 合成语音，中文回退到系统朗读。' | jobs_intro_style body
   confirm_tts_engine
 }
 # 封装 strip_outer_quotes 对应的独立处理逻辑。
@@ -2804,27 +2785,7 @@ moss_speak_text() {
 }
 # 展示脚本用途和影响范围，并在执行前等待用户确认。
 moss_show_readme_and_wait() {
-  clear
-  highlight_echo "==================== 【MacOS】🔊MOSS-TTS-Nano 本地朗读 ====================" | jobs_intro_style title
-  color_echo "用途：输入文本，调用 MOSS-TTS-Nano 生成语音并立即播放。" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  info_echo "默认仓库目录：${MOSS_TTS_NANO_HOME}" | jobs_intro_style body
-  info_echo "默认虚拟环境：${MOSS_TTS_NANO_VENV_DIR}" | jobs_intro_style body
-  info_echo "默认后端：${MOSS_TTS_NANO_BACKEND} / ${MOSS_TTS_NANO_EXECUTION_PROVIDER}" | jobs_intro_style body
-  info_echo "默认参考音频：${MOSS_TTS_NANO_PROMPT_SPEECH}" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  note_echo "常用输入：" | jobs_intro_style title
-  gray_echo "  直接输入文本              立即朗读，例如：你好 / Hello" | jobs_intro_style body
-  gray_echo "  :prompt /path/voice.wav   指定 MOSS 参考音频" | jobs_intro_style body
-  gray_echo "  :backend onnx             使用 ONNX 后端，默认推荐" | jobs_intro_style body
-  gray_echo "  :provider cpu             ONNX CPU 推理，默认推荐" | jobs_intro_style body
-  gray_echo "  :config                   查看当前配置" | jobs_intro_style body
-  gray_echo "  :quit                     退出" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  warn_echo "说明：MOSS-TTS-Nano 首次运行会下载模型；如果网络慢，需要等待。" | jobs_intro_style body
-  gray_echo "日志：${LOG_FILE}" | jobs_intro_style body
-  highlight_echo "==========================================================================" | jobs_intro_style title
-  echo "" | jobs_intro_style body
+  print -r -- 'MOSS-TTS-Nano 适合中文和中英混读，首次运行下载模型。' | jobs_intro_style body
   confirm_tts_engine
 }
 # 封装 moss_show_runtime_config 对应的独立处理逻辑。
@@ -3036,31 +2997,7 @@ voxcpm_speak_text() {
 }
 # 展示脚本用途和影响范围，并在执行前等待用户确认。
 voxcpm_show_readme_and_wait() {
-  clear
-  highlight_echo "====================== 【MacOS】🔊VoxCPM2 本地朗读 ======================" | jobs_intro_style title
-  color_echo "用途：高质量多语言 TTS、声音设计、参考音频克隆。" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  info_echo "默认虚拟环境：${VOXCPM_VENV_DIR}" | jobs_intro_style body
-  info_echo "默认设备：${VOXCPM_DEVICE}（auto 会按 cuda → mps → cpu 选择）" | jobs_intro_style body
-  info_echo "输出目录：${VOXCPM_OUTPUT_DIR}" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  note_echo "常用输入：" | jobs_intro_style title
-  gray_echo "  直接输入文本                    立即朗读" | jobs_intro_style body
-  gray_echo "  :device auto|mps|cpu|cuda       切换设备，Apple Silicon 推荐 mps" | jobs_intro_style body
-  gray_echo "  :control 年轻女声，温柔甜美       设置声音设计提示词" | jobs_intro_style body
-  gray_echo "  :reference /path/voice.wav      使用参考音频做声音克隆" | jobs_intro_style body
-  gray_echo "  :prompt /path/voice.wav         Hi-Fi 克隆 prompt 音频，需要配合 :prompt-text" | jobs_intro_style body
-  gray_echo "  :prompt-text 参考音频逐字稿       设置 Hi-Fi 克隆参考文本" | jobs_intro_style body
-  gray_echo "  :denoise on|off                 克隆时是否对参考音频降噪" | jobs_intro_style body
-  gray_echo "  :optimize on|off                控制 torch.compile；CPU/MPS 不稳时建议 off" | jobs_intro_style body
-  gray_echo "  :hf-mirror on|off               设置 / 取消 HF_ENDPOINT=https://hf-mirror.com" | jobs_intro_style body
-  gray_echo "  :config                         查看当前配置" | jobs_intro_style body
-  gray_echo "  :quit                           退出" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  warn_echo "说明：VoxCPM2 质量强，但模型大；首次下载慢，CPU 推理慢。普通短文本/英文轻量朗读不要默认选它。" | jobs_intro_style body
-  gray_echo "日志：${LOG_FILE}" | jobs_intro_style body
-  highlight_echo "=======================================================================" | jobs_intro_style title
-  echo "" | jobs_intro_style body
+  print -r -- 'VoxCPM2 支持声音设计、参考音频克隆，首次运行下载较大的模型。' | jobs_intro_style body
   confirm_tts_engine
 }
 # 封装 voxcpm_show_runtime_config 对应的独立处理逻辑。
@@ -3396,18 +3333,11 @@ parse_engine_args() {
 }
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
-  print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- "依赖准备：选择引擎后复用健康的 Python 环境，只有确实缺失时才补齐对应运行时和包。" | jobs_intro_style body
-  print -r -- '脚本名称：【MacOS】tts.command' | jobs_intro_style title
-  print -r -- '核心用途：执行“tts”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
-  print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
-  print -r -- '============================================================================' | jobs_intro_style title
-  if [[ ! -t 0 ]]; then
-    print -u2 -r -- '当前没有可交互输入，请在终端中重新运行。'
-    exit 1
-  fi
-  jobs_list_intro_read -r "?$(jobs_prompt_render "👉 已了解脚本用途与影响，按回车继续；按 Ctrl+C 取消：")" _ || exit 1
+  print -r -- 'tts' | jobs_intro_style title
+  print -r -- "选择 Supertonic、MOSS 或 VoxCPM2 生成并播放语音。" | jobs_intro_style body
+  print -r -- "按所选引擎准备 Python、依赖和模型，首次使用可能下载较大文件。" | jobs_intro_style body
+  [[ -t 0 ]] || { print -u2 -r -- "请在交互终端确认。"; return 2; }
+  jobs_list_intro_read || return $?
 }
 # 执行入口下沉后的完整业务流程和控制逻辑。
 run_main_business_flow() {

@@ -812,7 +812,7 @@ case "$1" in
     jobs_intro_line title 'TITLE'
     jobs_intro_line body '1、BODY'
     ;;
-  skip|run|cancel)
+  skip|run|reask)
     main --repair
     exit $?
     ;;
@@ -827,9 +827,12 @@ capture_pty() {
   : > "$TEST_ROOT/pty-events"
   TMPDIR="$TEST_ROOT/pty-$scenario" zpty -b jobs_gemext_test /bin/zsh -f "$TEST_ROOT/pty-driver.zsh" "$scenario"
   case "$scenario" in
-    skip|run|cancel)
+    skip|run|reask)
       zpty -w -n jobs_gemext_test "${answer_one}"$'\n'
-      [[ "$scenario" == cancel ]] || zpty -w -n jobs_gemext_test "${answer_two}"$'\n'
+      if [[ "$scenario" == reask ]]; then
+        zpty -w -n jobs_gemext_test $'\n'
+      fi
+      zpty -w -n jobs_gemext_test "${answer_two}"$'\n'
       ;;
   esac
   for attempt in {1..300}; do
@@ -864,18 +867,18 @@ test_standalone_entry() {
     expect_equal absent absent '确认前不初始化日志'
   fi
 }
-# 检查自述红色粗体标题、蓝色常规正文以及纯文本降级。
+# 检查自述绿色粗体标题、绿色常规正文以及纯文本降级。
 test_standalone_styles() {
   capture_pty color
-  expect_contains "$PTY_CAPTURE" $'\e[1;31mTITLE\e[0m' 'TTY 标题为红色粗体'
-  expect_contains "$PTY_CAPTURE" $'\e[0;34m1、BODY\e[0m' 'TTY 编号正文为蓝色常规'
+  expect_contains "$PTY_CAPTURE" $'\e[1;32mTITLE\e[0m' 'TTY 标题为绿色粗体'
+  expect_contains "$PTY_CAPTURE" $'\e[0;32m1、BODY\e[0m' 'TTY 编号正文为绿色常规'
   capture_pty no-color
   expect_absent "$PTY_CAPTURE" $'\e[' 'NO_COLOR 时不输出 ANSI'
   local output=''
   output="$(/bin/zsh -c 'source "$TEST_ROOT/prototype-definitions.zsh"; jobs_intro_line title TITLE; jobs_intro_line body "1、BODY"')"
   expect_equal $'TITLE\n1、BODY' "$output" '非 TTY 输出纯文本'
 }
-# 回车跳过不写日志、不调用 worker；非空输入才执行，取消自述也不执行。
+# 回车跳过不写日志、不调用 worker；非空输入才执行，自述非空重问。
 test_standalone_prompts() {
   capture_pty skip '' ''
   expect_equal '' "$(<"$TEST_ROOT/pty-events")" '普通操作直接回车跳过'
@@ -887,8 +890,8 @@ test_standalone_prompts() {
   capture_pty run '' y
   expect_equal 'pty:worker:repair' "$(<"$TEST_ROOT/pty-events")" '普通操作非空输入才执行修复'
   expect_contains "$(<"$TEST_ROOT/pty-run/repair_gem_extensions.log")" 'MOCK_PTY_WORKER:repair' '确认执行后日志落盘'
-  capture_pty cancel n ''
-  expect_equal '' "$(<"$TEST_ROOT/pty-events")" '取消自述不调用 worker'
+  capture_pty reask n y
+  expect_equal 'pty:worker:repair' "$(<"$TEST_ROOT/pty-events")" '自述非空重问后仍可确认执行'
 }
 # 统一报告结果，并让任一失败反馈到测试进程退出码。
 finish_tests() {

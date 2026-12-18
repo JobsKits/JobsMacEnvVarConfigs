@@ -23,19 +23,22 @@
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、启动与保存</span><!-- jobs-toc:heading-end -->
 
+交互终端先展示绿色自述，按回车后选择截图目标。输入文字或空格后会再次等候回车。
+
 ```zsh
 jshot
 ```
 
 - 也可以在 `list` 中选择「网页整页截图」，或直接运行[同目录入口](./【MacOS】jshot.command)。
+- 每次保存成功后，直接粘贴下一页地址或拖入另一个文件。自述只确认一次，每页重新选择截图方式和保存位置。启动时指定的模式对后续页面继续生效。按 `Ctrl+C` 结束。
 - 浏览器地址可直接粘贴，例如 `https://example.com`、`file:///tmp/AccessQR/index.html`、`data:text/html,<h1>截图示例</h1>` 或 `chrome://settings`。输入 `example.com` 时默认使用 HTTPS。本地 HTTP 服务请写明协议和端口，例如 `http://localhost:3000`。
 - 本地文件可以直接输入或从 Finder 拖入。支持带空格、中文等字符的路径，也可以输入当前目录下的相对路径，例如 `./访问页面/index.html`。空输入或无法识别的格式会留在目标提示。
 - 确认目标后，终端使用 [**fzf**](https://formulae.brew.sh/formula/fzf) 选择截图方式。默认「不展开（保留网页原样）」，从独立浏览器打开目标。选「展开折叠内容（使用已打开的 Chrome 标签页）」可保留该标签页的登录状态和当前页面内容，将原生 HTML `<details>` 的内容一并截入长图。需要新会话时可选「在独立浏览器中展开折叠内容」。[使用已打开的 Chrome 标签页](#jshot-existing-tab)
 - 如需在独立浏览器里登录或手动打开页面，可选「在浏览器登录或调整页面后截图」，也可直接运行 `jshot --interactive`。如需从浏览器地址栏操作，可输入 `about:blank` 开启空白页。在脚本打开的原标签页内完成操作，确认内容已显示，再回终端按回车截图。关闭该标签页或按 `Ctrl+C` 取消。显式传入 `--interactive --expand-details` 可在确认后展开原生折叠项。
 - 网页导航遇到 HTTPS 证书错误时，交互终端会显示目标地址和浏览器错误码。确认站点可信后直接按回车，`jshot` 会在本次独立浏览器会话中临时忽略证书错误，并重新打开网页。按 `Ctrl+C` 取消。浏览器确认模式仍在页面就绪后另行确认截图。
-- 在 fzf 中按左方向键回到目标输入，按 `Esc` 或 `Ctrl+C` 取消。在保存位置按左方向键回到截图模式。指定 `jshot --expand-details` 可在独立浏览器中展开并跳过 fzf。通过管道提供浏览器地址或文件路径及保存位置时，默认以独立浏览器保留网页原样。
+- 在 fzf 中按左方向键回到目标输入，按 `Esc` 或 `Ctrl+C` 取消。在保存位置按左方向键回到截图模式。指定 `jshot --expand-details` 可在独立浏览器中展开并跳过 fzf。管道输入只处理一个目标和保存位置，默认在独立浏览器中保留网页原样。
 - 保存位置直接回车使用当前用户的 macOS 系统桌面。输入或拖入现有目录时，文件名自动生成。也可以手输完整路径指定一个新 `.png` 文件。目标已存在或目录不可写时会重新询问。
-- 按 `Ctrl+C` 取消。完成时终端显示保存路径和图片尺寸。每次运行的日志在系统临时目录下，文件名形如 `jshot.log.XXXXXXXX`。
+- 每页完成时终端显示保存路径和图片尺寸。同一次运行共用系统临时目录下的一份 `jshot.log.XXXXXXXX` 日志。
 
 ### 1.1、<span id="jshot-existing-tab">使用已打开的 Chrome 标签页</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 

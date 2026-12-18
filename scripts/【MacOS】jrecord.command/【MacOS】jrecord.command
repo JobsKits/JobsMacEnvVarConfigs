@@ -1463,31 +1463,32 @@ show_script_intro_and_wait() {
         print -u2 '非交互录制必须显式指定 --output PATH.mp4；交互录制会先询问保存目录，默认系统桌面。'
         exit 64
     fi
-    print_styled '1;31' 'Jobs 窗口录屏'
-    print_styled '0;34' '1、从全部应用（含浏览器）中选择一个窗口录制；默认静音；已有文件不覆盖。'
-    print_styled '0;34' '2、检查原生编译器 / SDK，按需补齐依赖并编译 Core 到用户缓存。'
-    print_styled '0;34' '3、交互使用 fzf；缺失时检查 Homebrew 后安装，不升级整个环境或修改 Shell 配置。'
-    print_styled '0;34' '4、屏幕录制授权由系统处理；Ctrl+C 结束并保存，关闭终端同样尝试封尾。'
-    print_styled '0;34' '5、日志在系统临时目录内独立 jobs-window-record 会话；不记录窗口标题或身份 token。'
-    print_styled '0;34' '6、未传 --output 时先询问保存目录，默认系统桌面；成功保存后可选择打开所在目录，默认不打开。'
-    print_styled '0;34' '7、开始采集前显示 5→1 双圆心跳倒计时，不拦截鼠标；倒计时中 Ctrl+C 取消录制。'
+    print_styled '1;32' 'Jobs 窗口录屏'
+    print_styled '0;32' '选择单个窗口，倒计时后开始录制。默认静音、保存到桌面，保留已有文件。'
+    print_styled '0;32' '按需准备编译器、SDK 和 fzf，由系统请求录屏权限。日志在系统临时目录。'
+    print_styled '0;32' '倒计时中 Ctrl+C 取消，录制中 Ctrl+C 结束并保存。'
     (( YES )) && return 0
     [[ -t 0 && -t 1 ]] || { print -u2 '请在终端运行；自动化须显式传 --yes。'; exit 64; }
     if [[ "${JOBS_RECORD_PARENT_MENU:-${JOBS_LIST_PARENT_MENU:-}}" == list ]]; then
-        print -r -- '已了解用途与影响；← 返回功能菜单，Ctrl+C 取消。'
+        print_styled '0;32' '← 返回功能菜单，Ctrl+C 取消。'
     else
-        print -r -- '已了解用途与影响；Ctrl+C 取消。'
+        print_styled '0;32' 'Ctrl+C 取消。'
     fi
     print_styled '1;32' '按回车继续：'
     wait_for_intro_confirmation
 }
 # 自述确认只接受回车；来自 list 时立即识别真实左方向键并返回父菜单。
 wait_for_intro_confirmation() {
-    local key='' prefix='' direction=''
+    local has_text=0 key='' prefix='' direction=''
     while true; do
         IFS= read -r -s -k1 key || exit 130
         case "$key" in
-            $'\r'|$'\n') print; return 0 ;;
+            $'\r'|$'\n')
+                print
+                (( has_text )) || return 0
+                has_text=0
+                print_styled '1;32' '按回车继续：'
+                ;;
             $'\004') exit 130 ;;
             $'\e')
                 prefix=''
@@ -1500,6 +1501,7 @@ wait_for_intro_confirmation() {
                     print -r -- '已返回功能菜单。'
                     exit 20
                 fi ;;
+            *) has_text=1 ;;
         esac
     done
 }

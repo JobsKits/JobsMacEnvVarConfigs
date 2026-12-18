@@ -1,7 +1,7 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】install_jdk17.command
-# - 核心用途：执行“install_jdk17”对应的本机环境配置任务。
+# - 核心用途：检查 JDK 17，缺失时通过 Homebrew 安装。使用 OpenJDK 时可能补建系统识别链接。
 # - 影响范围：可能安装、更新或修改当前用户的工具链与配置文件。
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 
@@ -797,7 +797,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # ============================================================
 
 # ---------- 基础路径 ----------
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题绿色加粗，正文绿色常规字重；非彩色终端输出纯文本。
 # >>> Jobs Homebrew install choice >>>
 # 输出安装诊断，避免混入返回的命令路径。
 # JOBS_INPUT_CHOICE_STYLE_BEGIN
@@ -1553,9 +1553,7 @@ jobs_brew_install_or_exit() {
 # <<< Jobs Homebrew install choice <<<
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -1569,9 +1567,9 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-${(%):-%x}}")" && pwd)"
 SCRIPT_PATH="${SCRIPT_DIR}/$(basename -- "$0")"
@@ -1617,26 +1615,7 @@ press_enter_to_continue() {
   local _answer
   IFS= read -r _answer
 }
-# 展示脚本用途和影响范围，并在执行前等待用户确认。
-show_readme() {
-  clear
-  bold_echo "🌍 JDK 17 安装脚本" | jobs_intro_style title
-  gray_echo "脚本路径：$SCRIPT_PATH" | jobs_intro_style body
-  gray_echo "日志路径：$LOG_FILE" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  note_echo "功能说明" | jobs_intro_style body
-  log "  1. 检测系统是否已经存在 JDK 17。" | jobs_intro_style body
-  log "  2. 未安装时，通过 Homebrew 自动安装。" | jobs_intro_style body
-  log "  3. 安装顺序：temurin@17 → zulu@17 → openjdk@17。" | jobs_intro_style body
-  log "  4. 若使用 openjdk@17，会尝试补齐 /usr/libexec/java_home 可识别的软链接。" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  note_echo "交互规则" | jobs_intro_style body
-  log "  - Homebrew 已安装时：回车跳过更新，输入任意字符后回车执行更新。" | jobs_intro_style body | jobs_prompt_filter
-  log "  - 安装 JDK 属于脚本目标流程，会在未检测到 JDK 17 时自动执行。" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  press_enter_to_continue "确认要继续，请按 Enter..."
-  clear
-}
+
 # 解析并返回后续流程需要的目标信息。
 get_cpu_arch() {
   uname -m
@@ -1840,26 +1819,20 @@ finish_script() {
 }
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
-  print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- '脚本名称：【MacOS】install_jdk17.command' | jobs_intro_style body
-  print -r -- '核心用途：执行“install_jdk17”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
-  print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
-  print -r -- '============================================================================' | jobs_intro_style title
-  if [[ ! -t 0 ]]; then
-    print -u2 -r -- '当前没有可交互输入，请在终端中重新运行。'
-    return 1
-  fi
-  [[ -t 0 && -t 2 ]] || { print -u2 -r -- '请在可交互终端确认；未执行后续业务。'; return 2; }
-  read -r "?$(jobs_prompt_render "👉 已了解脚本用途与影响，按回车继续；按 Ctrl+C 取消：")" _ || return 130
+  print -r -- 'install_jdk17' | jobs_intro_style title
+  print -r -- "检查 JDK 17，缺失时通过 Homebrew 安装。使用 OpenJDK 时可能补建系统识别链接。" | jobs_intro_style body
+  [[ -t 0 ]] || { print -u2 -r -- "请在交互终端确认。"; return 2; }
+  local jobs_intro_answer=''
+  while true; do
+    IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+    [[ -z "$jobs_intro_answer" ]] && break
+  done
 }
 # 执行入口下沉后的完整业务流程和控制逻辑。
 run_main_business_flow() {
   # 执行当前流程中的独立业务步骤：处理当前语句。
   : > "$LOG_FILE"
 
-  # 展示脚本说明并等待用户确认影响范围。
-  show_readme
   # 执行安装步骤，并保留命令失败信息供后续排查。
   install_homebrew_if_needed
   # 执行安装步骤，并保留命令失败信息供后续排查。

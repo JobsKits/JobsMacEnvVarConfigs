@@ -523,10 +523,18 @@ jobs_terminal_style_bootstrap "$0" "$@"
 
 # 说明测试只运行隔离夹具，真正业务不会被调用。
 show_test_intro() {
-  print -r -- '菜单返回回归：真实PTY/fzf验证←返回、Enter继续和取消；不安装、不更新、不录屏。'
+  if [[ -t 1 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" && "${PLAIN_OUTPUT:-0}" != 1 ]]; then
+    printf '\033[0;32m%s\033[0m\n' '菜单回归检查返回、空回车与取消，不运行实际业务。'
+  else
+    print -r -- '菜单回归检查返回、空回车与取消，不运行实际业务。'
+  fi
   [[ "${1:-}" != --yes ]] || return 0
   [[ -t 0 ]] || { print -u2 '请在终端执行，自动验证使用 --yes。'; exit 64; }
-  read -r '?按回车继续；Ctrl+C取消：' _ || exit 130
+  local answer
+  while true; do
+    IFS= read -r 'answer?按回车继续，Ctrl+C 取消：' || exit 130
+    [[ -z "$answer" ]] && break
+  done
 }
 # 从测试脚本位置解析生产入口，独立创建本轮临时目录。
 initialize_test_paths() {
@@ -563,16 +571,16 @@ write_child_fixture() {
   print -r -- '#!/bin/zsh -f' > "$TEST_ROOT/child.zsh"
   cat "$TEST_ROOT/helper.zsh" "$TEST_ROOT/display-stubs.zsh" >> "$TEST_ROOT/child.zsh"
   cat >> "$TEST_ROOT/child.zsh" <<'CHILD'
-jobs_list_intro_read -r 'answer?ORIGINAL_CONFIRM:'
+jobs_list_intro_read || exit $?
 print -r -- "BUSINESS_RAN:${answer:-}"
 CHILD
   chmod +x "$TEST_ROOT/child.zsh"
 }
-# 只提取有通用初始确认的功能；排除各自拥有交互门禁的入口及自动执行的 update。
+# 只提取有通用初始确认的功能；排除自有确认流程的录屏、截图及 Flutter 独立运行入口。
 write_intro_fixtures() {
   local name source_file intro_function
   local -a names
-  names=("${(@f)$(/usr/bin/awk -F '\t' '$4 == "script" && $5 !~ /^【MacOS】(jrecord|jshot|frun|update)\.command$/ { print $5 }' "$LIST_FILE" | sort -u)}")
+  names=("${(@f)$(/usr/bin/awk -F '\t' '$4 == "script" && $5 !~ /^【MacOS】(jrecord|jshot|frun)\.command$/ { print $5 }' "$LIST_FILE" | sort -u)}")
   mkdir -p "$TEST_ROOT/all-intros"
   GATE_COUNT=0
   for name in "${names[@]}"; do
@@ -643,6 +651,7 @@ write_parent_fixture() {
   done
   cat >> "$TEST_ROOT/parent.zsh" <<'PARENT'
 LOG_FILE=/dev/null
+jobs_intro_style(){ cat; }
 FZF_BIN="${JOBS_TEST_FZF_BIN:-}"
 note_echo(){ print -r -- "$1"; }
 error_echo(){ print -r -- "$1"; }
@@ -691,6 +700,16 @@ proc check {fixture name mode keys expected prompt business} {
     -exact $prompt {}
     timeout {puts stderr "FAIL $name prompt"; exit 1}
   }
+  if {$name in {standalone other_source typed_list}} {
+    foreach extra {"abc\r" " \r"} {
+      send -- $extra
+      expect {
+        -exact $prompt {}
+        -exact "BUSINESS_RAN" {puts stderr "FAIL $name early business"; exit 1}
+        timeout {puts stderr "FAIL $name no reprompt"; exit 1}
+      }
+    }
+  }
   send -- $keys
   set seen 0
   set value {}
@@ -703,7 +722,7 @@ proc check {fixture name mode keys expected prompt business} {
   set code [lindex $result 3]
   if {$expected == 130 && [llength $result] > 4 && [lindex $result 5] eq "SIGINT"} {set code 130}
   if {$code != $expected || $seen != $business} { puts stderr "FAIL $name code=$code business=$seen result=$result"; exit 1 }
-  if {$mode ne "list" && $business && $value ne "abc"} {puts stderr "FAIL $name original read value=$value"; exit 1}
+
   puts "PASS $name"
 }
 check $fixture left list "\033\[D" 20 "返回功能菜单" 0
@@ -711,10 +730,12 @@ check $fixture ss3 list "\033OD" 20 "返回功能菜单" 0
 check $fixture modified_left list "\033\[1;5D" 20 "返回功能菜单" 0
 check $fixture left_with_queued_enter list "\033\[D\r" 20 "返回功能菜单" 0
 check $fixture enter list "\r" 0 "返回功能菜单" 1
+check $fixture typed_list list "\r" 0 "返回功能菜单" 1
+check $fixture eof_standalone {} "\004" 130 "按回车继续" 0
 check $fixture esc list "\033" 130 "返回功能菜单" 0
 check $fixture ctrl_c list "\003" 130 "返回功能菜单" 0
-check $fixture standalone {} "abc\r" 0 "ORIGINAL_CONFIRM:" 1
-check $fixture other_source other "abc\r" 0 "ORIGINAL_CONFIRM:" 1
+check $fixture standalone {} "\r" 0 "按回车继续" 1
+check $fixture other_source other "\r" 0 "按回车继续" 1
 KEYS
   cat > "$TEST_ROOT/all-intros.exp" <<'INTROS'
 set timeout 5
@@ -739,7 +760,7 @@ proc check {fixture name mode keys expected prompt business} {
   set code [lindex $result 3]
   if {$expected == 130 && [llength $result] > 4 && [lindex $result 5] eq "SIGINT"} {set code 130}
   if {$code != $expected || $seen != $business} { puts stderr "FAIL $name code=$code business=$seen result=$result"; exit 1 }
-  if {$mode ne "list" && $business && $value ne "abc"} {puts stderr "FAIL $name original read value=$value"; exit 1}
+
   puts "PASS $name"
 }
 foreach intro [glob -directory [lindex $argv 0] -- *.zsh] { check $intro [file tail $intro] list "\033\[D" 20 "返回功能菜单" 0 }
@@ -802,7 +823,7 @@ run_navigation_tests() {
   /usr/bin/expect "$TEST_ROOT/check.exp" "$TEST_ROOT/child.zsh" | tee -a "$LOG_FILE" || exit 1
   /usr/bin/expect "$TEST_ROOT/all-intros.exp" "$TEST_ROOT/all-intros" | tee -a "$LOG_FILE" || exit 1
   JOBS_TEST_FZF_BIN="$FZF_BIN" /usr/bin/expect "$TEST_ROOT/parent.exp" "$TEST_ROOT" | tee -a "$LOG_FILE" || exit 1
-  print -r -- "PASS: 9项按键/来源、${GATE_COUNT}个生产自述和4类真实fzf父层返回；日志：$LOG_FILE"
+  print -r -- "PASS: 11项按键/来源、${GATE_COUNT}个生产自述和4类真实fzf父层返回；日志：$LOG_FILE"
 }
 # 先确认测试范围，再构造隔离夹具并执行真实PTY交互。
 main() {

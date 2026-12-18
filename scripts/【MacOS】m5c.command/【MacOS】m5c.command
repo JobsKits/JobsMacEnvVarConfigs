@@ -1,8 +1,7 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】m5c.command
-# - 核心用途：执行“m5c”对应的自动化任务。
-# - 影响范围：可能修改当前项目、用户环境或脚本指定的目标。
+# - 核心用途：依次输入或拖入两个文件，比较它们的 MD5 值，保留原文件。
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 
 # >>> Jobs terminal style protection v1 >>>
@@ -528,6 +527,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -535,7 +535,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -563,15 +568,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -582,7 +591,7 @@ jobs_list_intro_read() {
 
 
 # ---------- 基础路径 ----------
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题绿色加粗，正文绿色常规字重；非彩色终端输出纯文本。
 # JOBS_INPUT_CHOICE_STYLE_BEGIN
 # 只展示提示选项；不读取答案、不改变默认值、返回码或业务环境。
 # URL仅供显示；纯文本日志传color=0。
@@ -912,9 +921,7 @@ jobs_prompt_tee() {
 
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -928,9 +935,9 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-${(%):-%x}}")" && pwd)"
 SCRIPT_PATH="${SCRIPT_DIR}/$(basename -- "$0")"
@@ -964,44 +971,8 @@ gray_echo()      { log "\033[0;90m$1\033[0m"; }         # 次要信息
 bold_echo()      { log "\033[1m$1\033[0m"; }            # 加粗
 # 按当前输出级别记录终端信息，并同步写入脚本日志。
 underline_echo() { log "\033[4m$1\033[0m"; }            # 下划线
-# ---------- 自述 ----------
-show_readme() {
-  clear
-  bold_echo "m5c - MD5 文件一致性比较工具" | jobs_intro_style title
-  gray_echo "脚本路径：$SCRIPT_PATH" | jobs_intro_style body
-  gray_echo "日志路径：$LOG_FILE" | jobs_intro_style body
-  print -r -- "" | jobs_intro_style body
-  note_echo "功能说明" | jobs_intro_style body
-  log "  1. 输入或拖入第一个文件路径，回车确认。" | jobs_intro_style body | jobs_prompt_filter
-  log "  2. 输入或拖入第二个文件路径，回车确认。" | jobs_intro_style body | jobs_prompt_filter
-  log "  3. 分别计算两个文件的 MD5。" | jobs_intro_style body
-  log "  4. 输出两个 MD5，并判断文件字节内容是否一致。" | jobs_intro_style body
-  print -r -- "" | jobs_intro_style body
-  note_echo "判断规则" | jobs_intro_style body
-  log "  - 两个文件字节内容完全一致，MD5 必然一致。" | jobs_intro_style body
-  log "  - MD5 一致时，日常文件校验可以认为内容相同。" | jobs_intro_style body
-  log "  - MD5 不适合安全签名；安全用途建议 SHA-256。" | jobs_intro_style body
-  print -r -- "" | jobs_intro_style body
-  note_echo "流程" | jobs_intro_style body
-  log "  启动 m5c" | jobs_intro_style body
-  log "      ↓" | jobs_intro_style body
-  log "  显示本内置自述并等待回车" | jobs_intro_style body | jobs_prompt_filter
-  log "      ↓" | jobs_intro_style body
-  log "  输入 / 拖入第一个文件" | jobs_intro_style body
-  log "      ↓" | jobs_intro_style body
-  log "  输入 / 拖入第二个文件" | jobs_intro_style body
-  log "      ↓" | jobs_intro_style body
-  log "  计算两个文件 MD5" | jobs_intro_style body
-  log "      ↓" | jobs_intro_style body
-  log "  输出是否一致" | jobs_intro_style body
-}
-# 封装 press_enter_to_continue 对应的独立处理逻辑。
-press_enter_to_continue() {
-  log ""
-  jobs_prompt_output warm_echo "按回车开始比较..."
-  local _answer=""
-  IFS= read -r _answer
-}
+
+
 # ---------- 路径处理 ----------
 trim_text() {
   local value="$1"
@@ -1124,17 +1095,10 @@ compare_files() {
 }
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
-  print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- '脚本名称：【MacOS】m5c.command' | jobs_intro_style title
-  print -r -- '核心用途：执行“m5c”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
-  print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
-  print -r -- '============================================================================' | jobs_intro_style title
-  if [[ ! -t 0 ]]; then
-    print -u2 -r -- '当前没有可交互输入，请在终端中重新运行。'
-    return 1
-  fi
-  jobs_list_intro_read -r "?$(jobs_prompt_render "👉 已了解脚本用途与影响，按回车继续；按 Ctrl+C 取消：")" _
+  print -r -- 'm5c' | jobs_intro_style title
+  print -r -- "依次输入或拖入两个文件，比较它们的 MD5 值，保留原文件。" | jobs_intro_style body
+  [[ -t 0 ]] || { print -u2 -r -- "请在交互终端确认。"; return 2; }
+  jobs_list_intro_read || return $?
 }
 # 执行入口下沉后的完整业务流程和控制逻辑。
 run_main_business_flow() {
@@ -1143,10 +1107,6 @@ run_main_business_flow() {
   # 初始化当前流程后续步骤需要使用的变量。
   local file_b=""
 
-  # 展示脚本说明并等待用户确认影响范围。
-  show_readme
-  # 执行当前流程中的独立业务步骤：press_enter_to_continue。
-  press_enter_to_continue
 
   # 执行当前流程中的独立业务步骤：read_file_path。
   read_file_path "第一个文件" || return 0

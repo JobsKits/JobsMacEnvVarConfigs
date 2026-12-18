@@ -1079,8 +1079,8 @@ JOBS_GEMEXT_RUBY
 
 # 自述按终端能力着色，业务日志仍保留原始文本。
 jobs_intro_line() {
-  local role="$1" message="$2" style='0;34'
-  [[ "$role" != title ]] || style='1;31'
+  local role="$1" message="$2" style='0;32'
+  [[ "$role" != title ]] || style='1;32'
   if [[ -t 1 && -n "${TERM:-}" && "${TERM:-}" != dumb && -z "${NO_COLOR+x}" &&
         "${PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]]; then
     printf '\033[%sm%s\033[0m\n' "$style" "$message"
@@ -1095,7 +1095,7 @@ show_script_intro_and_wait() {
   jobs_intro_line body '1、默认只检查；--repair 使用当前 Ruby 重编译缺失扩展，保持 Gem 版本。'
   jobs_intro_line body '2、每个目标先完整备份；失败恢复原目录。旧平台扩展、Ruby、Gem 版本与全局代理保持。'
   jobs_intro_line body '3、日志在系统临时目录的 repair_gem_extensions.log；备份在用户 .JobsMacEnv/backups/gem-native-extensions。'
-  jobs_prompt_output jobs_intro_line body '4、普通模式先回车确认自述，再非空输入执行；Ctrl+C 取消。-t / --unattended 为显式无人值守入口。'
+  jobs_intro_line body '4、普通模式先回车确认自述，再非空输入执行；Ctrl+C 取消。-t / --unattended 为显式无人值守入口。'
   for argument in "$@"; do
     case "$argument" in
       --check) GEMEXT_MODE=check ;;
@@ -1107,9 +1107,11 @@ show_script_intro_and_wait() {
   done
   if (( GEMEXT_UNATTENDED == 0 )); then
     [[ -t 0 ]] || { print -u2 -r -- '请在终端确认，或显式传入 -t。'; exit 2; }
-    local answer=''
-    IFS= read -r "?$(jobs_prompt_render '👉 已了解影响，按回车继续；输入其它内容取消：')" answer || exit 2
-    [[ -z "$answer" ]] || exit 0
+    local jobs_intro_answer=''
+    while true; do
+      IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && break
+    done
   fi
 }
 # 普通入口逐项确认，直接回车跳过本次检查或修复。

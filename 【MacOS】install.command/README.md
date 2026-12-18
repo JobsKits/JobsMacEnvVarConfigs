@@ -88,7 +88,7 @@ cd "脚本所在目录/【MacOS】install.command"
 
 ## <span id="jobs-toc-heading-8" data-jobs-toc="v2">五、操作流程 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-- 阅读终端自述的「一、同步位置」和「二、流程」。直接回车继续，输入任意内容后回车或按 `Ctrl+C` 取消。
+- 阅读终端自述的「一、同步位置」和「二、流程」。直接回车继续，非空输入重问，按 `Ctrl+C` 取消。
 - 校验同步源、解析 `sync_env.txt`，进入「Homebrew健康体检」。已有可用的 Homebrew 时，回车跳过全局更新，输入任意字符后回车执行 `brew update`、`brew upgrade`、`brew cleanup`、`brew doctor`。
 - 跳过 Homebrew 全局更新时，直接复用通过实际筛选验证的现有 [**fzf**](https://formulae.brew.sh/formula/fzf)。同步前按需安装缺失的 fzf 或修复无法使用的 fzf，实际筛选复检失败时停止。
 - 检查 `sync_env.txt` 中的 `JAVA_VERSION`。缺少时可按回车跳过。选择安装后，默认按同一主版本依次尝试 Temurin、Zulu、OpenJDK，再复检对应的 Java 能否运行。需要指定安装候选时可填写 `JAVA_CANDIDATES`。

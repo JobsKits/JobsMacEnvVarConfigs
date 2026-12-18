@@ -540,24 +540,26 @@ APPROVED=0
 NATIVE_ONLY=0
 
 show_intro_and_confirm() {
-    local answer="" argument=""
+    local argument=""
     for argument in "$@"; do
         [[ "$argument" != --yes ]] || APPROVED=1
     done
-    printf '%s\n' '构建安装面板' \
-        '用途：使用 Xcode 命令行工具编译 AppKit 面板，将当前后端和所需资源打包进 App。' \
-        '影响：只生成 App 和本轮构建日志，不执行安装、卸载、sudo 或系统配置修改。' \
-        '默认构建 Apple Silicon / Intel 通用版本；--native 只构建当前架构。' \
-        '取消：Ctrl+C；非交互构建必须显式 --yes。日志位于系统临时目录。'
+    local jobs_intro_format='%s\n'
+    if [[ -t 1 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" &&
+          "${PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]] &&
+       ! env | LC_ALL=C /usr/bin/grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
+        jobs_intro_format='\033[0;32m%s\033[0m\n'
+    fi
+    printf "$jobs_intro_format"  '构建安装面板' \
+        '使用 Xcode 命令行工具打包面板、后端和资源，默认双架构，--native 仅构建当前架构。' \
+        '只生成 App 和系统临时目录中的日志。自动化须显式传 --yes。'
     (( APPROVED )) && return 0
     [[ -t 0 && -t 1 ]] || { printf '%s\n' '缺少显式 --yes，已取消。' >&2; return 2; }
-    if [[ -n "${TERM:-}" && "${TERM:-}" != dumb && "${NO_COLOR+x}" != x ]]; then
-        printf '\033[1;32m仅按回车\033[0m继续构建；\033[1;31m输入任意字符后回车\033[0m取消：'
-    else
-        printf '%s' '仅按回车继续构建；输入任意字符后回车取消：'
-    fi
-    IFS= read -r answer || return 130
-    [[ -z "$answer" ]] || return 130
+    local jobs_intro_answer=''
+    while true; do
+      IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && break
+    done
 }
 
 initialize_build() {

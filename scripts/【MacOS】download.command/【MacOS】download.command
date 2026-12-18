@@ -794,6 +794,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -801,7 +802,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -829,15 +835,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -847,7 +857,7 @@ jobs_list_intro_read() {
 
 
 # ---------- 基础路径 ----------
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题绿色加粗，正文绿色常规字重；非彩色终端输出纯文本。
 # JOBS_INPUT_CHOICE_STYLE_BEGIN
 # 只展示提示选项；不读取答案、不改变默认值、返回码或业务环境。
 # URL仅供显示；纯文本日志传color=0。
@@ -1201,9 +1211,7 @@ jobs_prompt_tee() {
 
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -1217,9 +1225,9 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-${(%):-%x}}")" && pwd)"
 SCRIPT_PATH="${SCRIPT_DIR}/$(basename -- "$0")"
@@ -1713,32 +1721,13 @@ typeset -g JOBS_DOWNLOAD_COBALT_LOCAL_PROCESSING_EFFECTIVE=""
 
 # 打印脚本内置自述，并等待终端用户确认后再继续。
 show_script_intro_and_wait() {
-  if [[ -t 1 && -n "${TERM:-}" && "${TERM:-}" != "dumb" ]]; then
-    clear 2>/dev/null || true
-  fi
-  print -r -- "============================== 脚本内置自述 ==============================" | jobs_intro_style title
-  print -r -- "脚本名称：【MacOS】download.command" | jobs_intro_style title
-  print -r -- "核心用途：输入网页或媒体地址，单个视频直接保存，多个视频归入同一文件夹。" | jobs_intro_style body
-  print -r -- "连续下载：每轮结束后直接粘贴下一个网址，沿用首次选项。网址为空或无效时重新询问，按 Ctrl+C 退出。" | jobs_intro_style body
-  print -r -- "网页识别：优先只读复用已授权的同网址标签页。--current-tab 只用原页，--no-browser-scan 关闭扫描。" | jobs_intro_style body
-  print -r -- "网页视频：HLS 默认由 FFmpeg 封装成 MP4。同页有可用视频流时，跳过疑似播放器测试用的微型无声片段。" | jobs_intro_style body
-  print -r -- "登录状态：原标签页不刷新、不另开登录窗口。Chrome 可在 chrome://inspect/#remote-debugging 授权连接。" | jobs_intro_style body
-  print -r -- "其他网页：自动模式可用临时浏览器静音扫描。yt-dlp 默认可读日常浏览器 Cookie，--no-cookies-from-browser 禁止导入。" | jobs_intro_style body
-  print -r -- "运行策略：download URL 保持原 yt-dlp 体验；download --cobalt URL 可强制 cobalt。" | jobs_intro_style body
-  print -r -- "依赖准备：使用 yt-dlp 路线时复用健康 CLI，缺失或损坏时通过 Homebrew 补齐；cobalt 路线使用系统 curl。" | jobs_intro_style body
-  print -r -- "影响范围：会在当前目录写入下载文件，并访问目标站点或配置的 API。" | jobs_intro_style body
-  print -r -- 'yt-dlp 路线按需补齐必要工具，复检成功后再下载。' | jobs_intro_style body
-  print -r -- "cobalt API：默认不调用公开托管 API；请通过 JOBS_DOWNLOAD_COBALT_API 指向自建实例。" | jobs_intro_style body
-  print -r -- "日志文件：${LOG_FILE}" | jobs_intro_style body
-  print -r -- "取消方式：确认前按 Ctrl+C 终止，不会继续执行下载业务。" | jobs_intro_style body
-  print -r -- "停止下载：下载中按 Ctrl+C。本轮未完成的文件会自动删除，已完成的文件会保留。" | jobs_intro_style body
-  print -r -- "==========================================================================" | jobs_intro_style title
-  echo "" | jobs_intro_style body
-  if [[ ! -t 0 ]]; then
-    print -u2 -r -- "当前没有可交互输入，请在终端中重新运行。"
-    exit 1
-  fi
-  jobs_list_intro_read -r "?$(jobs_prompt_render "👉 已了解脚本用途与影响，按回车继续；按 Ctrl+C 取消：")" _ || exit 1
+  print -r -- 'download' | jobs_intro_style title
+  print -r -- "下载有权保存的网页视频或媒体直链，写入当前目录。单网址模式可连续输入。" | jobs_intro_style body
+  print -r -- "可复用已授权标签页，yt-dlp 默认可读浏览器 Cookie。使用 --no-cookies-from-browser 禁止导入。" | jobs_intro_style body
+  print -r -- "按需补齐下载工具，使用 cobalt 时会向所配置的 API 提交网址。" | jobs_intro_style body
+  print -r -- "Ctrl+C 清除本轮未完成文件，保留已完成下载。日志：${LOG_FILE}" | jobs_intro_style body
+  [[ -t 0 ]] || { print -u2 -r -- "请在交互终端确认。"; return 2; }
+  jobs_list_intro_read || return $?
 }
 # 输出 download 命令用法，说明 yt-dlp 与 cobalt 两种后端。
 jobs_download_print_usage() {

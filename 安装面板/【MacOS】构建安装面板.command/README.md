@@ -28,7 +28,7 @@
 
 ## 二、<span id="run">运行</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-双击脚本先看内置自述，仅按回车开始构建，输入其它内容或 Ctrl+C 取消。明确的非交互调用：
+双击脚本先看内置自述，仅按回车开始构建，输入其它内容重问，Ctrl+C 取消。明确的非交互调用：
 
 ```zsh
 /bin/zsh ./【MacOS】构建安装面板.command --yes

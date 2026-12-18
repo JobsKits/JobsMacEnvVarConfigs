@@ -873,8 +873,8 @@ prepare_display_context() {
         exit 1
     fi
     if [[ -t 1 && -n "${TERM:-}" && "${TERM:-}" != dumb && -z "${NO_COLOR+x}" ]]; then
-        TITLE_COLOR=$'\033[1;31m'
-        BODY_COLOR=$'\033[0;34m'
+        TITLE_COLOR=$'\033[1;32m'
+        BODY_COLOR=$'\033[0;32m'
         RESET_COLOR=$'\033[0m'
     fi
 }
@@ -897,7 +897,11 @@ show_script_intro_and_wait() {
         print -u2 -r -- "Sourcetree 正在运行；请先正常退出后重试，避免中断任务。"
         exit 1
     fi
-    read -r "?$(jobs_prompt_render "已了解范围，按回车恢复，Ctrl+C 取消：")" _ || exit 1
+    local jobs_intro_answer=''
+    while true; do
+      IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && break
+    done
 }
 # 只保存动作与结果，不记录完整配置或环境。
 record_result() {

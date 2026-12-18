@@ -791,6 +791,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 左方向键把控制权交回已有的 list，不启动第二份菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -798,7 +799,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -826,14 +832,18 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -878,25 +888,25 @@ show_script_intro_and_wait() {
   local dependency_note='选择开启共享时会检查 ngrok 和 jq，自动补齐缺失或损坏的工具。'
   if [[ -t 0 && -t 1 && -n "${TERM:-}" && "$TERM" != dumb && ! -v NO_COLOR ]]; then
     USE_COLOR=1
-    printf '\033[1;31m%s\033[0m\n' '脚本名称：【MacOS】tunnel.command'
-    printf '\033[0;34m%s\033[0m\n' '用途：将本地 HTTP(S) 服务或选定文件夹临时映射到公网。' \
+    printf '\033[1;32m%s\033[0m\n' '脚本名称：【MacOS】tunnel.command'
+    printf '\033[0;32m%s\033[0m\n' '用途：将本地 HTTP(S) 服务或选定文件夹临时映射到公网。' \
       "$dependency_note" '关闭终端可选择保留或结束共享，关机或重启后需重新开启。'
   else
     print -rl -- '脚本名称：【MacOS】tunnel.command' \
       '用途：将本地 HTTP(S) 服务或选定文件夹临时映射到公网。' \
       "$dependency_note" '关闭终端可选择保留或结束共享，关机或重启后需重新开启。'
   fi
-  printf '状态与日志目录：%s\n' "$HOME/Library/Caches/JobsMacEnv/tunnel"
+  if (( ${USE_COLOR:-0} )); then
+    printf '\033[0;32m状态与日志目录：%s\033[0m\n' "$HOME/Library/Caches/JobsMacEnv/tunnel"
+  else
+    printf '状态与日志目录：%s\n' "$HOME/Library/Caches/JobsMacEnv/tunnel"
+  fi
   if [[ ! -t 0 || ! -t 1 || $# -ne 0 ]]; then
     print -u2 -r -- '请在交互终端运行 tunnel。'
     return 1
   fi
 
-  local answer=""
-  if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    show_prompt '按回车继续，Ctrl+C 取消：'
-  fi
-  IFS= jobs_list_intro_read -r answer && [[ -z "$answer" ]]
+  jobs_list_intro_read || return $?
 }
 # 初始化当前登录会话的私有状态目录，所有写入在确认之后。
 initialize_runtime() {

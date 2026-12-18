@@ -4,7 +4,7 @@
 # - 脚本名称：网页整页截图（jshot）。
 # - 核心用途：打开浏览器地址或本地文件，将完整滚动页面保存为一张 PNG。
 # - 影响范围：连接经许可的 Chrome 标签页或启动独立浏览器，写入所选输出路径。
-# - 运行提示：回车使用系统桌面，Ctrl+C 取消。
+# - 运行提示：保存位置回车使用系统桌面，交互保存后继续等待下一个目标，Ctrl+C 结束。
 # >>> Jobs Homebrew regional downloads >>>
 # 仅在已决定下载时查出口。响应只取地区码，不记录 IP。
 jobs_brew_region() {
@@ -788,7 +788,7 @@ jobs_terminal_style_bootstrap() {
 jobs_terminal_style_bootstrap "$0" "$@"
 # <<< Jobs terminal style protection v1 <<<
 
-typeset LOG_FILE='' TARGET_URL='' OUTPUT_PATH='' NODE_BIN='' NPM_BIN=''
+typeset LOG_FILE='' NODE_BIN='' NPM_BIN=''
 typeset NODE_VERSION='' NPM_VERSION=''
 typeset CAPTURE_MODE='' EXPAND_DETAILS=0 INTERACTIVE_BROWSER=0 CURRENT_TAB=0
 typeset JSHOT_FZF_BIN=''
@@ -1220,14 +1220,10 @@ jobs_brew_install_or_exit() {
 # <<< Jobs Homebrew install choice <<<
 
 show_script_intro() {
-  print_styled '1;31' '网页整页截图（jshot）'
-  print_styled '0;34' '输入浏览器地址，或输入／拖入本地文件，将完整滚动页面保存为 PNG。'
-  print_styled '0;34' '「展开折叠内容」优先使用 Chrome 中的同地址标签页。未匹配时可在当前 Chrome 中选页。'
-  print_styled '0;34' '需要登录、手动打开或调整页面时，可选浏览器确认模式，准备好后按回车截图。'
-  print_styled '0;34' '网页证书异常时，可确认后继续本次截图。'
-  print_styled '0;34' '也可选择独立浏览器。保存地址回车使用系统桌面，Ctrl+C 取消。'
-  print_styled '0;34' '输入目标后按需补齐 Node.js / npm。截图时自动选取兼容的 Playwright 和对应的后备浏览器。'
-  print_styled '0;34' '日志保存在系统临时目录的 jshot.log.*。'
+  print_styled '1;32' '网页整页截图（jshot）'
+  print_styled '0;32' '将网址或本地文件的完整页面保存为 PNG，默认保存到桌面。'
+  print_styled '0;32' '可选 Chrome 标签页或独立浏览器。按需补齐 Node.js、Playwright 和浏览器。'
+  print_styled '0;32' '交互时保存后继续输入下一页，Ctrl+C 结束。日志在系统临时目录的 jshot.log.*。'
 }
 
 parse_arguments() {
@@ -1363,9 +1359,9 @@ normalize_target() {
 }
 
 choose_url() {
-  local input=''
+  local input='' target_hint="$1"
   while true; do
-    print_styled '1;31' '浏览器地址或本地文件 > ' ''
+    print_styled '1;31' "$target_hint" ''
     if ! IFS= read -r input; then
       log_message '0;34' '已取消截图。'
       return 130
@@ -2434,18 +2430,19 @@ NODE
   log_message '1;32' "✔ 已保存：$OUTPUT_PATH"
 }
 
-main() {
+run_capture_task() {
   local config_step=url result_code=0 use_menu=0
-  show_script_intro # 显示用途、保存默认值及取消方式。
-  parse_arguments "$@" || return $? # 处理帮助和无效参数。
+  local TARGET_URL='' OUTPUT_PATH=''
   if [[ -t 0 && -t 2 && -z "$CAPTURE_MODE" ]]; then
     use_menu=1
+    # 菜单选择只对当前页面有效，显式命令行选项则贯穿整个会话。
+    local EXPAND_DETAILS=0 INTERACTIVE_BROWSER=0 CURRENT_TAB=0
   fi
   while true; do
     result_code=0
     case "$config_step" in
       url)
-        choose_url || return $?
+        choose_url "$1" || return $?
         if (( use_menu )); then
           config_step=mode
         else
@@ -2480,6 +2477,23 @@ main() {
         esac
         ;;
     esac
+  done
+}
+
+main() {
+  local jobs_intro_answer='' target_hint='浏览器地址或本地文件 > '
+  show_script_intro
+  parse_arguments "$@" || return $?
+  if [[ -t 0 ]]; then
+    while true; do
+      IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && break
+    done
+  fi
+  while true; do
+    run_capture_task "$target_hint" || return $?
+    [[ -t 0 && -t 2 ]] || return 0
+    target_hint='下一个浏览器地址或本地文件（Ctrl+C 结束） > '
   done
 }
 

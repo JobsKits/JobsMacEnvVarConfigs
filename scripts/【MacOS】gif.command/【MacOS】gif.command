@@ -792,6 +792,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -799,7 +800,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -827,15 +833,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -845,7 +855,7 @@ jobs_list_intro_read() {
 
 
 
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题绿色加粗，正文绿色常规字重；非彩色终端输出纯文本。
 # >>> Jobs Homebrew install choice >>>
 # 输出安装诊断，避免混入返回的命令路径。
 # JOBS_INPUT_CHOICE_STYLE_BEGIN
@@ -1656,9 +1666,7 @@ jobs_brew_install_or_exit() {
 # <<< Jobs Homebrew install choice <<<
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -1672,9 +1680,9 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-${(%):-%x}}")" && pwd)"
 SCRIPT_PATH="${SCRIPT_DIR}/$(basename -- "$0")"
@@ -1790,26 +1798,7 @@ clear_terminal_soft() {
   command clear 2>/dev/null || true
   printf '\033[3J\033[H\033[2J'
 }
-# 展示脚本用途和影响范围，并在执行前等待用户确认。
-show_intro_if_double_clicked() {
-  local current_name="$(basename -- "$SCRIPT_PATH")"
-  [[ "$current_name" == *.command ]] || return 0
 
-  clear_terminal_soft
-  bold_echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" | jobs_intro_style title
-  bold_echo "      Jobs GIF 录制入口" | jobs_intro_style title
-  bold_echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" | jobs_intro_style title
-  info_echo "本脚本支持当前终端录制和全屏录制，并在结束后生成 session.gif / session.mp4。" | jobs_intro_style body
-  info_echo "正式开始录制前会清屏，gif 的设置过程不会进入录制内容。" | jobs_intro_style body
-  warn_echo "结束录制：录制过程中按 Ctrl-C。" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  gray_echo "输出默认路径：~/Desktop/Gif@YYYY.MM.DD HH:MM:SS" | jobs_intro_style body
-  gray_echo "终端录制使用 asciinema / agg；需要视频转码时使用 FFmpeg；全屏录制使用 macOS 自带 screencapture。" | jobs_intro_style body
-  echo "" | jobs_intro_style body
-  print -u2 -r -- "$(jobs_prompt_render "按回车继续...")"
-  local _answer=""
-  IFS= jobs_list_intro_read -r _answer
-}
 # 封装 trim_text 对应的独立处理逻辑。
 trim_text() {
   local value="$1"
@@ -2905,17 +2894,11 @@ repair_from_path() {
 }
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
-  print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- '脚本名称：【MacOS】gif.command' | jobs_intro_style title
-  print -r -- '核心用途：录制当前终端或全屏，导出 GIF / MP4；也可重新转换已有录制。' | jobs_intro_style body
-  print -r -- '影响范围：按所选操作复用健康的录制／转码工具，只在缺失或损坏时通过 Homebrew 自动补齐。' | jobs_intro_style body
-  print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
-  print -r -- '============================================================================' | jobs_intro_style title
-  if [[ ! -t 0 ]]; then
-    print -u2 -r -- '当前没有可交互输入，请在终端中重新运行。'
-    return 1
-  fi
-  jobs_list_intro_read -r "?$(jobs_prompt_render "👉 已了解脚本用途与影响，按回车继续；按 Ctrl+C 取消：")" _
+  print -r -- 'gif' | jobs_intro_style title
+  print -r -- "录制当前终端或全屏，导出 GIF / MP4，也可转换已有录制。" | jobs_intro_style body
+  print -r -- "缺少录制或转码工具时通过 Homebrew 补齐。录制中按 Ctrl+C 结束。" | jobs_intro_style body
+  [[ -t 0 ]] || { print -u2 -r -- "请在交互终端确认。"; return 2; }
+  jobs_list_intro_read || return $?
 }
 # 执行入口下沉后的完整业务流程和控制逻辑。
 # 在写入配置或开始录制之前收集所有选择。
@@ -2988,8 +2971,6 @@ run_main_business_flow() {
       ;;
   esac
 
-  # 展示脚本说明并等待用户确认影响范围。
-  show_intro_if_double_clicked
   # 准备后续业务需要的配置、目录或运行上下文。
   load_config
   collect_recording_config || return $?

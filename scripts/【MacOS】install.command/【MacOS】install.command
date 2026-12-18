@@ -1,8 +1,7 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】install.command
-# - 核心用途：执行“install”对应的自动化任务。
-# - 影响范围：可能修改当前项目、用户环境或脚本指定的目标。
+# - 核心用途：按菜单选择安装开发工具、SDK 和依赖，可能修改 Shell 配置并请求管理员密码。
 # - 运行提示：运行后会先打印内置自述；终端模式按回车确认后继续，按 Ctrl+C 可取消。
 
 # >>> Jobs Homebrew regional downloads >>>
@@ -839,6 +838,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -846,7 +846,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -874,15 +879,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -906,7 +915,7 @@ jobs_list_intro_read() {
 # ============================================================
 
 # ---------- 基础路径 ----------
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题绿色加粗，正文绿色常规字重；非彩色终端输出纯文本。
 # >>> Jobs Homebrew install choice >>>
 # 输出安装诊断，避免混入返回的命令路径。
 # JOBS_INPUT_CHOICE_STYLE_BEGIN
@@ -1665,9 +1674,7 @@ jobs_brew_install_or_exit() {
 # <<< Jobs Homebrew install choice <<<
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -1681,9 +1688,9 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
-  ' | jobs_prompt_filter
+  ' | jobs_url_stream
 }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-${(%):-%x}}")" && pwd)"
 SCRIPT_PATH="${SCRIPT_DIR}/$(basename -- "$0")"
@@ -2208,100 +2215,7 @@ post_openjdk_hint() {
   warm_echo "如果使用 jenv 管理 Java，推荐执行："
   warm_echo '  jenv add "$(brew --prefix)/opt/openjdk/libexec/openjdk.jdk/Contents/Home"'
 }
-# ---------- 内置自述 ----------
-jobs_install_show_readme_and_wait() {
-  clear 2>/dev/null || true
 
-  {
-    cat <<'EOFREADME' | jobs_intro_style auto | jobs_prompt_filter
-============================================================
-【MacOS】install.command - macOS 新系统配置（fzf 菜单版）
-============================================================
-
-这是 【MacOS】install.command 的内置自述，不读取同级 README.md。
-
-核心原则：
-  1. 不再一股脑安装。
-  2. 启动后使用 fzf 输出多选菜单。
-  3. 菜单额外提供“✅ 全选安装”。
-  4. 每个部件都会先自检：
-     - 不存在：安装最新版
-     - 已存在：更新到最新版 / 刷新配置
-  5. 第三方依赖已存在时统一确认一次是否升级，不再逐项询问：
-     - brew cask
-     - brew formula
-     - npm 全局包
-     - gem 包
-  6. 其他安装 / 更新动作执行前都会强提示：
-     - 直接回车：执行安装 / 更新
-     - 输入任意字符后回车：跳过
-
-Homebrew 第三方配置：
-  - brew cask 只需要维护脚本顶部 BREW_CASKS 数组里的第三方名称。
-  - brew formula 只需要维护脚本顶部 BREW_FORMULAE 数组里的第三方名称。
-  - 菜单项会自动根据这两个数组生成。
-  - 执行时会自动拼出 brew install / brew install --cask 命令。
-  - Python Tk 安装时按 Homebrew 当前 Python 的版本选择对应公式。
-  - 少数需要 tap / 后置初始化的 cask / formula，会由脚本内部自动处理，不需要写在数组里。
-
-当前 BREW_CASKS：
-EOFREADME
-
-    local pkg
-    for pkg in "${BREW_CASKS[@]}"; do
-      echo "  - ${pkg}" | jobs_intro_style body
-    done
-
-    cat <<'EOFREADME' | jobs_intro_style auto | jobs_prompt_filter
-
-当前 BREW_FORMULAE：
-EOFREADME
-
-    for pkg in "${BREW_FORMULAE[@]}"; do
-      echo "  - ${pkg}" | jobs_intro_style body
-    done
-
-    cat <<'EOFREADME' | jobs_intro_style auto | jobs_prompt_filter
-
-将支持选择的部件（菜单从上到下按此顺序显示）：
-  - ✅ 全选安装
-  - Xcode Command Line Tools
-  - Xcode iOS 平台组件
-  - Oh My Zsh
-  - Homebrew
-  - brew cask：由 BREW_CASKS 自动生成
-  - brew formula：由 BREW_FORMULAE 自动生成
-  - Rosetta 2
-  - npm 全局包：quicktype
-  - npm 全局包：OpenCLI
-  - npm 全局包：CodeGraph
-  - gem 包：cocoapods
-  - Git LFS 初始化与大文件参数
-  - JobsKits 仓库：JobsSoftware.MacOS、JobsMacEnvVarConfig
-  - 手动下载页：VS Code、Android Studio、Python
-
-启动菜单前置依赖：
-  - 菜单依赖 fzf。
-  - 经 list 进入时，复用已体检的 fzf。安装所选项目需要的上游工具才按需补齐。
-  - Homebrew 首次安装仍需选路径；Apple 安装或许可由系统界面处理。
-  - 这是为了让后续功能选择能够正常显示，不代表进入了全量安装。
-
-说明：
-  - 该命令名与系统 /usr/bin/install 有冲突风险。
-  - 日志路径：/tmp/install.log
-  - 部分步骤依赖 GitHub / raw.githubusercontent.com。
-  - 部分 sudo 步骤可能要求输入系统密码。
-  - 本脚本不会递归执行 JobsMacEnvVarConfig/【MacOS】install.command，避免自调用死循环。
-============================================================
-EOFREADME
-  } | jobs_intro_style auto
-
-  if [[ "${JOBS_LIST_PARENT_MENU:-}" == list ]]; then
-    jobs_list_intro_read -r _answer
-  else
-    pause_for_enter "$(jobs_prompt_render "👉 请确认没有误操作。按回车进入菜单准备流程，或按 Ctrl+C 取消...")"
-  fi
-}
 # ---------- 菜单前置依赖：Homebrew / fzf ----------
 install_homebrew_without_menu() {
   if [[ "${DRY_RUN:-0}" == 1 ]]; then
@@ -3281,8 +3195,6 @@ jobs_install_main() {
   # 执行当前流程中的独立业务步骤：处理当前语句。
   : > "${LOG_FILE}"
 
-  # 展示脚本说明并等待用户确认影响范围。
-  jobs_install_show_readme_and_wait || return $?
   # 执行安装步骤，并保留命令失败信息供后续排查。
   install "$@" || return $?
 
@@ -3291,17 +3203,11 @@ jobs_install_main() {
 }
 # 打印脚本内置自述，并按运行入口决定是否等待用户确认。
 show_script_intro_and_wait() {
-  print -r -- '============================== 脚本内置自述 ==============================' | jobs_intro_style title
-  print -r -- '脚本名称：【MacOS】install.command' | jobs_intro_style title
-  print -r -- '核心用途：执行“install”对应的自动化任务。' | jobs_intro_style body
-  print -r -- '影响范围：可能修改当前项目、用户环境或脚本指定的目标。' | jobs_intro_style body
-  print -r -- '取消方式：确认前按 Ctrl+C 终止，不会继续执行后续业务。' | jobs_intro_style body
-  print -r -- '============================================================================' | jobs_intro_style title
-  if [[ ! -t 0 ]]; then
-    print -u2 -r -- '当前没有可交互输入，请在终端中重新运行。'
-    return 1
-  fi
-  jobs_list_intro_read -r "?$(jobs_prompt_render "👉 已了解脚本用途与影响，按回车继续；按 Ctrl+C 取消：")" _
+  print -r -- 'install' | jobs_intro_style title
+  print -r -- "按菜单选择安装开发工具、SDK 和依赖，可能修改 Shell 配置并请求管理员密码。" | jobs_intro_style body
+  print -r -- "菜单需要 fzf，缺失时先准备 Homebrew 和 fzf。日志：${LOG_FILE}" | jobs_intro_style body
+  [[ -t 0 ]] || { print -u2 -r -- "请在交互终端确认。"; return 2; }
+  jobs_list_intro_read || return $?
 }
 # 统一收口脚本入口，仅委托已经拆分完成的业务流程。
 main() {

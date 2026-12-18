@@ -683,7 +683,14 @@ else
     return "${ENTRY_TEST_RESULT:-0}"
   }
 fi
-main "$@"
+# 定点测试开场之后的后台任务，直接调用已确认的内部流程。
+if [[ "${ENTRY_TEST_CONFIRMED:-0}" == 1 ]]; then
+  JOBS_UPDATE_ENTRY_READY=1
+  jobs_update_prepare_confirmed_run
+  jobs_update_run_confirmed_flow
+else
+  main "$@"
+fi
 entry_result=$?
 print -r -- "$entry_result" > "$ENTRY_TEST_CASE/result"
 exit "$entry_result"
@@ -693,7 +700,7 @@ DRIVER
 # 为每一项准备独立的旧日志和环境。
 reset_fixture() {
   export ENTRY_TEST_CASE="$TEST_ROOT/case-$TEST_COUNT" ENTRY_TEST_MODE=stub ENTRY_TEST_RESULT=0 ENTRY_TEST_AUTH=denied TERM=xterm-256color
-  unset NO_COLOR
+  unset NO_COLOR ENTRY_TEST_CONFIRMED
   /bin/mkdir -p "$ENTRY_TEST_CASE/runtime"
   print -r -- preserved > "$ENTRY_TEST_CASE/log"
   : > "$ENTRY_TEST_CASE/calls"
@@ -715,10 +722,26 @@ drain_pty() {
     TEST_TRANSCRIPT+="$chunk"$'\n'
   done
 }
+# 首屏先输入非空内容，必须再次提示，空回车前不得改日志或执行假业务。
+confirm_intro() {
+  local attempt input before
+  for input in 'x' ' ' ''; do
+    before="$TEST_TRANSCRIPT"
+    for attempt in {1..200}; do
+      drain_pty
+      [[ "${TEST_TRANSCRIPT#"$before"}" == *'按回车继续'* ]] && break
+      /bin/sleep 0.02
+    done
+    [[ "${TEST_TRANSCRIPT#"$before"}" == *'按回车继续'* ]] || return 1
+    [[ "$(< "$ENTRY_TEST_CASE/log")" == preserved && ! -s "$ENTRY_TEST_CASE/calls" ]] || return 1
+    zpty -w -n "$TEST_PTY" "$input"$'\n' || return 1
+  done
+}
 # 启动真正有 TTY 的假业务入口，等待结果或测试所需的输入提示。
 start_pty() {
   TEST_PTY="entry-$TEST_COUNT"
   zpty -b "$TEST_PTY" /bin/zsh "$TEST_ROOT/driver.zsh" "$@" || return 1
+  confirm_intro || return 1
   local attempt
   for attempt in {1..500}; do
     drain_pty
@@ -810,6 +833,7 @@ test_download_cancel() {
   export ENTRY_TEST_MODE=interrupt_progress
   TEST_PTY="entry-cancel-$TEST_COUNT"
   zpty -b "$TEST_PTY" /bin/zsh "$TEST_ROOT/driver.zsh" || return 1
+  confirm_intro || return 1
   local attempt
   for attempt in {1..150}; do
     drain_pty
@@ -849,17 +873,17 @@ test_installed_short_command() {
   [[ -f "$ENTRY_TEST_CASE/loaded" && ! -s "$ENTRY_TEST_CASE/error" ]] &&
     /usr/bin/grep -Fq '用法' "$ENTRY_TEST_CASE/output"
 }
-# 默认入口直接执行，整个 TTY 会话无需发送回车或文字。
+# 默认入口仅在空回车后执行。
 test_default_entry() {
   start_pty || return 1
   finish_pty || return 1
   [[ "$(< "$ENTRY_TEST_CASE/result")" == 0 && "$(< "$ENTRY_TEST_CASE/calls")" == called ]] || return 1
   ! /usr/bin/grep -Fq preserved "$ENTRY_TEST_CASE/log"
 }
-# 终端自述保留标题红粗体、正文蓝常规字重，文件不含 ANSI。
+# 终端自述保留标题绿粗体、正文绿常规字重，文件不含 ANSI。
 test_terminal_colors() {
   test_default_entry || return 1
-  [[ "$TEST_TRANSCRIPT" == *$'\033[1;31m'* && "$TEST_TRANSCRIPT" == *$'\033[0;34m'* ]] || return 1
+  [[ "$TEST_TRANSCRIPT" == *$'\033[1;32m更新开发环境（update）\033[0m'* && "$TEST_TRANSCRIPT" == *$'\033[0;32m安装所有可用的 macOS 更新'* ]] || return 1
   ! /usr/bin/grep -q $'\033' "$ENTRY_TEST_CASE/log"
 }
 # 日志和用于结果核验的命令记录都保留原地址和标点。
@@ -891,7 +915,7 @@ test_plain_urls() {
     dumb) export TERM=dumb ;;
     sourcetree) export SOURCETREE_URL_TEST=1 ;;
     redirected)
-      /bin/zsh "$TEST_ROOT/driver.zsh" < /dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || return 1
+      ENTRY_TEST_CONFIRMED=1 /bin/zsh "$TEST_ROOT/driver.zsh" < /dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || return 1
       TEST_TRANSCRIPT="$(< "$ENTRY_TEST_CASE/output")"
       ;;
   esac
@@ -954,18 +978,25 @@ DRIVER
   /usr/bin/grep -Fxq '✔ 升级 brew cask: fixture（ipv6）：完成' "$ENTRY_TEST_CASE/log" &&
     ! /usr/bin/grep -q $'\033' "$ENTRY_TEST_CASE/log"
 }
-# 无参数默认流程不依赖 TTY，保留最终失败返回值。
+# 重定向与管道空行不能授权升级，先前日志保持不变。
+test_no_interactive_input() {
+  local result=0
+  /bin/zsh "$TEST_ROOT/driver.zsh" <<< '' > "$ENTRY_TEST_CASE/output" 2>&1 || result=$?
+  [[ "$result" == 130 && ! -s "$ENTRY_TEST_CASE/calls" && "$(< "$ENTRY_TEST_CASE/log")" == preserved ]] || return 1
+  ! /usr/bin/grep -q $'\033' "$ENTRY_TEST_CASE/output"
+}
+# 已经确认的后台业务仍保留最终失败返回值。
 test_unattended_result() {
   export ENTRY_TEST_RESULT=7
   local result=0
-  /bin/zsh "$TEST_ROOT/driver.zsh" < /dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || result=$?
+  ENTRY_TEST_CONFIRMED=1 /bin/zsh "$TEST_ROOT/driver.zsh" < /dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || result=$?
   [[ "$result" == 7 && "$(< "$ENTRY_TEST_CASE/calls")" == called ]] || return 1
   ! /usr/bin/grep -q $'\033' "$ENTRY_TEST_CASE/output" "$ENTRY_TEST_CASE/log"
 }
 # 缓存授权直接全量执行，正常退出后本轮保活进程已结束。
 test_cached_auth_cleanup() {
   export ENTRY_TEST_MODE=auth ENTRY_TEST_AUTH=cached
-  /bin/zsh "$TEST_ROOT/driver.zsh" </dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || return 1
+  ENTRY_TEST_CONFIRMED=1 /bin/zsh "$TEST_ROOT/driver.zsh" </dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || return 1
   local keepalive_pid="$(< "$ENTRY_TEST_CASE/keepalive")"
   ! kill -0 "$keepalive_pid" 2>/dev/null || return 1
   [[ "$(< "$ENTRY_TEST_CASE/sudo-calls")" == $'sudo|-n -v\nsudo|-n fixture-command' ]]
@@ -974,7 +1005,7 @@ test_cached_auth_cleanup() {
 test_background_auth_denied() {
   export ENTRY_TEST_MODE=auth
   local result=0
-  /bin/zsh "$TEST_ROOT/driver.zsh" </dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || result=$?
+  ENTRY_TEST_CONFIRMED=1 /bin/zsh "$TEST_ROOT/driver.zsh" </dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || result=$?
   [[ "$result" == 1 && ! -f "$ENTRY_TEST_CASE/keepalive" ]] || return 1
   [[ "$(< "$ENTRY_TEST_CASE/sudo-calls")" == $'sudo|-n -v\nsudo|-n fixture-command' ]] || return 1
   /usr/bin/grep -Fq '缺少该命令的管理员授权' "$ENTRY_TEST_CASE/log"
@@ -984,6 +1015,7 @@ test_initial_auth_once() {
   export ENTRY_TEST_MODE=auth
   TEST_PTY="entry-auth-$TEST_COUNT"
   zpty -b "$TEST_PTY" /bin/zsh "$TEST_ROOT/driver.zsh" || return 1
+  confirm_intro || return 1
   local attempt ready=0
   for attempt in {1..500}; do
     drain_pty
@@ -1022,11 +1054,12 @@ print >/dev/tty
 MOCK
   /bin/chmod 700 "$ENTRY_TEST_CASE/brew" || return 1
   if [[ "$mode" == redirected ]]; then
-    /bin/zsh "$TEST_ROOT/driver.zsh" </dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || rc=$?
+    ENTRY_TEST_CONFIRMED=1 /bin/zsh "$TEST_ROOT/driver.zsh" </dev/null > "$ENTRY_TEST_CASE/output" 2>&1 || rc=$?
     [[ "$rc" == 1 && "$(<"$ENTRY_TEST_CASE/brew-env")" == 'upgrade|/usr/bin/false' ]] || return 1
   else
     TEST_PTY="entry-brew-$TEST_COUNT"
     zpty -b "$TEST_PTY" /bin/zsh "$TEST_ROOT/driver.zsh" || return 1
+    confirm_intro || return 1
     for i in {1..500}; do
       drain_pty
       [[ "$TEST_TRANSCRIPT" == *MOCK_BREW_AUTH* || -f "$ENTRY_TEST_CASE/result" ]] && break
@@ -1089,7 +1122,7 @@ test_full_default_flow() {
 test_unattended_keeps_pub_cache() {
   export ENTRY_TEST_MODE=flow ENTRY_TEST_AUTH=cached
   local result=0
-  /bin/zsh "$TEST_ROOT/driver.zsh" <<< 'repair' > "$ENTRY_TEST_CASE/output" 2>&1 || result=$?
+  ENTRY_TEST_CONFIRMED=1 /bin/zsh "$TEST_ROOT/driver.zsh" <<< 'repair' > "$ENTRY_TEST_CASE/output" 2>&1 || result=$?
   [[ "$result" == 1 ]] || return 1
   ! /usr/bin/grep -Fxq 'jobs_update_pub_cache' "$ENTRY_TEST_CASE/calls" || return 1
   ! /usr/bin/grep -Fq '➤ Dart pub 缓存：' "$ENTRY_TEST_CASE/output" || return 1
@@ -1099,7 +1132,7 @@ test_unattended_keeps_pub_cache() {
 test_signal_cleanup() {
   export ENTRY_TEST_MODE=signal
   local driver_pid='' worker_pid='' sleeper_pid='' result=0
-  /bin/zsh "$TEST_ROOT/driver.zsh" < /dev/null > "$ENTRY_TEST_CASE/output" 2>&1 &
+  ENTRY_TEST_CONFIRMED=1 /bin/zsh "$TEST_ROOT/driver.zsh" < /dev/null > "$ENTRY_TEST_CASE/output" 2>&1 &
   driver_pid=$!
   if ! wait_for_file "$ENTRY_TEST_CASE/sleeper"; then
     kill -TERM "$driver_pid" 2>/dev/null || true
@@ -1139,7 +1172,7 @@ run_tests() {
   if [[ "${JOBS_UPDATE_TEST_VARIANT:-terminal}" == terminal ]]; then
     run_case '已安装短命令从环境目录加载私有库' test_installed_short_command
   fi
-  run_case '默认TTY无需确认输入' test_default_entry
+  run_case '默认TTY空回车继续，文字和空格重问' test_default_entry
   run_case '单行旋转、原生进度和错误分行' test_download_progress tty
   run_case '禁色合并进度和纯文本日志' test_download_progress plain
   run_case '静默下载独立计量、续传进度和停滞' test_artifact_progress
@@ -1153,7 +1186,8 @@ run_tests() {
   run_case '重定向保留纯文本 URL' test_plain_urls redirected
   run_case 'NO_COLOR完整降级' test_no_color
   run_case 'Terminal.app绿色粗体完成行、纯文本日志和无OSC查询' test_apple_terminal_style
-  run_case '默认非TTY传播假业务失败' test_unattended_result
+  run_case '重定向空行不启动业务' test_no_interactive_input
+  run_case '已确认的后台流程传播假业务失败' test_unattended_result
   run_case '缓存授权直接执行且结束停止保活' test_cached_auth_cleanup
   run_case '后台无授权不等待密码并报告未完成' test_background_auth_denied
   run_case '启动时一次授权后无交互执行' test_initial_auth_once

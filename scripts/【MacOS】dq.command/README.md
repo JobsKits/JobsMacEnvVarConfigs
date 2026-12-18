@@ -41,7 +41,7 @@ dq --open $APPLICATIONS_DIR/Otty.app
 dq --dry-run ~/Downloads/Otty.dmg
 ```
 
-直接输入 `dq` 时，脚本会询问文件路径；可以手动输入，也可以从 Finder 拖入文件、App 或目录后回车。没有输入内容时会继续询问，直到输入路径或按 `Ctrl+C` 取消。
+直接输入 `dq` 时，阅读自述并按回车后输入文件路径；可以手动输入，也可以从 Finder 拖入文件、App 或目录后回车。没有输入内容时会继续询问，直到输入路径或按 `Ctrl+C` 取消。
 
 参数说明：
 

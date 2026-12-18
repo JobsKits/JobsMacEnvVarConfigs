@@ -793,6 +793,7 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
+  local jobs_list_has_text=0
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
@@ -800,7 +801,12 @@ jobs_list_confirm_start() {
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_has_text )) || return 0
+        jobs_list_has_text=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -828,15 +834,19 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *) jobs_list_has_text=1 ;;
     esac
   done
 }
-# 独立启动保留原read参数；list来源的返回/取消立即结束子脚本而不执行业务。
+# 首屏只接受空回车。list 入口另保留方向键返回和取消。
 jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
-    builtin read "$@"
-    return $?
+    local jobs_intro_answer
+    while true; do
+      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      [[ -z "$jobs_intro_answer" ]] && return 0
+    done
   fi
   local jobs_list_confirm_status=0
   jobs_list_confirm_start || jobs_list_confirm_status=$?
@@ -1267,26 +1277,15 @@ jobs_brew_install_or_exit() {
 
 # 仅为可用终端渲染自述；重定向及 NO_COLOR 保持纯文本。
 orc_intro_line() {
-  local role="$1" text="$2" color='0;34'
-  [[ "$role" != title ]] || color='1;31'
+  local role="$1" text="$2" color='0;32'
+  [[ "$role" != title ]] || color='1;32'
   if [[ -t 2 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" && "${PLAIN_OUTPUT:-0}" != 1 ]]; then
     printf '\033[%sm%s\033[0m\n' "$color" "$text" >&2
   else
     print -u2 -r -- "$text"
   fi
 }
-# 显示两种确认选项；任意非空输入或 EOF 均取消。
-orc_confirm() {
-  local answer=''
-  [[ -t 0 ]] || { orc_note '✖ 需要交互终端，未执行安装或识别。'; return 2; }
-  if [[ -t 2 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" && "${PLAIN_OUTPUT:-0}" != 1 ]]; then
-    printf '%s；\033[1;32m直接回车继续\033[0m；\033[1;31m任意字符后回车取消\033[0m：' "$1" >&2
-  else
-    print -u2 -n -r -- "$1；直接回车继续；任意字符后回车取消："
-  fi
-  IFS= read -r answer || return 130
-  [[ -z "$answer" ]] || return 130
-}
+
 # 只读展示包装参数和上游主要选项，不为帮助安装依赖。
 orc_help() {
   cat <<'HELP'
@@ -1349,13 +1348,8 @@ show_script_intro_and_wait() {
   orc_intro_line body '3、完整模型缓存可离线；--offline 禁止安装与模型联网。'
   orc_intro_line body '4、--out 会覆盖同名结果；默认仅向标准输出写识别内容。'
   orc_intro_line body "5、日志：${TMPDIR:-/tmp}/orc.log；Ctrl+C 取消。"
-  if [[ "${JOBS_LIST_PARENT_MENU:-}" == list ]]; then
-    jobs_list_confirm_start
-    local confirm_code=$?
-    (( confirm_code == 0 )) || exit "$confirm_code"
-  else
-    orc_confirm '已了解用途与影响' || exit $?
-  fi
+  [[ -t 0 ]] || { orc_note "✖ 请在交互终端确认。"; exit 2; }
+  jobs_list_intro_read || exit $?
 }
 # 确认后准备日志和退出清理，不切换调用者的工作目录。
 initialize_orc_runtime() {
