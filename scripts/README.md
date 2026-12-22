@@ -19,6 +19,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：70（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 本目录保存 JobsMacEnv 自维护命令的源码包及私有函数库。安装器将其复制到用户环境目录中的大写 `Scripts/`，终端与菜单执行运行副本；修改源码后须同步相应文件。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、目录与入口 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -80,7 +82,7 @@
 
 表中每项链接进入该功能的输入、参数、运行步骤和影响范围。短命令需要先通过[环境安装入口](../【MacOS】install.command/README.md)部署；直接运行源码中的命令包时，其私有库、资源和相邻依赖仍须保持完整。`entrypoints`、`runtime_init` 与 `flutter_project` 是 source 模块，不按独立程序双击运行。
 
-`jsplit` / `jmerge` 不接收路径参数；每次输入或拖入明确目标，空输入、无效路径或没有可处理文件时持续询问，`Ctrl+C` 或输入结束可停止。选择待处理对象后，最终执行菜单默认取消，选中开始并回车才处理，`←` 返回上一选择层。两项工具需要已有可用的 [**fzf**](https://formulae.brew.sh/formula/fzf)，不会自动安装依赖；分卷命名为 `原文件名@序号of总数`，已有目标不覆盖，删除源文件或分卷必须精确输入 `YES`。
+`jsplit` / `jmerge` 不接收路径参数；每次输入或拖入明确目标，空输入、无效路径或没有可处理文件时持续询问，`Ctrl+C` 或输入结束可停止。选择待处理对象后，最终确认按空格执行，回车或 Esc 取消，`←` 返回上一选择层。两项工具需要已有可用的 [**fzf**](https://formulae.brew.sh/formula/fzf)，不会自动安装依赖；分卷命名为 `原文件名@序号of总数`，已有目标不覆盖，删除源文件或分卷必须精确输入 `YES`。
 
 `jrecord` 的[完整包](./【MacOS】jrecord.command/README.md)使用 `【MacOS】jrecord.command/【MacOS】jrecord.command`，包含入口和 `Core/` 原生 [**Swift**](https://www.swift.org/) 源码，不依赖第三方 SwiftPM 包。默认用 fzf 搜索并选择一个应用窗口，浏览器窗口也在列表里。传入 `--browsers` 可仅列出浏览器。可选择系统音频并调整录制配置；保存地址确认后显示可鼠标穿透的 5 秒倒计时，结束后才开始采集。取消不录制，默认无声音，现有输出不覆盖。`--doctor` 仅体检，`--prepare` 只修复依赖和编译；运行时按需补齐并复检依赖，不修改原始 `screcord` 仓库。终端短命令使用完整包转发器，不可单独复制 `.command` 到 `bin/`。
 
@@ -97,6 +99,6 @@
 
 ## <span id="jobs-toc-heading-4" data-jobs-toc="v2">二、依赖与运行边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-命令使用 [**macOS**](https://www.apple.com/macos/) 自带 `/bin/zsh`。各包的依赖、参数、日志和风险以其配套 README 与内置自述为准；`_lib/` 不独立执行。模拟器入口需要包含 Device Hub 或 Simulator 的完整 Xcode，不安装组件、不修改全局开发目录。安装、清理和更新等其它命令具有各自的写入范围，运行前应阅读相应自述。
+命令使用 [**macOS**](https://www.apple.com/macos/) 自带 `/bin/zsh`。各包的依赖、参数、日志和风险以其配套 README 与内置自述为准；`_lib/` 不独立执行。模拟器入口需要包含 Device Hub 或 Simulator 的完整 Xcode，不安装组件、不修改全局开发目录。安装、清理和更新等其它命令具有各自的写入范围，运行前应阅读相应自述。 在 Mac 自带的「终端」中，自述用绿色，等待输入的提示用红色加粗，保留当前主题。设置 `NO_COLOR` 可关闭颜色。重定向输出和文件日志保留纯文本。
 
 <a id="🔚" href="#前言" style="font-size:17px; color:green; font-weight:bold;">我是有底线的➤点我回到首页</a>

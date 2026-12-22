@@ -71,7 +71,7 @@ jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
     local jobs_intro_answer
     while true; do
-      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= builtin read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && return 0
     done
   fi
@@ -430,7 +430,7 @@ _jobs_simios_module_file="${(%):-%N}"
 _jobs_simios_cecho() {
   local color="$1"
   shift
-  printf "%b%s%b\n" "$color" "$*" "${JOBS_SIMIOS_C_RESET:-\033[0m}"
+  printf "%b%s%b\n" "$color" "$*" "${JOBS_SIMIOS_C_RESET:-\033[0m}" | jobs_prompt_filter
 }
 # 封装 _jobs_simios_line 对应的独立处理逻辑。
 _jobs_simios_line() {
@@ -461,7 +461,7 @@ _jobs_simios_err() {
 # 封装 _jobs_simios_pause_enter 对应的独立处理逻辑。
 _jobs_simios_pause_enter() {
   local message="${1:-按回车继续...}"
-  printf "%b%s%b" "$JOBS_SIMIOS_C_MAGENTA" "$message" "$JOBS_SIMIOS_C_RESET"
+  jobs_prompt_output --question printf "%b%s%b" "$JOBS_SIMIOS_C_MAGENTA" "$message" "$JOBS_SIMIOS_C_RESET"
   local _input=""
   IFS= read -r _input
 }
@@ -469,7 +469,7 @@ _jobs_simios_pause_enter() {
 _jobs_simios_ask_run() {
   local message="$1"
   local input=""
-  jobs_prompt_output printf "%b%s%b" "$JOBS_SIMIOS_C_MAGENTA" "${message}（回车跳过，输入任意字符后回车执行）：" "$JOBS_SIMIOS_C_RESET"
+  jobs_prompt_output --question printf "%b%s%b" "$JOBS_SIMIOS_C_MAGENTA" "${message}（回车跳过，输入任意字符后回车执行）：" "$JOBS_SIMIOS_C_RESET"
   IFS= read -r input
   [[ -n "$input" ]]
 }

@@ -29,15 +29,19 @@
 
 ## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 <font id=前言>前言</font></span><!-- jobs-toc:heading-end -->
 
-- 采用 Shell 脚本的原因：Shell 来自 [**macOS**](https://www.apple.com/macos/) 原生系统底层，虽然写法相对繁琐冗杂，但执行效率高，并且不需要额外介入 [**Ruby**](https://www.ruby-lang.org)、[**Python**](https://www.python.org) 等第三方运行环境，因此具备更好的移植性。
+> 当前总行数：134（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
 
 `【MacOS】to.command` 是基于 [**FFmpeg**](https://ffmpeg.org/) 的视频音轨提取与媒体格式转换入口。`to audio 视频文件` 直接提取首条原音轨，不重新编码；`mp3`、`m4a` 等命令则提取后转为指定音频格式。
+
+## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、适用场景 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+
+- 采用 Shell 脚本的原因：Shell 来自 [**macOS**](https://www.apple.com/macos/) 原生系统底层，虽然写法相对繁琐冗杂，但执行效率高，并且不需要额外介入 [**Ruby**](https://www.ruby-lang.org)、[**Python**](https://www.python.org) 等第三方运行环境，因此具备更好的移植性。
+
+
 
 它只维护一个真实脚本，但可以通过 `to mp4 文件`、`mp4 文件`、`mov 文件`、`webm 文件`、`mp3 文件` 这类短命令调用，避免为每一种格式复制一份脚本。
 
 当前入口内嵌 [**Homebrew**](https://brew.sh/) 的健康发现、必要安装及 `shellenv` 激活，可单独复制脚本运行。健康环境直接复用。首次安装 Homebrew 时输入精确大写 `YES` 选择系统目录，其他输入选择用户目录。安装或复检失败会停止转换。
-
-## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、适用场景 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 | 场景 | 推荐命令 |
 | --- | --- |

@@ -771,6 +771,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -789,6 +791,16 @@ jobs_terminal_style_bootstrap() {
 jobs_terminal_style_bootstrap "$0" "$@"
 # <<< Jobs terminal style protection v1 <<<
 
+# read 的提示写到 stderr，读取前复位，重定向时只保留原文。
+jobs_prompt_render() {
+  if [[ -t 0 && -t 2 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" &&
+        "${PLAIN_OUTPUT:-0}" != 1 && "${JOBS_PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]] &&
+     ! /usr/bin/env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null; then
+    printf '\033[1;31m%s\033[0m' "$1"
+  else
+    printf '%s' "$1"
+  fi
+}
 # >>> Jobs list parent confirmation >>>
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
@@ -797,7 +809,7 @@ jobs_list_confirm_start() {
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
-  print -u2 -n -r -- '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：'
+  print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
@@ -844,7 +856,7 @@ jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
     local jobs_intro_answer
     while true; do
-      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= builtin read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && return 0
     done
   fi
@@ -862,12 +874,14 @@ typeset -i ORC_OFFLINE=0 ORC_INSTALL_ONLY=0
 # 将说明写到标准错误，保留标准输出用于 OCR 正文。
 orc_note() {
   local message="$*" visible=""
-  if [[ -t 2 && -z ${NO_COLOR+x} && ${TERM:-dumb} != dumb && ${PLAIN_OUTPUT:-0} != 1 && ${IS_SOURCETREE_RUNTIME:-0} != 1 ]]; then
+  if [[ -t 2 && -z ${NO_COLOR+x} && ${TERM:-dumb} != dumb && ${PLAIN_OUTPUT:-0} != 1 && ${IS_SOURCETREE_RUNTIME:-0} != 1 ]] &&
+     ! /usr/bin/env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null; then
     visible="$message"
     if [[ "$message" =~ '退出码[：: ]+(-?[0-9]+)' ]]; then
       local number="$match[1]" shade=$'\033[1;31m' label="$MATCH"
       [[ "$number" != 0 ]] || shade=$'\033[1;32m'
-      visible="${message/$label/${label%$number}$shade$number$'\033['0m}"
+      local restore_style=$'\033[0m'
+      visible="${message/$label/${label%$number}$shade$number$restore_style}"
     fi
   fi
   print -u2 -r -- "${visible:-$message}"
@@ -918,7 +932,7 @@ jobs_brew_choose_installation() {
   print -u2 -r -- "   这表示你准备向系统目录安装；官方安装器可能随后要求管理员密码，并自行验证权限。"
   print -u2 -r -- "2、其它输入或直接回车：选择用户目录 ${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}，不使用 sudo；有管理员权限也可选此路径。"
   print -u2 -r -- "本步骤只选择路径，不收集或验证密码；选定路径失败就停止，不自动切换。按 Ctrl+C 取消整个任务。"
-  print -u2 -n -r -- "➤ 安装路径选择："
+  print -u2 -n -r -- "$(jobs_prompt_render '➤ 安装路径选择：')"
   if ! IFS= read -r answer; then
     jobs_brew_note "输入已取消或结束，停止安装。"
     return 1
@@ -1279,7 +1293,9 @@ jobs_brew_install_or_exit() {
 orc_intro_line() {
   local role="$1" text="$2" color='0;32'
   [[ "$role" != title ]] || color='1;32'
-  if [[ -t 2 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" && "${PLAIN_OUTPUT:-0}" != 1 ]]; then
+  if [[ -t 2 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" &&
+        "${PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]] &&
+     ! /usr/bin/env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null; then
     printf '\033[%sm%s\033[0m\n' "$color" "$text" >&2
   else
     print -u2 -r -- "$text"
@@ -1397,7 +1413,7 @@ collect_orc_input() {
   (( ORC_INSTALL_ONLY || ${#ORC_ARGS} )) && return 0
   local supplied=''
   local -a tokens
-  print -u2 -n -r -- '➤ 输入或拖入 PDF / 图片路径（多个文件可依次拖入，空回车取消）：'
+  print -u2 -n -r -- "$(jobs_prompt_render '➤ 输入或拖入 PDF / 图片路径（多个文件可依次拖入，空回车取消）：')"
   IFS= read -r supplied || exit 130
   [[ -n "$supplied" ]] || exit 130
   if [[ -f "$supplied" ]]; then

@@ -506,6 +506,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -579,7 +581,7 @@ jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
     local jobs_intro_answer
     while true; do
-      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= builtin read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && return 0
     done
   fi
@@ -1245,7 +1247,7 @@ choose_split_standard() {
   local output='' choice='' selection_rc=0 custom_rc=0
   while true; do
     selection_rc=0
-    output="$(printf '%s\n' '50MiB|50 MiB（默认）' '100MiB|100 MiB' '1900MiB|1900 MiB' 'CUSTOM|自定义 MiB' 'CANCEL|取消本轮' | \
+    output="$(printf '%s\n' '50MiB|50 MiB（默认）' '100MiB|100 MiB' '1900MiB|1900 MiB' 'CUSTOM|自定义 MiB' | \
       FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --print-query --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --query="$STANDARD_QUERY" \
         --height=12 --layout=reverse --border --delimiter='|' --with-nth=2 \
         --bind='up:up,down:down,tab:down,shift-tab:up' --header='↑/↓ 或 Tab 选择；回车确认；← 返回目标；Esc 取消' --footer='↑/↓ 或 Tab 选择；回车确认；← 返回目标；Esc 取消' --prompt='分卷上限 > ')" || selection_rc=$?
@@ -1268,7 +1270,6 @@ choose_split_standard() {
       50MiB) MAX_CHUNK_BYTES=$((50 * 1024 * 1024)); MAX_CHUNK_LABEL='50 MiB' ;;
       100MiB) MAX_CHUNK_BYTES=$((100 * 1024 * 1024)); MAX_CHUNK_LABEL='100 MiB' ;;
       1900MiB) MAX_CHUNK_BYTES=$((1900 * 1024 * 1024)); MAX_CHUNK_LABEL='1900 MiB' ;;
-      CANCEL) return 2 ;;
       CUSTOM)
         custom_rc=0
         set_custom_limit || custom_rc=$?
@@ -1307,12 +1308,12 @@ find_large_files() {
 # 通过多选面板形成计划，左方向键返回标准，空选不会选中高亮项。
 select_large_files() {
   local output='' selection_rc=0 row='' id='' i=1 initial_selection=''
-  local -a rows=($'ALL\t全选' $'CLEAR\t清空' $'CANCEL\t取消本轮')
+  local -a rows=($'ALL\t全选' $'CLEAR\t清空')
   local -a initial_binding=()
   for row in "${LARGE_FILES[@]}"; do
     rows+=("${i}"$'\t'"${(q)row:t}")
     if (( ${SELECTED_FILES[(Ie)$row]} )); then
-      initial_selection+="pos($(( i + 3 )))+select+"
+      initial_selection+="pos($(( i + 2 )))+select+"
     fi
     (( i += 1 ))
   done
@@ -1323,8 +1324,8 @@ select_large_files() {
     --multi --print-query --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --query="$FILE_QUERY" --height=80% --layout=reverse --border \
     --delimiter=$'\t' --with-nth=2.. --header="$hints" --footer="$hints" --prompt='待拆分文件 > ' "${initial_binding[@]}" \
     --bind='up:up,down:down,tab:down,shift-tab:up,ctrl-a:select-all,ctrl-d:deselect-all' \
-    --bind='enter:transform:case "$FZF_CURRENT_ITEM" in ALL*) echo select-all ;; CLEAR*) echo deselect-all ;; CANCEL*) echo abort ;; *) echo toggle ;; esac' \
-    --bind='space:transform:case "$FZF_CURRENT_ITEM" in ALL*) echo select-all ;; CLEAR*) echo deselect-all ;; CANCEL*) echo abort ;; *) if [ "${FZF_SELECT_COUNT:-0}" -gt 0 ]; then echo accept; else echo abort; fi ;; esac')" || selection_rc=$?
+    --bind='enter:transform:case "$FZF_CURRENT_ITEM" in ALL*) echo select-all ;; CLEAR*) echo deselect-all ;; *) echo toggle ;; esac' \
+    --bind='space:transform:case "$FZF_CURRENT_ITEM" in ALL*) echo select-all ;; CLEAR*) echo deselect-all ;; *) if [ "${FZF_SELECT_COUNT:-0}" -gt 0 ]; then echo accept; else echo abort; fi ;; esac')" || selection_rc=$?
   parse_fzf_output "$output"
   FILE_QUERY="${FZF_LINES[1]:-}"
   if [[ "${FZF_LINES[2]:-}" == left || "${FZF_LINES[2]:-}" == *-left ]]; then
@@ -1341,7 +1342,7 @@ select_large_files() {
   for row in "${FZF_LINES[@]:2}"; do
     [[ -n "$row" ]] || continue
     id="${row%%$'\t'*}"
-    [[ "$id" != ALL && "$id" != CLEAR && "$id" != CANCEL ]] || continue
+    [[ "$id" != ALL && "$id" != CLEAR ]] || continue
     if [[ "$id" != <-> ]] || (( id < 1 || id > ${#LARGE_FILES} )); then
       error_echo 'fzf 返回了无效的文件编号。'
       return 1
@@ -1367,7 +1368,7 @@ confirm_delete_source() {
   local parts_dir="${4:-}" expected_count="${5:-0}" part='' parts_hash=''
   local -a current_parts=()
   log "➤ 是否删除源文件：$source_file"
-  jobs_prompt_output log '危险操作：只有输入全大写 YES（区分大小写） 后回车才删除；直接回车、其它输入或输入结束均保留。'
+  jobs_prompt_output --question log '危险操作：只有输入全大写 YES（区分大小写） 后回车才删除；直接回车、其它输入或输入结束均保留。'
   IFS= read -r answer || answer=''
   if [[ "$answer" != YES ]]; then
     info_echo "已保留源文件：$source_file"
@@ -1545,7 +1546,7 @@ run_selected_files() {
   fi
   success_echo "拆分流程结束；日志：$LOG_FILE"
 }
-# 展示执行计划并默认取消，左键只返回上一选择层。
+# 展示执行计划并等待空格确认，左键只返回上一选择层。
 confirm_split_plan() {
   local output='' rc=0 file=''
   info_echo "待执行拆分：${#SELECTED_FILES} 个文件；分卷上限 $MAX_CHUNK_LABEL。"
@@ -1553,20 +1554,21 @@ confirm_split_plan() {
     get_output_directory "$file"
     log "来源：$file → 分卷目录：$REPLY"
   done
-  output="$(printf '%s\n' 'CANCEL|取消本轮（默认）' 'RUN|开始拆分并校验' | \
-    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left \
+  output="$(printf '%s\n' 'RUN|开始拆分并校验' | \
+    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --print-query --expect=space,left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left \
       --height=12 --layout=reverse --border --delimiter='|' --with-nth=2 \
-      --bind='up:up,down:down,tab:down,shift-tab:up' \
-      --header='↑/↓ 选择；回车确认；← 返回上一层；Esc 取消' \
-      --footer='↑/↓ 选择；回车确认；← 返回上一层；Esc 取消' --prompt='确认拆分 > ')" || rc=$?
-  local pressed_key="${output%%$'\n'*}"
+      --bind='enter:abort,esc:abort,ctrl-c:abort' \
+      --header='空格确认执行；← 返回上一层；回车 / Esc / Ctrl+C 取消' \
+      --footer='空格确认执行；← 返回上一层；回车 / Esc / Ctrl+C 取消' --prompt='确认拆分 > ')" || rc=$?
+  local pressed_key="${output#*$'\n'}"
+  pressed_key="${pressed_key%%$'\n'*}"
   if [[ "$pressed_key" == left || "$pressed_key" == *-left ]]; then
     jobs_config_drain_input || return $?
     return 3
   fi
   (( rc == 130 || rc == 1 )) && return 2
   (( rc == 0 )) || { error_echo "执行确认失败（退出码 $rc）。"; return 1; }
-  [[ "$output" == *$'\nRUN|'* ]] || return 2
+  [[ "$output" == $'\nspace\nRUN|开始拆分并校验' ]] || return 2
 }
 # 循环编排标准和文件选择，返回动作只改变计划，不执行拆分。
 plan_and_split() {

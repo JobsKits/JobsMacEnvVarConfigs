@@ -3,7 +3,7 @@
 # - 名称：【MacOS】卸载终端环境.command。
 # - 用途：以 fzf 多选方式撤回 JobsMacEnv 管理面板部署的配置和命令。
 # - 影响：按收据恢复当前用户文件；保留历史无收据安装、后来修改、SDK和用户数据。
-# - 取消：首屏按 Ctrl+C；选择器按 Esc / ←；执行确认默认取消。
+# - 取消：首屏按 Ctrl+C；选择器按 Esc / ←；最终确认仅接受空格。
 # shell: zsh
 # >>> Jobs terminal style protection v1 >>>
 # 临时保护当前终端配色，业务进程自行管理原有退出清理。
@@ -506,6 +506,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -529,6 +531,16 @@ BACKEND=""
 LOG_FILE=""
 typeset -a CHOSEN
 
+# read 的提示写到 stderr，读取前复位，重定向时只保留原文。
+jobs_prompt_render() {
+  if [[ -t 0 && -t 2 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" &&
+        "${PLAIN_OUTPUT:-0}" != 1 && "${JOBS_PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]] &&
+     ! /usr/bin/env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null; then
+    printf '\033[1;31m%s\033[0m' "$1"
+  else
+    printf '%s' "$1"
+  fi
+}
 # 自述确认与最终卸载确认分开，EOF 不能放行。
 show_uninstall_intro_and_wait() {
     local jobs_intro_format='%s\n'
@@ -544,7 +556,7 @@ show_uninstall_intro_and_wait() {
     [[ -t 0 && -t 1 ]] || { print -u2 -r -- '需要交互终端；自动化请直接调用环境管理后端的 --uninstall --yes。'; return 2; }
     local jobs_intro_answer=''
     while true; do
-      IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && break
     done
 }
@@ -566,7 +578,7 @@ choose_uninstall_components() {
   catalog_rows=("${(@f)catalog}")
   while true; do
     startup=''
-    index=3
+    index=2
     for row in "${catalog_rows[@]}"; do
       (( index += 1 ))
       row_id="${row%%$'\t'*}"
@@ -574,14 +586,13 @@ choose_uninstall_components() {
     done
     startup+='first'
     code=0
-    selection="$(printf '%s\n%s\n%s\n%s\n' \
-      $'__cancel__\t取消本轮\t不执行卸载\t' \
+    selection="$(printf '%s\n%s\n%s\n' \
       $'__all__\t全选全部组件\t只形成选择，可继续取消单项\t' \
       $'__clear__\t清空选择\t不执行卸载\t' "$catalog" |
       FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --multi --sync --no-sort --layout=reverse \
         --delimiter=$'\t' --with-nth=2,4 --bind="start:$startup" \
         --bind='up:up,down:down,tab:down,shift-tab:up,esc:abort,left:abort' \
-        --bind='enter:transform:case {1} in __cancel__) echo "print(__cancel__)+accept" ;; __all__) echo "print(__all__)+accept" ;; __clear__) echo "print(__clear__)+accept" ;; *) echo toggle ;; esac' \
+        --bind='enter:transform:case {1} in __all__) echo "print(__all__)+accept" ;; __clear__) echo "print(__clear__)+accept" ;; *) echo toggle ;; esac' \
         --bind='space:transform:if [ "$FZF_SELECT_COUNT" -gt 0 ]; then echo accept; else echo "print(__empty__)+accept"; fi' \
         --header='↑/↓或Tab移动；回车勾选／取消，空格确认；Esc／←取消' \
         --footer='回车勾选／取消，空格确认；yes=已管理，unknown=需核查' --prompt='卸载组件 > ')" || code=$?
@@ -589,7 +600,7 @@ choose_uninstall_components() {
     selected_rows=("${(@f)selection}")
     action="${selected_rows[1]%%$'\t'*}"
     case "$action" in
-      __cancel__|__empty__|'') print -r -- '空选或取消；未执行卸载。'; return 130 ;;
+      __empty__|'') print -r -- '空选或取消；未执行卸载。'; return 130 ;;
       __all__)
         CHOSEN=()
         for row in "${catalog_rows[@]}"; do CHOSEN+=("${row%%$'\t'*}"); done
@@ -610,16 +621,14 @@ choose_uninstall_components() {
 }
 confirm_uninstall_plan() {
   /bin/zsh "$BACKEND" --uninstall "${CHOSEN[@]}" --dry-run || return $?
-  local selected="" key="" choice="" code=0
-  selected="$(printf '%s\n' '取消 / 返回' '执行卸载并按收据恢复' |
-    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --no-sort --layout=reverse --expect=left \
-      --bind='up:up,down:down,tab:down,shift-tab:up,esc:abort' \
-      --header='默认取消；↑/↓或Tab选择，回车确认；← 返回组件选择，Esc取消' --prompt='卸载确认 > ')" || code=$?
-  key="${selected%%$'\n'*}"
-  [[ "$key" != left ]] || return 10
-  (( code == 0 )) || return 130
-  choice="${selected#*$'\n'}"
-  [[ "$choice" == '执行卸载并按收据恢复' ]] || return 130
+  local selected="" key="" code=0
+  selected="$(printf '%s\n' '执行卸载并按收据恢复' |
+    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --no-sort --layout=reverse --print-query --expect=space,left \
+      --bind='enter:abort,esc:abort,ctrl-c:abort' \
+      --header='空格确认卸载；← 返回组件选择；回车 / Esc / Ctrl+C 取消' --prompt='卸载确认 > ')" || code=$?
+  key="${selected#*$'\n'}"
+  [[ "${key%%$'\n'*}" != left ]] || return 10
+  (( code == 0 )) && [[ "$selected" == $'\nspace\n执行卸载并按收据恢复' ]] || return 130
 }
 run_confirmed_uninstall() {
   /bin/zsh "$BACKEND" --uninstall "${CHOSEN[@]}" --yes

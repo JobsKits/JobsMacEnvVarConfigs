@@ -19,6 +19,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：34（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 > 本目录提供窗口枚举、身份复核、录前倒计时与 MacOS 15+ 原生视频采集。日常使用从[上级 .command 入口](../README.md)开始，由入口体检并编译，无需 SwiftPM 或外部包。
 
 ## 一、<span id="layout">职责与结构</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>

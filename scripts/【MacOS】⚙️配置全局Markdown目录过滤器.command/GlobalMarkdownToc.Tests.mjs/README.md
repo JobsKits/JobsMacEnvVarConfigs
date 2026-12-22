@@ -18,6 +18,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：10（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 使用 Node 内置 test runner 和独立 Git 临时仓验证全局驱动；当前 7 项涵盖首次检出、暂存保护、重复安装撤回、外部配置保护、冲突、独立脚本包与无效目标。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、依赖与调用 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->

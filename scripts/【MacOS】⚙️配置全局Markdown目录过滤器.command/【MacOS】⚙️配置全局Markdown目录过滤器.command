@@ -504,6 +504,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -901,7 +903,7 @@ show_script_intro_and_wait() {
   [[ -t 0 && -t 2 ]] || { print -u2 -r -- '写操作需交互终端确认；已确认的调用方可显式传 --confirmed。'; return 2; }
   local jobs_intro_answer=''
   while true; do
-    IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+    IFS= read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
     [[ -z "$jobs_intro_answer" ]] && break
   done
 }

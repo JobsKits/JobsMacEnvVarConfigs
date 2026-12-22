@@ -1149,6 +1149,30 @@ function Get-JobsOptions {
     }
     return $options
 }
+# 仅交互控制台着色，保留重定向、纯文本和 Sourcetree 的原始输出。
+function Test-JobsDownloadColor {
+    if ($Host.Name -ne 'ConsoleHost' -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or
+        (Test-Path Env:NO_COLOR) -or $env:PLAIN_OUTPUT -eq '1' -or $env:TERM -eq 'dumb' -or
+        ($env:OS -ne 'Windows_NT' -and !$env:TERM) -or $env:IS_SOURCETREE_RUNTIME -eq '1') { return $false }
+    return -not ([Environment]::GetEnvironmentVariables().Keys -match '^SOURCE_?TREE')
+}
+# 仅渲染提示，输入仍由调用方读取；旧宿主使用原生红色。
+function Write-JobsDownloadPrompt([string]$Text) {
+    if (!(Test-JobsDownloadColor)) { [Console]::Write($Text); return }
+    if ($Host.UI.PSObject.Properties['SupportsVirtualTerminal'] -and $Host.UI.SupportsVirtualTerminal) {
+        [Console]::Write([string][char]27 + '[1;31m' + $Text + [char]27 + '[0m')
+    } else {
+        Write-Host $Text -ForegroundColor Red -NoNewline
+    }
+}
+# 错误保留标准错误通道，独立重定向时同样不写控制码。
+function Write-JobsDownloadError([string]$Text) {
+    if ((Test-JobsDownloadColor) -and ![Console]::IsErrorRedirected -and
+        $Host.UI.PSObject.Properties['SupportsVirtualTerminal'] -and $Host.UI.SupportsVirtualTerminal) {
+        $Text = [string][char]27 + '[1;31m' + $Text + [char]27 + '[0m'
+    }
+    [Console]::Error.WriteLine($Text)
+}
 # 自述前不落盘，确认后才处理输入及依赖。
 function Confirm-JobsDownload {
     $intro = @(
@@ -1156,7 +1180,7 @@ function Confirm-JobsDownload {
         '可复用已授权的浏览器标签页。使用 cobalt 时会向配置的 API 提交网址。'
         '缺少 yt-dlp 或 FFmpeg 时通过 WinGet 补装。Ctrl+C 停止，保留已完成文件。'
     )
-    $color = ![Console]::IsOutputRedirected -and !(Test-Path Env:NO_COLOR) -and $env:TERM -ne 'dumb' -and $env:PLAIN_OUTPUT -ne '1'
+    $color = Test-JobsDownloadColor
     foreach ($line in $intro) {
         if ($color) { Write-Host $line -ForegroundColor Green } else { Write-Host $line }
     }
@@ -1171,7 +1195,7 @@ function Read-JobsDownloadLine {
     param([string]$Prompt)
     # Windows 原生行编辑保留控制台的粘贴、退格和输入法行为。
     if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
-        [Console]::Write($Prompt)
+        Write-JobsDownloadPrompt $Prompt
         return [Console]::ReadLine()
     }
     # 非 Windows 的 pwsh 在 ReadLine 中可能挂起 Ctrl+C，只在读入期间处理控制键。
@@ -1179,7 +1203,7 @@ function Read-JobsDownloadLine {
     $line = [Text.StringBuilder]::new()
     try {
         [Console]::TreatControlCAsInput = $true
-        [Console]::Write($Prompt)
+        Write-JobsDownloadPrompt $Prompt
         while ($true) {
             $key = [Console]::ReadKey($true)
             if ($key.KeyChar -eq [char]3) { throw [OperationCanceledException]::new() }
@@ -1213,7 +1237,7 @@ function Read-JobsHttpUrl {
             $item -notmatch '["<>\\]' -and [Uri]::TryCreate($item, 'Absolute', [ref]$parsed) -and $parsed.Host) {
             return $item
         }
-        [Console]::Error.WriteLine('地址无效，请输入一个完整的 HTTP(S) 地址。')
+        Write-JobsDownloadError ('地址无效，请输入一个完整的 HTTP(S) 地址。')
     }
 }
 # 从透传参数中识别唯一来源，无参数时等待首次输入。
@@ -1267,7 +1291,9 @@ function Resolve-JobsDownloadTool {
     if ($null -eq $manager) { throw "找不到可用的 $Name。请安装 Microsoft 应用安装程序，或将 $Package 加入 PATH。" }
     & $manager.Source --version *> $null
     if ($LASTEXITCODE) { throw "无法运行 WinGet，未补装 $Package。" }
-    Write-Host "缺少可用的 $Name，从 WinGet 源 winget 安装 $Package。"
+    $style = @{}
+    if (Test-JobsDownloadColor) { $style.ForegroundColor = 'Yellow' }
+    Write-Host @style "缺少可用的 $Name，从 WinGet 源 winget 安装 $Package。"
     & $manager.Source install --id $Package --exact --source winget | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "WinGet 安装 $Package 失败，退出码 $LASTEXITCODE。" }
     if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
@@ -1285,7 +1311,12 @@ function Show-JobsSource {
     param([string]$Label, [string]$Source)
     $parsed = $null
     if ([Uri]::TryCreate($Source, 'Absolute', [ref]$parsed) -and $parsed.Scheme -in 'http','https') {
-        Write-Host ("{0} | {1}://{2}{3}" -f $Label, $parsed.Scheme, $parsed.Authority, $parsed.AbsolutePath)
+        $url = '{0}://{1}{2}' -f $parsed.Scheme, $parsed.Authority, $parsed.AbsolutePath
+        if ((Test-JobsDownloadColor) -and $Host.UI.PSObject.Properties['SupportsVirtualTerminal'] -and $Host.UI.SupportsVirtualTerminal) {
+            [Console]::WriteLine("$Label | " + [char]27 + '[32;4m' + $url + [char]27 + '[0m')
+        } else {
+            Write-Host "$Label | $url"
+        }
     }
 }
 # 将网页和原媒体参数交给同一个 yt-dlp 进程，保留其标准输出与退出码。
@@ -1353,7 +1384,9 @@ function Save-JobsMedia {
             $target = Join-Path $Directory "$stem ($i)$ext"
         }
         [IO.File]::Move($part, $target)
-        Write-Host "已保存 $target"
+        $style = @{}
+        if (Test-JobsDownloadColor) { $style.ForegroundColor = 'Green' }
+        Write-Host @style "已保存 $target"
     } finally {
         [IO.File]::Delete($part)
     }
@@ -1415,7 +1448,7 @@ function Invoke-JobsCobalt {
         catch [Management.Automation.PipelineStoppedException] { throw }
         catch {
             $script:DownloadCode = 1
-            [Console]::Error.WriteLine("cobalt 第 $($i+1) 项下载失败，请检查来源和可用空间。")
+            Write-JobsDownloadError ("cobalt 第 $($i+1) 项下载失败，请检查来源和可用空间。")
         }
     }
 }
@@ -1438,7 +1471,7 @@ function Invoke-JobsDownload {
             [IO.File]::Exists((Join-Path $work 'current-tab')) -or
             [IO.File]::Exists((Join-Path $work 'login-required'))) { return }
         if ($Options.Backend -eq 'auto' -and $Options.Api -and $Options.Url) {
-            if (![Console]::IsOutputRedirected -and !(Test-Path Env:NO_COLOR) -and $env:TERM -ne 'dumb' -and $env:PLAIN_OUTPUT -ne '1') {
+            if (Test-JobsDownloadColor) {
                 Write-Host 'yt-dlp 失败，退出码 ' -NoNewline
                 Write-Host $script:DownloadCode -NoNewline -ForegroundColor Red
                 Write-Host '。尝试已配置的 cobalt。'
@@ -1490,7 +1523,7 @@ function Invoke-JobsDownloadSession {
             throw
         } catch {
             $script:DownloadCode = if ($_.Exception -is [ArgumentException]) { 2 } else { 1 }
-            [Console]::Error.WriteLine('download 失败 | ' + $_.Exception.Message)
+            Write-JobsDownloadError ('download 失败 | ' + $_.Exception.Message)
         }
         if ($script:DownloadCode -in 129,130,143) { return }
         $next = Read-JobsHttpUrl '是否继续下载？粘贴下一个 URL 后回车，按 Ctrl+C 退出：'
@@ -1534,10 +1567,10 @@ if ($MyInvocation.InvocationName -ne '.') {
     } catch [OperationCanceledException] {
         exit 130
     } catch [ArgumentException] {
-        [Console]::Error.WriteLine($_.Exception.Message)
+        Write-JobsDownloadError ($_.Exception.Message)
         exit 2
     } catch {
-        [Console]::Error.WriteLine('download 失败 | ' + $_.Exception.Message)
+        Write-JobsDownloadError ('download 失败 | ' + $_.Exception.Message)
         exit 1
     } finally {
         Stop-JobsTerminalStyle $terminalState

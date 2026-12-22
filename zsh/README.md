@@ -19,7 +19,9 @@
 
 ## 🔥 <span id="前言">前言</span>
 
-本目录将终端启动、环境工具、别名与交互操作分开管理，由[用户入口模板](../Sys/.zshrc) source。源码配置通过[环境安装器](../【MacOS】install.command/README.md)部署到用户环境，不是逐个双击运行的程序。
+> 当前总行数：20（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
+本目录将终端启动、环境工具、别名与交互操作分开管理，由[用户入口模板](../Sys/.zshrc) source。源码配置通过[环境安装器](../【MacOS】install.command/README.md)部署到用户环境，不是逐个双击运行的程序。Apple 终端新建系统登录窗口时，[启动模块](<./【MacOS】bootstrap.zsh/README.md>)会检查旧菜单遗留的整组禁色变量。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、加载顺序与功能 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 

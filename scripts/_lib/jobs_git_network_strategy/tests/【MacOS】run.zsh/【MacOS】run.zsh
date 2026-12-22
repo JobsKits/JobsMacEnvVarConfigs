@@ -30,7 +30,13 @@ run_integration_tests() {
 }
 # 任一套失败都将失败传播给调用者。
 finish_test_suite() {
-    print -r -- "Jobs Git 统一验证退出码：路由=${ROUTES_RESULT}，本地集成=${INTEGRATION_RESULT}。"
+    if [[ -t 1 && -n ${TERM:-} && $TERM != dumb && -z ${NO_COLOR+x} && ${PLAIN_OUTPUT:-0} != 1 && ${IS_SOURCETREE_RUNTIME:-0} != 1 ]] &&
+        ! /usr/bin/env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null; then
+      printf 'Jobs Git 统一验证退出码：路由=\033[1;%sm%s\033[0m，本地集成=\033[1;%sm%s\033[0m。\n' \
+        "$(( ROUTES_RESULT == 0 ? 32 : 31 ))" "$ROUTES_RESULT" "$(( INTEGRATION_RESULT == 0 ? 32 : 31 ))" "$INTEGRATION_RESULT"
+    else
+      print -r -- "Jobs Git 统一验证退出码：路由=${ROUTES_RESULT}，本地集成=${INTEGRATION_RESULT}。"
+    fi
     (( ROUTES_RESULT == 0 && INTEGRATION_RESULT == 0 ))
 }
 # 编排测试说明、路由和真实本地集成。

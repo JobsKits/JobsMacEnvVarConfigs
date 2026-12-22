@@ -825,6 +825,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -888,7 +890,7 @@ jobs_brew_choose_installation() {
   print -u2 -r -- "   这表示你准备向系统目录安装；官方安装器可能随后要求管理员密码，并自行验证权限。"
   jobs_prompt_output print -u2 -r -- "2、其它输入或直接回车：选择用户目录 ${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}，不使用 sudo；有管理员权限也可选此路径。"
   print -u2 -r -- "本步骤只选择路径，不收集或验证密码；选定路径失败就停止，不自动切换。按 Ctrl+C 取消整个任务。"
-  print -u2 -n -r -- "➤ 安装路径选择："
+  jobs_prompt_output --question print -u2 -n -r -- "➤ 安装路径选择："
   if ! IFS= read -r answer; then
     jobs_brew_note "输入已取消或结束，停止安装。"
     return 1
@@ -1986,7 +1988,7 @@ choose_window() {
         window_count=${#window_rows}
         parent_label='终端'
         [[ "${JOBS_RECORD_PARENT_MENU:-}" != list ]] || parent_label='功能菜单'
-        rows=("@back"$'\t'"返回$parent_label" $'@cancel\t取消本轮' $'@refresh\t重新加载窗口' $'@scope\t切换浏览器 / 全部应用')
+        rows=("@back"$'\t'"返回$parent_label" $'@refresh\t重新加载窗口' $'@scope\t切换浏览器 / 全部应用')
         rows+=("${window_rows[@]}")
         scope_label='浏览器'
         (( ! ALL_WINDOWS )) || scope_label='全部应用'
@@ -1999,11 +2001,13 @@ choose_window() {
             menu_header+=$'\n当前没有可录窗口；打开窗口后选择“重新加载窗口”，也可切换范围或取消。'
         fi
         menu_header+=$'\n选择时可搜索应用名或窗口标题'
-        menu_header+=$'\n'"↑/↓ 或 Tab 选择，回车确认；← 返回$parent_label；Esc 取消本轮"
+        menu_header+=$'\n'"↑/↓ 或 Tab 选择，回车确认；← 返回$parent_label；Esc 取消"
         rows_signature="${(F)rows}"
         [[ "${JOBS_RECORD_WINDOW_ROWS:-}" == "$rows_signature" ]] || JOBS_RECORD_WINDOW_QUERY=''
         JOBS_RECORD_WINDOW_ROWS="$rows_signature"
-        result="$(printf '%s\n' "${rows[@]}" | /usr/bin/env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE -u FZF_DEFAULT_COMMAND "$FZF_BIN" --sync --print-query --query="${JOBS_RECORD_WINDOW_QUERY:-}" --no-multi \
+        local -a focus=()
+        [[ -n "${JOBS_RECORD_WINDOW_QUERY:-}" ]] || focus=(--bind='load:pos(2)')
+        result="$(printf '%s\n' "${rows[@]}" | /usr/bin/env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE -u FZF_DEFAULT_COMMAND "$FZF_BIN" --sync --print-query --query="${JOBS_RECORD_WINDOW_QUERY:-}" "${focus[@]}" --layout=reverse --no-multi \
             --delimiter=$'\t' --with-nth=2.. --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --height=80% --info=hidden \
             --bind='up:up,down:down,tab:down,shift-tab:up' --header="$menu_header" --prompt='选择录制窗口 > ')"
         rc=$?
@@ -2024,7 +2028,7 @@ choose_window() {
         (( ${rows[(Ie)$line]} )) || return 1
         case "${line%%$'\t'*}" in
             @back) return 20 ;;
-            @cancel|'') return 130 ;;
+            '') return 130 ;;
             @refresh) continue ;;
             @scope) ALL_WINDOWS=$(( 1 - ALL_WINDOWS )); continue ;;
             *)
@@ -2084,7 +2088,7 @@ restore_frame_rate_input_mode() {
 read_numeric_frame_rate() {
     [[ -t 0 && -t 1 ]] || { log_note '✖ 自定义帧率需要可交互终端。'; return 64; }
     local digits='' key='' action='' paste_digits='' paste_active=0 paste_invalid=0 overflow=0 paste_overflow=0
-    print -r -- "当前帧率：$FPS FPS；合法范围 1..60；仅接收数字，退格修改，← 返回帧率菜单，Esc / Ctrl+C 取消本轮。"
+    print -r -- "当前帧率：$FPS FPS；合法范围 1..60；仅接收数字，退格修改，← 返回帧率菜单，Esc / Ctrl+C 取消。"
     print -n -r -- '自定义帧率 > '
     FPS_INPUT_PASTE_MODE=1
     if ! printf '\033[?2004h' > /dev/tty; then
@@ -2197,13 +2201,13 @@ choose_frame_rate() {
             [[ "$value" != "$FPS" ]] || label+='（当前）'
             rows+=("$value"$'\t'"$label")
         done
-        rows+=($'custom\t手动输入数字帧率（1..60）' $'back\t返回录制配置' $'cancel\t取消本轮')
+        rows+=($'custom\t手动输入数字帧率（1..60）' $'back\t返回录制配置')
         rows_signature="${(F)rows}"
         [[ "${JOBS_RECORD_FPS_ROWS:-}" == "$rows_signature" ]] || JOBS_RECORD_FPS_QUERY=''
         JOBS_RECORD_FPS_ROWS="$rows_signature"
         result="$(printf '%s\n' "${rows[@]}" | /usr/bin/env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE -u FZF_DEFAULT_COMMAND "$FZF_BIN" --sync --print-query --query="${JOBS_RECORD_FPS_QUERY:-}" --no-multi \
             --delimiter=$'\t' --with-nth=2.. --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --height=70% --info=hidden \
-            --bind='up:up,down:down,tab:down,shift-tab:up' --header="当前：$FPS FPS；↑/↓ 或 Tab 选择，回车设值；← 返回录制配置；Esc 取消本轮" --prompt='帧率设置 > ')"
+            --bind='up:up,down:down,tab:down,shift-tab:up' --header="当前：$FPS FPS；↑/↓ 或 Tab 选择，回车设值；← 返回录制配置；Esc 取消" --prompt='帧率设置 > ')"
         rc=$?
         if [[ "$result" == *$'\n'* ]]; then
             JOBS_RECORD_FPS_QUERY="${result%%$'\n'*}"
@@ -2229,7 +2233,7 @@ choose_frame_rate() {
                 (( rc != 20 )) || continue
                 return "$rc" ;;
             back) return 20 ;;
-            cancel|'') return 130 ;;
+            '') return 130 ;;
             *) return 1 ;;
         esac
     done
@@ -2248,13 +2252,13 @@ choose_audio_mode() {
         current_label='静音'
         rows=("none"$'\t'"$none_label" "system"$'\t'"$system_label")
     fi
-    rows+=($'back\t返回录制配置' $'cancel\t取消本轮')
+    rows+=($'back\t返回录制配置')
     rows_signature="${(F)rows}"
     [[ "${JOBS_RECORD_AUDIO_ROWS:-}" == "$rows_signature" ]] || JOBS_RECORD_AUDIO_QUERY=''
     JOBS_RECORD_AUDIO_ROWS="$rows_signature"
     result="$(printf '%s\n' "${rows[@]}" | /usr/bin/env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE -u FZF_DEFAULT_COMMAND "$FZF_BIN" --sync --print-query --query="${JOBS_RECORD_AUDIO_QUERY:-}" --no-multi \
         --delimiter=$'\t' --with-nth=2.. --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --height=65% --info=hidden \
-        --bind='up:up,down:down,tab:down,shift-tab:up' --header="当前：$current_label；系统声音可能包含同应用其它窗口；← 返回录制配置；Esc 取消本轮" --prompt='声音设置 > ')"
+        --bind='up:up,down:down,tab:down,shift-tab:up' --header="当前：$current_label；系统声音可能包含同应用其它窗口；← 返回录制配置；Esc 取消" --prompt='声音设置 > ')"
     rc=$?
     if [[ "$result" == *$'\n'* ]]; then
         JOBS_RECORD_AUDIO_QUERY="${result%%$'\n'*}"
@@ -2274,7 +2278,7 @@ choose_audio_mode() {
     case "${line%%$'\t'*}" in
         none|system) AUDIO="${line%%$'\t'*}"; return 0 ;;
         back) return 20 ;;
-        cancel|'') return 130 ;;
+        '') return 130 ;;
         *) return 1 ;;
     esac
 }
@@ -2285,14 +2289,16 @@ confirm_recording() {
     while true; do
         audio_label='静音'
         [[ "$AUDIO" != system ]] || audio_label='录制声音'
-        rows=($'back\t返回窗口选择' $'start\t开始录制' "audio"$'\t'"声音设置（当前：$audio_label）" "fps"$'\t'"帧率设置（当前：$FPS FPS）" $'cancel\t取消本轮')
+        rows=($'back\t返回窗口选择' $'start\t开始录制' "audio"$'\t'"声音设置（当前：$audio_label）" "fps"$'\t'"帧率设置（当前：$FPS FPS）")
         rows_signature="${TARGET:-}"$'\n'"${(F)rows}"
         [[ "${JOBS_RECORD_CONFIRM_ROWS:-}" == "$rows_signature" ]] || JOBS_RECORD_CONFIRM_QUERY=''
         JOBS_RECORD_CONFIRM_ROWS="$rows_signature"
+        local -a focus=()
+        [[ -n "${JOBS_RECORD_CONFIRM_QUERY:-}" ]] || focus=(--bind='load:pos(2)')
         result="$(printf '%s\n' "${rows[@]}" | \
-            /usr/bin/env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE -u FZF_DEFAULT_COMMAND "$FZF_BIN" --sync --print-query --query="${JOBS_RECORD_CONFIRM_QUERY:-}" --no-multi --delimiter=$'\t' --with-nth=2.. \
+            /usr/bin/env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE -u FZF_DEFAULT_COMMAND "$FZF_BIN" --sync --print-query --query="${JOBS_RECORD_CONFIRM_QUERY:-}" "${focus[@]}" --layout=reverse --no-multi --delimiter=$'\t' --with-nth=2.. \
             --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --height=70% --bind='up:up,down:down,tab:down,shift-tab:up' \
-            --header="目标：$TARGET_LABEL | 声音：$audio_label | 帧率：$FPS FPS | ← 返回窗口选择；Esc 取消本轮" --prompt='确认录制 > ')"
+            --header="目标：$TARGET_LABEL | 声音：$audio_label | 帧率：$FPS FPS | ← 返回窗口选择；Esc 取消" --prompt='确认录制 > ')"
         rc=$?
         if [[ "$result" == *$'\n'* ]]; then
             JOBS_RECORD_CONFIRM_QUERY="${result%%$'\n'*}"
@@ -2311,7 +2317,7 @@ confirm_recording() {
         (( ${rows[(Ie)$line]} )) || return 1
         case "${line%%$'\t'*}" in
             back) return 20 ;;
-            cancel|'') return 130 ;;
+            '') return 130 ;;
             audio)
                 choose_audio_mode
                 rc=$?
@@ -2413,7 +2419,7 @@ choose_output_directory() {
     resolve_desktop_directory
     default_directory="$REPLY"
     while true; do
-        print -r -- '请输入或拖入已存在且可写的保存目录；Ctrl+C 取消本轮。'
+        print -r -- '请输入或拖入已存在且可写的保存目录；Ctrl+C 取消。'
         print_styled '1;32' "直接回车使用系统桌面：$default_directory"
         local result_code=0
         answer=''
@@ -2424,7 +2430,7 @@ choose_output_directory() {
                 return 10
             fi
         else
-            print -n -r -- '保存目录 > '
+            jobs_prompt_output --question print -n -r -- '保存目录 > '
             IFS= read -r answer || result_code=$?
         fi
         if (( result_code != 0 )); then
@@ -2524,7 +2530,7 @@ run_business() {
         while true; do
             if (( ! YES )); then
                 directory_parent='窗口确认'
-                print -n -r -- "将录制真实窗口 ID $WINDOW_ID（声音=$AUDIO）。输入 YES 开始，其它取消："
+                jobs_prompt_output --question print -n -r -- "将录制真实窗口 ID $WINDOW_ID（声音=$AUDIO）。输入 YES 开始，其它取消："
                 IFS= read -r answer && [[ "$answer" == YES ]] || return 130
             fi
             record_rc=0

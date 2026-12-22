@@ -505,6 +505,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -578,7 +580,7 @@ jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
     local jobs_intro_answer
     while true; do
-      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= builtin read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && return 0
     done
   fi
@@ -1006,7 +1008,7 @@ read_file_path() {
   while true; do
     log ""
     highlight_echo "$title"
-    jobs_prompt_output note_echo "请输入或拖入文件路径，然后回车；输入 q / quit / exit 退出："
+    jobs_prompt_output --question note_echo "请输入或拖入文件路径，然后回车；输入 q / quit / exit 退出："
 
     IFS= read -r raw_path
     file_path="$(normalize_path "$raw_path")"

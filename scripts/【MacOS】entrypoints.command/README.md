@@ -21,6 +21,8 @@
 
 ## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 <font id=前言>前言</font></span><!-- jobs-toc:heading-end -->
 
+> 当前总行数：91（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 - 采用 Shell 脚本的原因：Shell 来自 [**macOS**](https://www.apple.com/macos/) 原生系统底层，虽然写法相对繁琐冗杂，但执行效率高，并且不需要额外介入 [**Ruby**](https://www.ruby-lang.org)、[**Python**](https://www.python.org) 等第三方运行环境，因此具备更好的移植性。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、功能 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -111,7 +113,7 @@ config
 
 该文件主要被 shell 配置 source 加载，不是普通一次性执行脚本。它只负责注册入口函数，不承载真实业务实现。
 
-`jsplit` 由[文件拆分](../【MacOS】split.command/README.md)执行，`jmerge` 由[分卷合并](../【MacOS】merge.command/README.md)执行；两个命令均不接收路径参数，每次运行后手动输入或拖入目标。空输入、无效路径或没有可处理文件时持续重问；合并至少需要一组连续完整的两卷以上文件。最终执行菜单默认取消，源文件和分卷默认保留，删除必须精确输入 `YES`。短命令使用 `j` 前缀，不覆盖系统 `split`。
+`jsplit` 由[文件拆分](../【MacOS】split.command/README.md)执行，`jmerge` 由[分卷合并](../【MacOS】merge.command/README.md)执行；两个命令均不接收路径参数，每次运行后手动输入或拖入目标。空输入、无效路径或没有可处理文件时持续重问；合并至少需要一组连续完整的两卷以上文件。最终确认按空格执行，回车或 Esc 取消，源文件和分卷默认保留，删除必须精确输入 `YES`。短命令使用 `j` 前缀，不覆盖系统 `split`。
 
 `jrecord` 先体检依赖、按需修复并编译原生内核，再用 fzf 从全部应用（含浏览器）中选择一个窗口并确认录制。`--doctor` 只体检，`--prepare` 只准备，`--list` 输出窗口清单，`--browsers` 仅列浏览器。范围、`--window-id`、输出、时长、帧率和声音参数均由真实入口解析。
 

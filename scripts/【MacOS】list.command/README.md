@@ -23,6 +23,8 @@
 
 ## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 <font id=前言>前言</font></span><!-- jobs-toc:heading-end -->
 
+> 当前总行数：120（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 - 采用 Shell 脚本的原因：Shell 来自 [**macOS**](https://www.apple.com/macos/) 原生系统底层，虽然写法相对繁琐冗杂，但执行效率高，并且不需要额外介入 [**Ruby**](https://www.ruby-lang.org)、[**Python**](https://www.python.org) 等第三方运行环境，因此具备更好的移植性。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、功能 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -33,9 +35,9 @@
 
 菜单中的 `Flutter Demo · frun` 按回车后进入[源码独立运行](../【MacOS】frun.command/README.md)的备战状态，再输入 / 拖入一个含 main 的 `.dart` 并回车运行；源码包和运行副本都使用相邻完整脚本包。
 
-进入具体功能的自述确认界面后，按 `←` 立即回到原来的 `list` 菜单，按回车继续，`Esc` 或 `Ctrl+C` 取消本轮。返回时不会执行该功能。紧随 `←` 的同批回车会被丢弃，回到菜单后请重新选择；格式转换别名和 Flutter 函数入口同样支持。常规首屏只接受空回车，输入文字或空格后重问。独立运行短命令不会额外打开菜单。
+进入具体功能的自述确认界面后，按 `←` 立即回到原来的 `list` 菜单，按回车继续，`Esc` 或 `Ctrl+C` 取消。返回时不会执行该功能。紧随 `←` 的同批回车会被丢弃，回到菜单后请重新选择；格式转换别名和 Flutter 函数入口同样支持。常规首屏只接受空回车，输入文字或空格后重问。独立运行短命令不会额外打开菜单。
 
-隔离交互验证见[菜单返回测试](./Tests/【MacOS】ListConfirmTests.zsh/README.md)，覆盖实际方向键和真实 [**fzf**](https://github.com/junegunn/fzf) 父层重画。依赖分派和自动补齐见[工具链隔离测试](./Tests/【MacOS】ListToolchainTests.zsh/README.md)。
+菜单返回已用隔离流程验证，覆盖实际方向键和真实 [**fzf**](https://github.com/junegunn/fzf) 父层重画。工具链隔离验证覆盖依赖分派和自动补齐。
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、运行 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -123,11 +125,11 @@ Flutter Doctor：check
 
 选择[窗口录屏](../【MacOS】jrecord.command/README.md)后，执行相邻的完整录屏包。真实入口先展示用途并体检所需依赖，再打开 fzf，从全部应用（含浏览器）中搜索并选择一个窗口。选窗层按 `←` 返回功能菜单。取消不开始录制，默认无声音，输出为不覆盖的独立 MP4。录制前再次验证窗口身份。系统录屏权限仍须由本人在系统设置中授予。
 
-录屏配置中的 `←` 返回窗口选择；帧率／声音子菜单中的 `←` 返回配置，手动帧率输入中的 `←` 返回帧率菜单。窗口选择中的 `←` 直接回到当前 `list` 功能菜单，不取消整个菜单，也不额外要求按回车。Esc 保留取消本轮的含义。录制完成后的目录询问按 `←` 同样回到功能菜单，已经保存的文件保留且不重复录制。
+录屏配置中的 `←` 返回窗口选择；帧率／声音子菜单中的 `←` 返回配置，手动帧率输入中的 `←` 返回帧率菜单。窗口选择中的 `←` 直接回到当前 `list` 功能菜单，不取消整个菜单，也不额外要求按回车。Esc 取消录制。录制完成后的目录询问按 `←` 同样回到功能菜单，已经保存的文件保留且不重复录制。
 
 选择「网页整页截图」，粘贴浏览器地址（如 `file:///tmp/AccessQR/index.html`）或拖入本地文件，再输入或拖入保存目录或新的 `.png` 路径。保存位置直接回车，整页 PNG 保存到系统桌面。保存后留在 `jshot` 等待下一页，按 `Ctrl+C` 结束。[jshot 使用说明](../【MacOS】jshot.command/README.md)
 
-选择[文件拆分](../【MacOS】split.command/README.md)或[分卷合并](../【MacOS】merge.command/README.md)后，由对应脚本展示自述并等待确认，再要求手动输入或拖入目标。两个功能不接收路径参数，也不默认处理当前目录；空输入、无效路径或没有可处理文件时持续询问。拆分支持文件及第一层目录文件，合并要求至少一组完整的两卷以上分卷；最终执行菜单默认取消，可用 `←` 返回上一选择层。源文件和分卷默认保留，删除仅接受精确 `YES`。
+选择[文件拆分](../【MacOS】split.command/README.md)或[分卷合并](../【MacOS】merge.command/README.md)后，由对应脚本展示自述并等待确认，再要求手动输入或拖入目标。两个功能不接收路径参数，也不默认处理当前目录；空输入、无效路径或没有可处理文件时持续询问。拆分支持文件及第一层目录文件，合并要求至少一组完整的两卷以上分卷；最终确认按空格执行，回车或 Esc 取消，可用 `←` 返回上一选择层。源文件和分卷默认保留，删除仅接受精确 `YES`。
 
 选择[离线 OCR](../【MacOS】orc.command/README.md)后，转交 [**Indra OCR**](https://pypi.org/project/indra-ocr/) 包；首屏 `←` 返回本菜单，回车继续后可输入或拖入图片／PDF。脚本按需准备独立虚拟环境和首次识别所需模型；工具和完整模型就绪后可从终端用 `orc --offline` 离线运行。
 

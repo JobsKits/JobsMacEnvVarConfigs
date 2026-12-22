@@ -507,6 +507,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -539,6 +541,16 @@ BUNDLE_ID=""
 APPROVED=0
 NATIVE_ONLY=0
 
+# read 的提示写到 stderr，读取前复位，重定向时只保留原文。
+jobs_prompt_render() {
+  if [[ -t 0 && -t 2 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" &&
+        "${PLAIN_OUTPUT:-0}" != 1 && "${JOBS_PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]] &&
+     ! /usr/bin/env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null; then
+    printf '\033[1;31m%s\033[0m' "$1"
+  else
+    printf '%s' "$1"
+  fi
+}
 show_intro_and_confirm() {
     local argument=""
     for argument in "$@"; do
@@ -557,7 +569,7 @@ show_intro_and_confirm() {
     [[ -t 0 && -t 1 ]] || { printf '%s\n' '缺少显式 --yes，已取消。' >&2; return 2; }
     local jobs_intro_answer=''
     while true; do
-      IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && break
     done
 }

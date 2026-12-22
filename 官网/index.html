@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-Hans" style="--accent:#00735c;--spark:#48e2ac;--wash:219,245,232">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="把终端配置同步到一处，按需安装工具。换电脑时，从常用命令到开发环境，都有清楚的恢复路径。">
+<meta name="color-scheme" content="light dark">
+<title>JobsMacEnvVarConfigs · 让新 Mac 接手你的开发习惯</title>
+<link rel="icon" href="./Preview.png">
+<link rel="stylesheet" href="./style.css">
+<script src="./app.js" defer></script>
+<script src="./Scene.runtime.js" defer></script>
+</head>
+<body id="top" data-model="shell">
+<header>
+<a class="brand" href="#top"><span class="mark" aria-hidden="true">&gt;_</span>JobsMacEnvVarConfigs</a>
+<nav>
+  <a href="#tools">功能目录</a>
+  <a href="#guide">从一台新 Mac 开始</a>
+  <a href="https://github.com/JobsKits/JobsMacEnvVarConfigs" target="_blank" rel="noopener">GitHub ↗</a>
+</nav>
+<div class="marks">
+  <label class="control"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 1 0 18Z"/></svg><select id="theme" aria-label="主题" data-label="5"><option value="auto">跟随系统</option><option value="light">白天</option><option value="dark">黑夜</option><option value="glass">液态玻璃</option></select></label>
+  <label class="control"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><select id="language" aria-label="语言" data-label="6"><option value="auto">🌐 跟随系统</option><option value="zh">🇨🇳 简体中文</option><option value="tw">🇨🇳 繁體中文</option><option value="bo">🇨🇳 བོད་ཡིག</option><option value="en">🇬🇧 English</option><option value="ja">🇯🇵 日本語</option><option value="fr">🇫🇷 Français</option><option value="es">🇪🇸 Español</option><option value="de">🇩🇪 Deutsch</option><option value="ru">🇷🇺 Русский</option><option value="ko">🇰🇷 한국어</option></select></label>
+</div>
+</header>
+<main>
+<section class="intro">
+  <div>
+    <div class="eyebrow">MACOS  /  ZSH</div>
+    <h1 class="lead">让新 Mac 接手<br><span>你的开发习惯</span></h1>
+    <p id="summary">把终端配置同步到一处，按需安装工具。换电脑时，从常用命令到开发环境，都有清楚的恢复路径。</p>
+    <div class="actions">
+      <a class="key" href="#tools"><span data-word="0">功能目录</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></a>
+      <a class="key secondary" href="#guide"><span data-word="1">同步配置</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></a>
+    </div>
+  </div>
+  <div class="viewer">
+    <div class="orbit"></div>
+    <img src="./Preview.png" alt="">
+    <canvas tabindex="0" data-label="10" aria-label="拖动或使用左右键旋转"></canvas>
+    <div class="track"><span data-word="10">拖动或使用左右键旋转</span>
+      <button class="control restore" data-label="9" aria-label="复位"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
+    </div>
+  </div>
+</section>
+<section id="tools">
+  <div class="bar">
+    <h2><span data-word="0">功能目录</span><output aria-live="polite">13 / 13</output></h2>
+    <label class="finder"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15.2 15.2 5.6 5.6"/></svg><input type="search" data-label="3" aria-label="搜索名称或用途" placeholder="搜索名称或用途"><kbd>/</kbd></label>
+  </div>
+  <div class="group"><button class="chip" type="button" aria-pressed="true" data-word="2">全部</button><button type="button" class="chip" aria-pressed="false">配置与工具</button><button type="button" class="chip" aria-pressed="false">文件与媒体</button><button type="button" class="chip" aria-pressed="false">开发命令</button></div>
+  <div class="entries">
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91list.command" target="_blank" rel="noopener" data-group="0" data-zh="在终端搜索功能，再选择要执行的命令。" data-alt="Search the terminal menu." data-search="list 在终端搜索功能，再选择要执行的命令。 Search the terminal menu. zsh">
+  <div class="bar"><span class="index">01</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>list</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>在终端搜索功能，再选择要执行的命令。</p>
+</a>
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91install.command" target="_blank" rel="noopener" data-group="0" data-zh="按需选择要安装的开发工具和依赖。" data-alt="Choose development tools to install." data-search="install 按需选择要安装的开发工具和依赖。 Choose development tools to install. zsh">
+  <div class="bar"><span class="index">02</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>install</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>按需选择要安装的开发工具和依赖。</p>
+</a>
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91update.command" target="_blank" rel="noopener" data-group="0" data-zh="查看并更新已安装的工具链。" data-alt="Update existing toolchains." data-search="update 查看并更新已安装的工具链。 Update existing toolchains. zsh">
+  <div class="bar"><span class="index">03</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>update</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>查看并更新已安装的工具链。</p>
+</a>
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91config.command" target="_blank" rel="noopener" data-group="0" data-zh="打开配置入口，检查当前环境。" data-alt="Open environment settings." data-search="config 打开配置入口，检查当前环境。 Open environment settings. zsh">
+  <div class="bar"><span class="index">04</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>config</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>打开配置入口，检查当前环境。</p>
+</a>
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91jshot.command" target="_blank" rel="noopener" data-group="1" data-zh="选择截图范围，保存或复制截图。" data-alt="Capture part of your screen." data-search="jshot 选择截图范围，保存或复制截图。 Capture part of your screen. zsh">
+  <div class="bar"><span class="index">05</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>jshot</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>选择截图范围，保存或复制截图。</p>
+</a>
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91jrecord.command" target="_blank" rel="noopener" data-group="1" data-zh="录制屏幕并管理本机录制任务。" data-alt="Record your screen." data-search="jrecord 录制屏幕并管理本机录制任务。 Record your screen. zsh">
+  <div class="bar"><span class="index">06</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>jrecord</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>录制屏幕并管理本机录制任务。</p>
+</a>
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91split.command" target="_blank" rel="noopener" data-group="1" data-zh="把大文件按卷拆分，便于传输。" data-alt="Split files into smaller volumes." data-search="split 把大文件按卷拆分，便于传输。 Split files into smaller volumes. zsh">
+  <div class="bar"><span class="index">07</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>split</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>把大文件按卷拆分，便于传输。</p>
+</a>
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91merge.command" target="_blank" rel="noopener" data-group="1" data-zh="按分卷顺序还原原始文件。" data-alt="Merge file volumes." data-search="merge 按分卷顺序还原原始文件。 Merge file volumes. zsh">
+  <div class="bar"><span class="index">08</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>merge</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>按分卷顺序还原原始文件。</p>
+</a>
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91orc.command" target="_blank" rel="noopener" data-group="1" data-zh="识别图片与 PDF 中的文字，首次使用需准备模型。" data-alt="Read text from images and PDFs." data-search="orc 识别图片与 PDF 中的文字，首次使用需准备模型。 Read text from images and PDFs. zsh">
+  <div class="bar"><span class="index">09</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>orc</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>识别图片与 PDF 中的文字，首次使用需准备模型。</p>
+</a>
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91frun.command" target="_blank" rel="noopener" data-group="2" data-zh="拖入包含 main 的 Dart 文件，选择运行设备。" data-alt="Run a Dart entry point." data-search="frun 拖入包含 main 的 Dart 文件，选择运行设备。 Run a Dart entry point. zsh">
+  <div class="bar"><span class="index">10</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>frun</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>拖入包含 main 的 Dart 文件，选择运行设备。</p>
+</a>
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91codemap.command" target="_blank" rel="noopener" data-group="2" data-zh="为选定目录生成代码地图。" data-alt="Map a codebase." data-search="codemap 为选定目录生成代码地图。 Map a codebase. zsh">
+  <div class="bar"><span class="index">11</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>codemap</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>为选定目录生成代码地图。</p>
+</a>
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91simios.command" target="_blank" rel="noopener" data-group="2" data-zh="查看并准备 iOS 模拟器运行时。" data-alt="Manage simulator runtimes." data-search="simios 查看并准备 iOS 模拟器运行时。 Manage simulator runtimes. zsh">
+  <div class="bar"><span class="index">12</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>simios</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>查看并准备 iOS 模拟器运行时。</p>
+</a>
+<a class="item" href="https://github.com/JobsKits/JobsMacEnvVarConfigs/tree/main/scripts/%E3%80%90MacOS%E3%80%91jcode.command" target="_blank" rel="noopener" data-group="2" data-zh="从当前终端打开 VS Code。" data-alt="Open VS Code." data-search="jcode 从当前终端打开 VS Code。 Open VS Code. zsh">
+  <div class="bar"><span class="index">13</span><span class="tag">zsh</span></div>
+  <div class="tip"><h3>jcode</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></div>
+  <p>从当前终端打开 VS Code。</p>
+</a>
+  </div>
+  <p data-word="4" id="empty" hidden>没有匹配的入口，请切换分类或清空搜索。</p>
+</section>
+<section id="guide"><div class="bar"><h2 data-copy data-zh="从一台新 Mac 开始" data-en="Set up a new Mac">从一台新 Mac 开始</h2><a href="https://github.com/JobsKits/JobsMacEnvVarConfigs/blob/main/%E3%80%90MacOS%E3%80%91install.command/README.md" target="_blank" rel="noopener">README ↗</a></div>
+<ol>
+<li><span class="index">01</span><h3 data-copy data-zh="同步终端" data-en="Sync your shell">同步终端</h3><p data-copy data-zh="在仓库根找到 【MacOS】install.command，查看说明后再同步配置到 ~/.JobsMacEnv。" data-en="Review the root installer before syncing to ~/.JobsMacEnv.">在仓库根找到 【MacOS】install.command，查看说明后再同步配置到 ~/.JobsMacEnv。</p></li>
+<li><span class="index">02</span><h3 data-copy data-zh="选择工具" data-en="Choose tools">选择工具</h3><p data-copy data-zh="打开新的终端。用 list 查找命令，用 install 选择开发依赖。" data-en="In a new terminal, use list to browse commands and install to select dependencies.">打开新的终端。用 list 查找命令，用 install 选择开发依赖。</p></li>
+<li><span class="index">03</span><h3 data-copy data-zh="保持更新" data-en="Keep it current">保持更新</h3><p data-copy data-zh="用 update 检查已安装的工具。将个人设置与共享配置分开维护。" data-en="Use update to review the installed tools. Keep private settings separate.">用 update 检查已安装的工具。将个人设置与共享配置分开维护。</p></li>
+</ol></section>
+</main>
+<footer id="end"><span>JobsKits / JobsMacEnv</span><a href="https://github.com/JobsKits/JobsMacEnvVarConfigs" target="_blank" rel="noopener">GitHub ↗</a><a href="./Vendor/LICENSE">Three.js · MIT</a></footer>
+<div class="jump" hidden><a class="control" href="#top" data-label="7" aria-label="回到顶部"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></a><a class="control" href="#end" data-label="8" aria-label="到底部"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></a></div>
+<script id="lexicon" type="application/json">{
+  "zh": [
+    "让新 Mac 接手\n你的开发习惯",
+    "把终端配置同步到一处，按需安装工具。换电脑时，从常用命令到开发环境，都有清楚的恢复路径。",
+    "功能目录|同步配置|全部|搜索名称或用途|没有匹配的入口，请切换分类或清空搜索。|主题|语言|回到顶部|到底部|复位|拖动或使用左右键旋转|跟随系统|白天|黑夜|液态玻璃",
+    "配置与工具|文件与媒体|开发命令"
+  ],
+  "tw": [
+    "恢復 Mac 開發環境",
+    "設定與工具  ·  檔案與媒體  ·  開發命令",
+    "功能目錄|使用指南|全部|搜尋名稱或用途|找不到相符的項目，請切換分類或清空搜尋。|主題|語言|回到頂部|到底部|重設|拖動或使用方向鍵旋轉|跟隨系統|日間|夜間|液態玻璃",
+    "設定與工具|檔案與媒體|開發命令"
+  ],
+  "bo": [
+    "Mac གསར་སྒྲིག",
+    "སྒྲིག་འགོད།  ·  སྨྱན་སྦྱོར།  ·  གསར་སྤེལ།",
+    "བྱེད་ནུས་དཀར་ཆག|ལམ་སྟོན|ཚང་མ།|འཚོལ་བ།|མ་རྙེད། རིགས་གཞན་ཞིག་འདེམས།|བརྗོད་གཞི།|སྐད་ཡིག|གོང་།|འོག|བསྐྱར་སྒྲིག|འདྲུད་ནས་སྐོར།|མ་ལག|དཀར་པོ།|ནག་པོ།|ཤེལ།",
+    "སྒྲིག་འགོད།|སྨྱན་སྦྱོར།|གསར་སྤེལ།"
+  ],
+  "en": [
+    "Configure your Mac",
+    "Sync your shell, install only the tools you need, and restore a familiar workspace.",
+    "Directory|Guide|All|Search the directory|No match. Try another group or clear the search.|Theme|Language|Top|Bottom|Reset|Drag or use arrow keys to rotate|System|Light|Dark|Glass",
+    "Setup|Media|Development"
+  ],
+  "ja": [
+    "Mac 開発環境の復元",
+    "設定  ·  メディア  ·  開発",
+    "機能一覧|使い方|すべて|名前や機能を検索|検索条件を変更してください。|テーマ|言語|先頭|末尾|リセット|ドラッグまたは矢印キーで回転|システム|ライト|ダーク|ガラス",
+    "設定|メディア|開発"
+  ],
+  "fr": [
+    "Configurer son Mac",
+    "Réglages  ·  Médias  ·  Développement",
+    "Catalogue|Guide|Tout|Rechercher|Aucun résultat. Changez de catégorie.|Thème|Langue|Haut|Bas|Réinitialiser|Glisser ou utiliser les flèches pour pivoter|Système|Clair|Sombre|Verre",
+    "Réglages|Médias|Développement"
+  ],
+  "es": [
+    "Configura tu Mac",
+    "Ajustes  ·  Medios  ·  Desarrollo",
+    "Catálogo|Guía|Todo|Buscar|Sin resultados. Cambia de categoría.|Tema|Idioma|Inicio|Final|Restablecer|Arrastra o usa las flechas para girar|Sistema|Claro|Oscuro|Cristal",
+    "Ajustes|Medios|Desarrollo"
+  ],
+  "de": [
+    "Mac einrichten",
+    "Einrichtung  ·  Medien  ·  Entwicklung",
+    "Übersicht|Anleitung|Alle|Suchen|Keine Treffer. Andere Kategorie wählen.|Design|Sprache|Nach oben|Nach unten|Zurücksetzen|Ziehen oder mit Pfeiltasten drehen|System|Hell|Dunkel|Glas",
+    "Einrichtung|Medien|Entwicklung"
+  ],
+  "ru": [
+    "Настройка Mac",
+    "Настройка  ·  Медиа  ·  Разработка",
+    "Каталог|Инструкция|Все|Поиск|Ничего не найдено. Смените категорию.|Тема|Язык|Наверх|Вниз|Сбросить|Вращайте мышью или стрелками|Системная|Светлая|Тёмная|Стекло",
+    "Настройка|Медиа|Разработка"
+  ],
+  "ko": [
+    "Mac 개발 환경 설정",
+    "설정  ·  미디어  ·  개발",
+    "기능 목록|사용 안내|전체|이름 또는 용도 검색|검색 결과가 없습니다. 다른 분류를 선택하세요.|테마|언어|맨 위|맨 아래|초기화|드래그하거나 방향키로 회전|시스템|라이트|다크|유리",
+    "설정|미디어|개발"
+  ]
+}</script>
+</body>
+</html>

@@ -23,6 +23,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：47（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 新开终端输入 `frun`，阅读自述后按回车，再手动输入或把一个 `.dart` 文件拖入终端，回车即运行该 Demo。源码必须有直接 `main` 入口，继续使用它所属的 [**Flutter**](https://flutter.dev/) 工程、依赖、资源及平台宿主，不需要打开 Demo 总目录 App。
 
 ## 一、<span id="usage">运行示例</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
@@ -78,7 +80,7 @@ frun --help
 | --- | --- |
 | 已指定 `-d` | 直接交给项目命令 `ruby Scripts/Tools/flutter.rb/flutter.rb run -d 完整设备ID -t 工程内相对路径`，保留额外参数与原始退出码 |
 | 自建包示例 | 例如 `run --package JobsRunnersByPub/example -d 完整设备ID -t lib/main.dart`，主工程的 `lib/main.dart` 不会替换示例入口 |
-| 未指定设备 | 确认后合并 `stable devices --machine` 和 `hdc list targets`，使用 [**fzf**](https://github.com/junegunn/fzf) 单选。用 ↑ / ↓ 选择，回车确认，← 返回输入或确认页，跳过确认时左键取消。Esc 或“取消本轮”退出 |
+| 未指定设备 | 确认后合并 `stable devices --machine` 和 `hdc list targets`，使用 [**fzf**](https://github.com/junegunn/fzf) 单选。用 ↑ / ↓ 选择，回车确认，← 返回输入或确认页，跳过确认时左键取消。Esc 或 Ctrl+C退出 |
 | 刷新设备 | 即使设备为零也可刷新。直接复用已准备的官方 SDK 与项目的 `hdc` 检测，清除上次列表，不安装或启动模拟器 |
 | 鸿蒙 | 完整 ID 命中 `hdc` 时，使用项目核验的最新鸿蒙适配版及其独立工程副本，按相对路径运行同一份入口 |
 | 其它平台 | 项目核验官方最新 stable，使用原工程。脚本本身不改全局 [**FVM**](https://fvm.app/) 默认版本 |
@@ -103,6 +105,6 @@ Flutter 的输入输出直接连接当前终端，热重载按键交由运行目
 
 [环境同步入口](../../【MacOS】install.command/README.md)部署完整命令包和 `~/.local/bin/frun` 转发器；[分项管理后端](../../安装面板/【MacOS】环境管理后端.command/README.md)通过 `cmd-frun` 独立选择并按原有收据撤回。`list` 中的 Flutter Demo 与终端函数均调用同一包；分发时保留相邻 `_lib` SDK 资源，不能单独把真实脚本复制到 `bin/`。
 
-运行[双 SDK 隔离测试](./Tests/FrunSdkTests.rb/README.md)可检查设备选择、参数透传和嵌套工程。源码、终端验证、本机部署与真实 Demo 编译的范围见[独立运行验收](../../项目相关报告/Flutter-Demo终端独立运行.md)。
+双 SDK 隔离验证已覆盖设备选择、参数透传和嵌套工程。源码、终端验证、本机部署与真实 Demo 编译的范围见[独立运行验收](../../.项目相关报告/Flutter-Demo终端独立运行.md)。
 
 <a id="🔚" href="#前言" style="font-size:17px; color:green; font-weight:bold;">我是有底线的➤点我回到首页</a>

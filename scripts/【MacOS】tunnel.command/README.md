@@ -19,6 +19,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：24（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 把本地文件夹或 HTTP(S) 服务临时映射为公网 HTTPS 地址。可为每条共享分配数字编号，用于查看或停用。域名后缀可用时，同一数字也用作公网子域。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、准备与启动 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->

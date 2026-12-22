@@ -22,7 +22,7 @@
 		</data>
 		<key>Resources/Payload.sha256</key>
 		<data>
-		OekLale3fxuJWxnsPiOhXfC+PAY=
+		7lSo8NJVlbYO+6J8/6iV/QCV6aI=
 		</data>
 		<key>Resources/package/Sys/.bash_profile</key>
 		<data>
@@ -202,11 +202,11 @@
 		</data>
 		<key>Resources/package/scripts/【MacOS】clean.command/README.md</key>
 		<data>
-		f6nU7WwmGMYxbknJDAIA+qxHZ/g=
+		6OPezqjWsu+OaQ2U8t6w5+IsDUQ=
 		</data>
 		<key>Resources/package/scripts/【MacOS】clean.command/【MacOS】clean.command</key>
 		<data>
-		155dLGjW2avktd1TK++ESA0qYxQ=
+		T0s7YK55pbNAXUfxZqTl2fZpxmw=
 		</data>
 		<key>Resources/package/scripts/【MacOS】clr.command/README.md</key>
 		<data>
@@ -771,7 +771,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			bAhcdwanZKJ+YJFjdS0x8ghiUuYo0S2/q/9L79R+ChU=
+			XpR8SCwP4NqrvKEYBxVgwH2N5hfo7ofu2v7KYLX4jfc=
 			</data>
 		</dict>
 		<key>Resources/package/Sys/.bash_profile</key>
@@ -1086,14 +1086,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			8pycTeyJFM+xeTKm2Cw9/9eAqZrbKJIDVE7+VVc2HAU=
+			5OXa0OM0QsqdqxgHGz64k1SVCH8iIwxdHA8lXqsM6So=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】clean.command/【MacOS】clean.command</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			g8VNAsKYgHNazjpQdZIatTY4YQm66zkOcXAfnHxDi50=
+			g7x+iYsTcfvmNO9ggMykOANrDGpISnM8y+8f1HOsBxw=
 			</data>
 		</dict>
 		<key>Resources/package/scripts/【MacOS】clr.command/README.md</key>

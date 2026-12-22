@@ -770,6 +770,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -793,15 +795,22 @@ typeset NODE_VERSION='' NPM_VERSION=''
 typeset CAPTURE_MODE='' EXPAND_DETAILS=0 INTERACTIVE_BROWSER=0 CURRENT_TAB=0
 typeset JSHOT_FZF_BIN=''
 
+# 终端文字着色无需占用或切换调色板。
+jobs_jshot_color_ready() {
+  [[ -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" &&
+     "${PLAIN_OUTPUT:-0}" != 1 && "${JOBS_PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]] &&
+    ! /usr/bin/env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null
+}
 print_styled() {
   local style="$1" message="$2" end=$'\n'
   (( $# < 3 )) || end="$3"
-  if [[ -t 1 && -n "${JOBS_TERMINAL_STYLE_OWNER:-}" && -z "${NO_COLOR+x}" ]]; then
+  if [[ -t 1 ]] && jobs_jshot_color_ready; then
     local visible="$message"
     if [[ "$message" =~ '退出码[：: ]+(-?[0-9]+)' ]]; then
       local number="$match[1]" shade=$'\033[1;31m' label="$MATCH"
       [[ "$number" != 0 ]] || shade=$'\033[1;32m'
-      visible="${message/$label/${label%$number}$shade$number$'\033['${style}m}"
+      local restore_style=$'\033['"${style}m"
+      visible="${message/$label/${label%$number}$shade$number$restore_style}"
     fi
     printf '\033[%sm%s\033[0m%s' "$style" "$visible" "$end"
   else
@@ -817,6 +826,14 @@ log_message() {
   fi
 }
 
+# read 的提示写到 stderr，读取前复位，重定向时只保留原文。
+jobs_prompt_render() {
+  if [[ -t 0 && -t 2 ]] && jobs_jshot_color_ready; then
+    printf '\033[1;31m%s\033[0m' "$1"
+  else
+    printf '%s' "$1"
+  fi
+}
 # >>> Jobs Homebrew install choice >>>
 jobs_brew_note() {
   log_message '0;34' "$*" >&2
@@ -862,7 +879,7 @@ jobs_brew_choose_installation() {
   print -u2 -r -- "   这表示你准备向系统目录安装；官方安装器可能随后要求管理员密码，并自行验证权限。"
   print -u2 -r -- "2、其它输入或直接回车：选择用户目录 ${JOBS_HOMEBREW_INSTALL_PREFIX:-$HOME/.local/homebrew}，不使用 sudo；有管理员权限也可选此路径。"
   print -u2 -r -- "本步骤只选择路径，不收集或验证密码；选定路径失败就停止，不自动切换。按 Ctrl+C 取消整个任务。"
-  print -u2 -n -r -- "➤ 安装路径选择："
+  print -u2 -n -r -- "$(jobs_prompt_render '➤ 安装路径选择：')"
   if ! IFS= read -r answer; then
     jobs_brew_note "输入已取消或结束，停止安装。"
     return 1
@@ -1413,7 +1430,7 @@ jobs_read_config_answer() {
     IFS= read -r answer
     return $?
   fi
-  if [[ -n "${JOBS_TERMINAL_STYLE_OWNER:-}" && -z "${NO_COLOR+x}" ]]; then
+  if jobs_jshot_color_ready; then
     prompt=$'%{\033[1;31m%}'"$prompt"$'%{\033[0m%}'
   fi
   zle -N jobs_config_back_widget || return 1
@@ -1447,7 +1464,7 @@ find_jshot_fzf() {
 
 choose_capture_mode() {
   local result='' result_code=0 pressed_key=''
-  local keep='不展开（保留网页原样）' expand='展开折叠内容（使用已打开的 Chrome 标签页）' cancel='取消本轮'
+  local keep='不展开（保留网页原样）' expand='展开折叠内容（使用已打开的 Chrome 标签页）'
   local interactive='在浏览器登录或调整页面后截图'
   local isolated_expand='在独立浏览器中展开折叠内容'
   local -a clean_env=(/usr/bin/env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE -u FZF_DEFAULT_COMMAND)
@@ -1468,7 +1485,7 @@ choose_capture_mode() {
   elif (( EXPAND_DETAILS )); then
     options+=(--bind=start:down+down+down)
   fi
-  result="$(printf '%s\n' "$keep" "$expand" "$interactive" "$isolated_expand" "$cancel" |
+  result="$(printf '%s\n' "$keep" "$expand" "$interactive" "$isolated_expand" |
     "${clean_env[@]}" "$JSHOT_FZF_BIN" "${options[@]}")" || result_code=$?
   pressed_key="${result%%$'\n'*}"
   if [[ "$result_code" == [01] && ( "$pressed_key" == left || "$pressed_key" == *-left ) ]]; then
@@ -1495,10 +1512,6 @@ choose_capture_mode() {
     "$expand") EXPAND_DETAILS=1 INTERACTIVE_BROWSER=0 CURRENT_TAB=1 ;;
     "$interactive") EXPAND_DETAILS=0 INTERACTIVE_BROWSER=1 CURRENT_TAB=0 ;;
     "$isolated_expand") EXPAND_DETAILS=1 INTERACTIVE_BROWSER=0 CURRENT_TAB=0 ;;
-    "$cancel")
-      log_message '0;34' '已取消截图。'
-      return 130
-      ;;
     *)
       log_message '1;31' '✖ 未识别 fzf 返回的截图模式。'
       return 1
@@ -1646,6 +1659,22 @@ jobs_npm_run() (
   "$@"
 )
 
+# 浏览器输出先由 tee 写入纯文本日志，只在终端显示时强调实际提问。
+jobs_jshot_display() (
+  (( CURRENT_TAB )) && trap '' INT
+  if [[ ! -t 1 ]] || ! jobs_jshot_color_ready; then
+    exec /bin/cat
+  fi
+  local line=''
+  while IFS= read -r line; do
+    case "$line" in
+      *按回车*Ctrl+C*取消。) printf '\033[1;31m%s\033[0m\n' "$line" || return 1 ;;
+      *退出码*) print_styled '0' "$line" || return 1 ;;
+      *) print -r -- "$line" || return 1 ;;
+    esac
+  done
+  [[ -z "$line" ]] || print -rn -- "$line"
+)
 capture_page() {
   local cache_dir="$HOME/Library/Caches/JobsMacEnv/jshot"
   local chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -2414,7 +2443,7 @@ NODE
     }
     print -r -- "$TARGET_URL" | "$NODE_BIN" -e "$program" -- \
       "$cli" "$chrome" "$OUTPUT_PATH" "$EXPAND_DETAILS" "$INTERACTIVE_BROWSER" "$terminal_confirmation" "$CURRENT_TAB" "$JSHOT_FZF_BIN"
-  ) 2>&1 | /usr/bin/tee "${tee_options[@]}" "$LOG_FILE"
+  ) 2>&1 | /usr/bin/tee "${tee_options[@]}" "$LOG_FILE" | jobs_jshot_display
   stage_codes=("${pipestatus[@]}")
   if (( stage_codes[1] == 10 )); then
     jobs_config_drain_input || return $?
@@ -2423,7 +2452,7 @@ NODE
   if (( stage_codes[1] == 130 )); then
     return 130
   fi
-  if (( stage_codes[1] || stage_codes[2] )); then
+  if (( stage_codes[1] || stage_codes[2] || stage_codes[3] )); then
     log_message '1;31' "✖ 截图失败。详见 $LOG_FILE"
     return 1
   fi
@@ -2486,7 +2515,7 @@ main() {
   parse_arguments "$@" || return $?
   if [[ -t 0 ]]; then
     while true; do
-      IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && break
     done
   fi

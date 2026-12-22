@@ -1,10 +1,11 @@
 #!/bin/zsh
 # 脚本自述：
 # - 脚本名称：【MacOS】clean.command
-# - 核心用途：按需清理 Xcode 六组、Android 模拟器缓存和鸿蒙模拟器日志，再清理历史、缓存和失效开发 App 图标。
+# - 核心用途：按需清理 Xcode 六组、Android 模拟器缓存、鸿蒙模拟器日志、开发构建与依赖，再清理历史、缓存和失效开发 App 图标。
 # - 影响范围：仅最终确认后处理所选开发资料／设备；归档移废纸篓可恢复，其它选中资料可能永久删除。常规步骤另确认后清理缓存、历史与 App 登记，并刷新 Spotlight／Dock。
 # - 模拟器选择：来源及候选列表首行全选，第二行跳过。全选按回车或空格，单项回车勾选、空格确认，← 返回实际上一页，列出所选文件后再按回车确认清理。
-# - 运行提示：先阅读自述，按回车继续。开发阶段回车进入扫描，任意输入加回车跳过；Xcode 和 iOS 模拟器可以保持打开；fzf 分组选择后回车执行，左方向键返回重选，非空输入跳过并进入常规阶段。常规阶段回车确认，失败后回车仅重试失败步骤，非空输入停止，Ctrl+C／EOF 取消。
+# - 运行提示：先阅读自述，按回车继续。开发构建阶段输入 s 后回车扫描，直接回车跳过；Xcode 和 iOS 模拟器可以保持打开；fzf 分组选择后回车执行，左方向键返回重选，非空输入跳过并进入常规阶段。常规阶段回车确认，失败后回车仅重试失败步骤，非空输入停止，Ctrl+C／EOF 取消。
+# - Dart 保护：保留工程 .dart_tool。开发扫描处只在明确输入大写 PUB 时单独列出公共包与哈希。
 # - 管理员权限：识别 npm 清理残留。已选开发项含当前用户无法写入的非空 root 目录时，列出范围并另行确认 sudo。
 # - 失败诊断：具体系统错误同步打印到终端并写入日志，保留原失败与取消状态。
 
@@ -509,6 +510,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -531,14 +534,19 @@ jobs_terminal_style_bootstrap "$0" "$@"
 # 只读确认键；返回码20仅交给实际启动本功能的list父菜单。
 jobs_list_confirm_start() {
   emulate -L zsh
-  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
+  local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position jobs_list_typed=0
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
-  print -u2 -n -r -- '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：'
+  print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
-      $'\r'|$'\n') print -u2; return 0 ;;
+      $'\r'|$'\n')
+        print -u2
+        (( jobs_list_typed )) || return 0
+        jobs_list_typed=0
+        print -u2 -n -r -- "$(jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：')"
+        ;;
       $'\e')
         jobs_list_prefix=''
         IFS= read -rsk1 -t 0.5 jobs_list_prefix || { print -u2; return 130; }
@@ -566,8 +574,11 @@ jobs_list_confirm_start() {
           *) print -u2; return 130 ;;
         esac
         ;;
-      $'\003') print -u2; return 130 ;;
-      *) print -u2; return 130 ;;
+      $'\003'|$'\004') print -u2; return 130 ;;
+      *)
+        [[ "${jobs_clean_starting:-0}" == 1 ]] || { print -u2; return 130; }
+        jobs_list_typed=1
+        ;;
     esac
   done
 }
@@ -586,7 +597,7 @@ jobs_list_intro_read() {
 
 
 # ---------- 基础路径 ----------
-# 仅渲染自述：标题红色加粗，编号正文蓝色常规字重；非彩色终端输出纯文本。
+# 仅渲染自述：标题和正文使用绿色；非彩色终端输出纯文本。
 # 输出当前脚本内的 Homebrew 健康诊断。
 # JOBS_INPUT_CHOICE_STYLE_BEGIN
 # 等待输入的提示整段红色加粗，保留原读取方式。
@@ -820,9 +831,7 @@ jobs_brew_find() {
 }
 jobs_intro_style() {
   local intro_color=0
-  if [ -t 1 ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-     [ -z "${NO_COLOR+x}" ] && [ "${PLAIN_OUTPUT:-0}" != 1 ] &&
-     [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]; then
+  if [ -t 1 ] && jobs_prompt_color_ready; then
     intro_color=1
   fi
   /usr/bin/awk -v color="$intro_color" -v role="${1:-body}" '
@@ -836,7 +845,7 @@ jobs_intro_style() {
       title = (!numbered && (role == "title" || heading))
       if (role == "auto" && !seen && !numbered) title = 1
       if ($0 !~ /^[[:space:]]*[=━─-]+[[:space:]]*$/) seen = 1
-      printf "%s%s%s\n", esc (title ? "[1;31m" : "[0;34m"), $0, esc "[0m"
+      printf "%s%s%s\n", esc (title ? "[1;32m" : "[0;32m"), $0, esc "[0m"
     }
   '
 }
@@ -924,60 +933,28 @@ underline_echo() { log "[4m$1[0m"; }
 # ---------- 内置自述 ----------
 # 两个独立入口携带相同完整自述；这里只展示范围，不扫描或执行清理。
 jobs_clean_show_intro() {
-  cat <<EOFREADME | jobs_intro_style auto | jobs_prompt_filter
-============================================================
+  cat <<EOFREADME | jobs_intro_style auto
 clean - 磁盘空间清理
-============================================================
-
-功能：
-  - 可先扫描并选择 Xcode 的 Device Support、Simulators、SwiftUI Previews、DerivedData、Archives 和 Caches。
-  - 可分别扫描已关闭的 Android 模拟器默认临时缓存与鸿蒙模拟器独立日志，逐项选择并确认后清理；跳过或无法核实的项目保留。
-  - 输入 s 后回车可扫描和选择开发构建产物与可重建依赖缓存。默认跳过，所选项须再次确认。
-  - 开发阶段可选择 npm 清理残留。遇到无法写入的非空 root 目录，另列范围，输入大写 YES 才使用 sudo，回车保留这些项目。
-  - 清空 zsh 历史和 zsh_sessions 残留。
-  - 完整枚举用户缓存候选，明确勾选并核对最终范围后才处理；未选项目保留。
-  - 将 Spotlight 收录且无法在 macOS 打开的 Apple 平台构建 App 移入废纸篓。
-  - 定向注销非 macOS 构建产物与模拟器 App 的 LaunchServices 记录。
-  - 实体已缺失的模拟器登记归前置 Simulators 组选择；未选或跳过的受管设备保持不动。
-  - 检测到 Homebrew 时执行 brew cleanup。
-
-说明：
-  - 正在使用、有开发依赖／源码标记、只读、含符号链接、硬链接跨候选、异盘或检查不完整的用户缓存保留。
-  - 保护规则按实际结构与权限判断，不依赖本机用户名、工程路径或特定开发环境目录名。
-  - 工程构建目录内有归档、安装包、签名材料或独立 Git 仓时，扫描会列出原因并排除整个候选。
-  - 选中的普通缓存直接删除，不经过废纸篓；应用后续可能重新生成缓存。
-  - 等待下一阶段提示后再按键。清理期间键入的内容不会成为下一阶段的确认或跳过指令。
-  - DevEco Emulator 来源与 Android／鸿蒙清理目标均可全选、单选或多选。首行全选，次行跳过，左方向键返回实际上一页。清理前还需核对文件并单独确认。
-  - 常规清理列出可重试步骤；回车按原确认范围重试，任意非空输入停止，EOF / Ctrl+C 取消。已确认但复检不通过的缓存保留并计为未完成。
-  - fzf 默认聚焦「全选」，按回车或空格直接提交整组。单项回车勾选或取消，空格只提交已选项，未勾选时取当前行。删除前仍须确认，可按左方向键重选。
-  - Xcode 六组可在 Xcode 和 iOS 模拟器打开时清理。正在运行或状态未稳定的设备保留，手动关机后可按 R 再回车重新扫描。
-  - 请先完成所选工程正在进行的构建、测试或调试。路径或内容变化时，该项会保留并报告。
-  - Xcode 最终范围回车确认，左方向键返回重选，任意非空输入跳过；Xcode 失败仍进入常规清理，最终保留未完成状态。
-  - 已选 DerivedData 在执行前复检发现变化时，会自动重新核对同一目录并列出范围。回车继续清理一次，非空输入保留；再次变化的目录保留。
-  - 重试仍执行原有安全检查，不自动提权或修改权限；每轮结果追加到同一日志。
-  - 删除、移动、备份或查询失败的具体系统错误同时打印到终端并写入日志。
-  - 只移动用户目录中 Build/Products 或 build/*-iphone 等开发输出下的 .app。
-  - 不移动 Applications 里的正常 App，不移动正常 CoreSimulator 设备容器中的 App 实体。
-  - 实体缺失的残留登记也须为已关机状态。仍有残留目录时先备份再注销，共享 Runtime 保留。
-  - 构建 App 保留在废纸篓的 JobsClean-DevelopmentApps-* 目录中，可恢复或重新构建。
-  - 会短暂重启 Spotlight、corespotlightd、sharedfilelistd 和 Dock，界面可能闪烁一次。
-  - 日志路径：${LOG_FILE:-确认后在系统临时目录建立独立日志}
-============================================================
+可选清理  Xcode 设备支持、模拟器、预览、DerivedData、归档和缓存。
+          已关机的 Android 模拟器默认临时缓存与鸿蒙模拟器独立日志。
+开发工程  构建产物、可重建依赖缓存和 npm 清理残留（输入 s 后回车扫描，默认跳过）。
+Dart 保护  保留 .dart_tool。开发扫描时输入大写 PUB 才单独进入公共包及哈希深度清理。
+常规清理  清空 zsh 历史和会话历史，执行 brew cleanup（如已安装 Homebrew），删除所选用户缓存。
+          将不兼容的构建 App 移入废纸篓，清理失效的 App 和模拟器登记，按需刷新 Spotlight 和 Dock。
+分阶段确认范围。缓存直接删除，归档移入废纸篓。需要 sudo 的项目另输大写 YES 才清理。
+常规清理日志  ${LOG_FILE:-确认后写入系统临时目录}
 EOFREADME
 }
-# 在检查或扫描之前展示完整自述并等待回车。
+# 启动确认只负责进入选择流程，不授权清理。
 jobs_clean_confirm_start() {
   emulate -L zsh
   jobs_clean_show_intro
-  if [[ ! -t 0 ]]; then
-    print -u2 -r -- '当前没有可交互输入，请在终端中重新运行。'
-    return 1
-  fi
-  local answer=""
-  if ! IFS= jobs_list_intro_read -r "?$(jobs_prompt_render '👉 已阅读清理自述，按回车继续；任意非空输入或 Ctrl+C 取消：')" answer || [[ -n "$answer" ]]; then
-    print -r -- '已取消清理，未扫描或执行清理。'
-    return 130
-  fi
+  [[ -t 0 ]] || { print -u2 '需要交互终端，已取消；未扫描或清理。'; return 130; }
+  local answer="" jobs_clean_starting=1
+  while true; do
+    IFS= jobs_list_intro_read -r "?$(jobs_prompt_render '已阅读清理自述，按回车继续，Ctrl+C 取消：')" answer || return 130
+    [[ -z "$answer" ]] && return 0
+  done
 }
 # 长步骤期间键入的内容不能用作下一步的授权或跳过。只处理当前输入终端。
 jobs_clean_discard_pending_input() (
@@ -1176,6 +1153,10 @@ jobs_clean_cache_snapshot() (
       return 2
     fi
     case "${entry:t:l}" in
+      .dart_tool|.pub-cache)
+        print -u2 -r -- "发现 Dart 依赖目录，整项保留：${(q)entry}"
+        return 2
+        ;;
       *.avd|*.hvd|.android|.huawei|harmonyemulator|harmonyosemulator|userdata-qemu.img*|cache.img.qcow2)
         print -u2 -r -- "识别到模拟器存储，仅在专用阶段处理：${(q)entry}"
         return 2
@@ -2248,11 +2229,25 @@ jobs_xcode_manifest() {
   /usr/bin/awk -F ':' -v OFS=':' -v device="$device" '$1 != device { bad=1 } $NF == "." {$3=0; $4=0} {print} END { exit bad }' "$raw" | LC_ALL=C /usr/bin/sort > "$output" || return 1
   /bin/rm -f -- "$raw"
 }
+# 防止用户缓存、其它工具的缓存及构建目录从上层覆盖默认或自定义 Pub 根。
+jobs_clean_dart_protected_path() {
+  local candidate="${1:A:l}" root=""
+  [[ "$candidate/" == */.dart_tool/* || "$candidate/" == */.pub-cache/* ]] && return 0
+  for root in "${HOME:A}/.pub-cache" "${PUB_CACHE:-}"; do
+    [[ -n "$root" ]] || continue
+    root="${root:A:l}"
+    [[ "$candidate/" == "$root/"* || "$root/" == "$candidate/"* ]] && return 0
+  done
+  return 1
+}
 jobs_xcode_add() {
   local group="$1" kind="$2" target="$3" reference="${4:-}" label="${5:-}" identity="" size=""
   jobs_xcode_safe_path "$target" "$kind" || { print -u2 -r -- "保留链接、越界或不可读路径：$target"; return 0; }
   [[ -d "$target" && -r "$target" && -x "$target" ]] || return 0
   [[ "${target:t}" != .JobsXcodeClean.* || "$reference" == npm-residue ]] || return 0
+  if [[ "$reference" != dart-pub ]] && jobs_clean_dart_protected_path "$target"; then
+    return 0
+  fi
   identity="$(jobs_xcode_identity "$target")" || return 1
   print -r -- "正在扫描 $group：${target#"${HOME:A}/"}"
   size="$(/usr/bin/du -skx "$target" 2>> "$xwork/scan.log")" || { print -u2 -r -- "无法完整统计，保留：$target"; return 0; }
@@ -2280,6 +2275,15 @@ jobs_xcode_snapshot() {
   fi
   print -r -- "正在复核所选项目：${xlabels[$index]}"
   jobs_xcode_manifest "$target" "$xwork/manifest-$index" || return 1
+  # 共享缓存也可能包含工程。Pub 包内自带的测试夹具只随显式深度清理处理。
+  if [[ "${xrefs[$index]}" != dart-pub && "${xkinds[$index]}" == directory ]]; then
+    local match=0
+    LC_ALL=C /usr/bin/grep -Ei '/\.(dart_tool|pub-cache)(/|$)' "$xwork/manifest-$index" >/dev/null || match=$?
+    if (( match != 1 )); then
+      print -u2 -r -- "发现 Dart 依赖目录或无法核验清单，整项保留：$target"
+      return 1
+    fi
+  fi
   if [[ "${xkinds[$index]}" == directory ]]; then
     xroot[$index]=user
     local root_dir=""
@@ -2584,6 +2588,10 @@ jobs_xcode_remove_payload() (
 jobs_xcode_execute_path() {
   local index="$1" target="${xpaths[$1]}" identity="" staged="" staging="" parent="" trash="" comparison=0
   local staging_id="" code=0
+  if [[ "${xrefs[$index]}" != dart-pub ]] && jobs_clean_dart_protected_path "$target"; then
+    print -u2 -r -- "已保留 Dart 依赖目录：$target"
+    return 1
+  fi
   [[ "${xroot[$index]:-user}" == (user|authorized) ]] || return 1
   jobs_xcode_safe_path "$target" "${xkinds[$index]}" || return 1
   identity="$(jobs_xcode_identity "$target")" || return 1
@@ -3039,7 +3047,7 @@ jobs_emulator_harmony_bins() {
   else
     candidates=(/Applications/DevEco*.app/Contents/tools/emulator/Emulator(N)
       "$HOME"/Applications/DevEco*.app/Contents/tools/emulator/Emulator(N)
-      "$HOME/Library/Application Support/JobsHarmonySimulator"/clt-*/emulator/Emulator(N)
+      "${jobs_private_emulators[@]}"
       "${commands[Emulator]:-}")
   fi
   for candidate in "${candidates[@]}"; do
@@ -3531,13 +3539,22 @@ jobs_developer_scan_npm_residues() {
   done
   return 0
 }
-# 列出各工具可重建的共享缓存。
+# 仅显式选择 PUB 后扫描原有公共源白名单，绝不枚举私有源。
+jobs_developer_scan_pub() {
+  local pub_home="${PUB_CACHE:-${HOME:A}/.pub-cache}" target="" result=0
+  pub_home="${pub_home%/}"
+  [[ "${pub_home:l}/" != */.dart_tool/* ]] || { print -u2 'Pub 缓存位于 .dart_tool 内，已保留。'; return 1; }
+  for target in "$pub_home/hosted/pub.dev" "$pub_home/hosted-hashes/pub.dev" "$pub_home/hosted/pub.dartlang.org"; do
+    jobs_developer_add 'Pub 深度清理' "$target" dart-pub || result=1
+  done
+  return "$result"
+}
+# 列出常规开发扫描可处理的共享缓存。
 jobs_developer_cache_rows() {
   setopt localoptions NULL_GLOB EXTENDED_GLOB
-  local user_home="${HOME:A}" gradle_home="" npm_home="" pub_home="" target="" metro_tmp=""
+  local user_home="${HOME:A}" gradle_home="" npm_home="" target="" metro_tmp=""
   gradle_home="${GRADLE_USER_HOME:-$user_home/.gradle}"
   npm_home="${npm_config_cache:-${NPM_CONFIG_CACHE:-$user_home/.npm}}"
-  pub_home="${PUB_CACHE:-$user_home/.pub-cache}"
   for target in "$gradle_home/caches/"{build-cache-*,jars-*,transforms-*,modules-*} "$gradle_home/caches/"<->*(/N); do
     [[ "${target:t}" == (build-cache|jars|transforms|modules)-<-> ||
        "${target:t}" == <->(.<->)##([-.][A-Za-z0-9]##)# ]] || continue
@@ -3545,9 +3562,6 @@ jobs_developer_cache_rows() {
   done
   printf '%s\t%s\n' 'npm 下载缓存' "$npm_home/_cacache" \
     'CocoaPods 下载缓存' "$user_home/Library/Caches/CocoaPods" \
-    'Dart 公共包缓存' "$pub_home/hosted/pub.dev" \
-    'Dart 公共包哈希' "$pub_home/hosted-hashes/pub.dev" \
-    'Dart 公共包缓存' "$pub_home/hosted/pub.dartlang.org" \
     'SwiftPM 下载缓存' "$user_home/Library/Caches/org.swift.swiftpm/repositories" \
     'SwiftPM 制品缓存' "$user_home/Library/Caches/org.swift.swiftpm/artifacts"
   # 部分部署将临时目录设在 HOME 内；系统私有 /var 临时目录不进入此目录清理器。
@@ -3562,13 +3576,11 @@ jobs_developer_cache_rows() {
 # 缓存总入口按目录字符串预留此范围，包含候选的父目录也不得整项删除。
 jobs_developer_managed_cache() {
   local candidate="$1" target="" configured="" user_home="${HOME:A}"
+  jobs_clean_dart_protected_path "$candidate" && return 0
   [[ "${candidate:t}" == .JobsXcodeClean.* ]] && return 0
   for configured in "$user_home/Library/Caches/CocoaPods" \
       "${GRADLE_USER_HOME:-$user_home/.gradle}/caches" \
       "${npm_config_cache:-${NPM_CONFIG_CACHE:-$user_home/.npm}}/_cacache" \
-      "${PUB_CACHE:-$user_home/.pub-cache}/hosted/pub.dev" \
-      "${PUB_CACHE:-$user_home/.pub-cache}/hosted-hashes/pub.dev" \
-      "${PUB_CACHE:-$user_home/.pub-cache}/hosted/pub.dartlang.org" \
       "$user_home/Library/Caches/org.swift.swiftpm/repositories" \
       "$user_home/Library/Caches/org.swift.swiftpm/artifacts"; do
     target="${configured:a}"
@@ -3584,7 +3596,7 @@ jobs_developer_roots() {
   if [[ -n "${JOBS_CLEAN_PROJECT_ROOTS:-}" ]]; then
     supplied=("${(@f)JOBS_CLEAN_PROJECT_ROOTS}")
   else
-    supplied=("$user_home/Documents/GitHub" "$user_home/Developer" "$user_home/Projects" "$user_home/Code" "$user_home/src" "$user_home/AndroidStudioProjects")
+    supplied=("${jobs_private_roots[@]}" "$user_home/Developer" "$user_home/Projects" "$user_home/Code" "$user_home/src" "$user_home/AndroidStudioProjects")
   fi
   for root in "${supplied[@]}"; do
     root="${root%/}"
@@ -3610,6 +3622,7 @@ jobs_developer_roots() {
 # 约定工程域内的开发 App 只由开发阶段处理，常规 Spotlight 清理不补删。
 jobs_developer_managed_product() {
   local candidate="$1" root=""
+  jobs_clean_dart_protected_path "$candidate" && return 0
   for root in "${jobs_managed_project_roots[@]}"; do
     [[ -n "$root" && "${candidate:l}" == "${root:l}/"* ]] && return 0
   done
@@ -3667,7 +3680,7 @@ jobs_developer_scan_project() {
     else
       flutter_outputs=("$flutter_build")
     fi
-    for target in "$project/.dart_tool" "${flutter_outputs[@]}" "$project/ios/Flutter/ephemeral" \
+    for target in "${flutter_outputs[@]}" "$project/ios/Flutter/ephemeral" \
         "$project/macos/Flutter/ephemeral" "$project/windows/flutter/ephemeral" "$project/linux/flutter/ephemeral"; do
       jobs_developer_add 'Flutter 构建' "$target" project || return $?
     done
@@ -3735,7 +3748,7 @@ jobs_developer_scan() {
 # 仅按名称识别受保护内容。扫描时返回 3 排除整项，检查出错仍报告失败。
 jobs_developer_check_contents() {
   local target="$1" protected=""
-  protected="$(/usr/bin/find -P -x "$target" \( -iname .git -o -iname '*.xcarchive' -o -iname '*.ipa' \
+  protected="$(/usr/bin/find -P -x "$target" \( -iname .git -o -iname .dart_tool -o -iname .pub-cache -o -iname '*.xcarchive' -o -iname '*.ipa' \
     -o -iname '*.keystore' -o -iname '*.jks' -o -iname '*.p12' -o -iname '*.mobileprovision' \) -print -quit)" || {
     print -r -- "无法完整检查工程目录，已保留：$target" | /usr/bin/tee -a "$xwork/scan.log" >&2
     return 1
@@ -3825,8 +3838,17 @@ jobs_clean_developer_stage() (
   local -a groups=()
   local -A xroot=()
   jobs_xcode_interactive || return 130
-  jobs_xcode_read '是否扫描开发构建产物及可重建依赖？[输入 s 后回车扫描 / 回车跳过]：' || return 130
-  [[ "$REPLY" == [sS] ]] || { print -r -- '已跳过开发构建与依赖清理。'; return 0; }
+  local mode=regular review='确认清理以上开发构建及依赖？'
+  jobs_xcode_read '开发构建产物及可重建依赖 [大写 PUB 单独深度清理公共包及哈希 / 输入 s 扫描 / 回车跳过]：' || return 130
+  case "$REPLY" in
+    PUB)
+      mode=pub
+      review='确认永久删除以上 Pub 缓存？'
+      print -r -- '深度清理会影响共用这些包的所有工程，编辑器可能报错。需联网执行 flutter pub get 或 dart pub get 恢复依赖。'
+      ;;
+    [sS]) ;;
+    *) print -r -- '已跳过开发构建与依赖清理。'; return 0 ;;
+  esac
   xfzf="$(command -v fzf 2>/dev/null)" || { print -u2 -r -- '需要健康的 fzf；未扫描或删除。'; return 1; }
   "$xfzf" --version >/dev/null 2>&1 || return 1
   lock="${TMPDIR:-/tmp}/JobsDeveloperCleanup-${UID}.lock"
@@ -3838,7 +3860,11 @@ jobs_clean_developer_stage() (
   xwork="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/JobsDeveloperCleanup.XXXXXXXX")" || return 1
   print -r -- "开发构建与依赖清理日志／清单：$xwork"
   developer_scan_started="$SECONDS"
-  jobs_developer_scan || result=$?
+  if [[ "$mode" == pub ]]; then
+    jobs_developer_scan_pub || result=$?
+  else
+    jobs_developer_scan || result=$?
+  fi
   case "$result" in 129|130|143) return "$result" ;; esac
   (( result == 0 )) || print -u2 -r -- '部分工程目录未完整枚举，仅列出已核验项。'
   jobs_developer_show_inventory
@@ -3869,7 +3895,7 @@ jobs_clean_developer_stage() (
       print -r -- "${xgroups[$index]} | ${xsizes[$index]} KiB | ${xpaths[$index]}"
     done | /usr/bin/tee "$xwork/selected.txt" || return 1
     code=0
-    jobs_clean_read_selection_review '确认清理以上开发构建及依赖？[回车确认 / ← 返回重选 / 任意字符后回车跳过 / Esc 或 Ctrl+C 取消]：' || code=$?
+    jobs_clean_read_selection_review "${review}[回车确认 / ← 返回重选 / 任意字符后回车跳过 / Esc 或 Ctrl+C 取消]：" || code=$?
     case "$code" in
       0) break ;;
       2) return "$result" ;;
@@ -3952,12 +3978,36 @@ jobs_clean_run_regular_stage() {
   (( JOBS_CLEAN_EMULATOR_RESULT == 0 )) || return "$JOBS_CLEAN_EMULATOR_RESULT"
   return "$JOBS_CLEAN_DEVELOPER_RESULT"
 }
+# 仅在当前用户目录内补充 Jobs 的可选位置。显式配置优先，不跟随符号链接。
+jobs_clean_collect_private_paths() {
+  local base="${HOME:A}" candidate="" projects="${HOME:A}/Documents/GitHub"
+  local tools="$base/Library/Application Support/JobsHarmonySimulator"
+  if [[ -z "${JOBS_CLEAN_PROJECT_ROOTS:-}" && -d "$projects" && -r "$projects" && -x "$projects" ]] &&
+      jobs_xcode_safe_path "$projects"; then
+    jobs_private_roots+=("$projects")
+  fi
+  [[ "${1:-}" != --scan-developer && -z "${DEVECO_STUDIO_HOME:-${TOOL_HOME:-}}" &&
+     -d "$tools" && -r "$tools" && -x "$tools" ]] || return 0
+  jobs_xcode_safe_path "$tools" || return 0
+  for candidate in "$tools"/clt-*/emulator/Emulator(N); do
+    [[ -f "$candidate" && -x "$candidate" ]] || continue
+    jobs_xcode_safe_path "$candidate" || continue
+    jobs_private_emulators+=("$candidate")
+  done
+  return 0
+}
 # 常规清理锁及信号处理留在此次调用的子进程内。
 jobs_clean_run_stages() (
   local JOBS_CLEAN_XCODE_RESULT=0 JOBS_CLEAN_XCODE_PROTECTED=0 JOBS_CLEAN_EMULATOR_RESULT=0 JOBS_CLEAN_DEVELOPER_RESULT=0
   local JOBS_DISK_CLEAN_LOCK="" JOBS_DISK_CLEAN_LOCK_ID="" JOBS_DISK_CLEAN_HOME_ID=""
   JOBS_CLEAN_CONFIRMED=0
-  jobs_clean_confirm_start || return $?
+  local -a jobs_private_roots=() jobs_private_emulators=()
+  [[ "${1:-}" == --scan-developer ]] || jobs_clean_confirm_start || return $?
+  jobs_clean_collect_private_paths "$@" # 移植时可注释这一行，保留通用路径与显式配置。
+  if [[ "${1:-}" == --scan-developer ]]; then
+    jobs_developer_inventory
+    return $?
+  fi
   jobs_clean_run_xcode_stage || return $?
   jobs_clean_run_emulator_stage || return $?
   jobs_clean_run_developer_stage || return $?
@@ -3973,9 +4023,9 @@ jobs_clean_run_stages() (
 jobs_disk_clean_dispatch() {
   case "$#:${1:-}" in
     0:) jobs_clean_run_stages ;;
-    1:--scan-developer) jobs_developer_inventory ;;
+    1:--scan-developer) jobs_clean_run_stages --scan-developer ;;
     1:--help|1:-h)
-      print -r -- '磁盘清理：无参数进入 Xcode 六组、Android／鸿蒙模拟器、开发构建与依赖及常规清理。Xcode 和 iOS 模拟器可保持打开，运行中的设备保留。各阶段核对所选范围后才执行。--scan-developer 只读扫描开发构建与依赖，包含 npm 清理残留。含不可写的非空 root 目录时，确认范围后另输入大写 YES 才使用 sudo。--help 显示本说明。'
+      print -r -- '磁盘清理：无参数进入 Xcode 六组、Android／鸿蒙模拟器、开发构建与依赖及常规清理。Xcode 和 iOS 模拟器可保持打开，运行中的设备保留。各阶段核对所选范围后才执行。--scan-developer 只读扫描开发构建与依赖，包含 npm 清理残留，排除 Pub 缓存及 .dart_tool。开发扫描提示输入大写 PUB 才单独选择公共包和哈希，确认后删除。含不可写的非空 root 目录时，确认范围后另输入大写 YES 才使用 sudo。--help 显示本说明。'
       ;;
     *) print -u2 '只接受 --help 或 --scan-developer；清理请交互运行。'; return 2 ;;
   esac

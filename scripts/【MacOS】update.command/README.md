@@ -31,29 +31,22 @@
 
 ---
 
+## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 <font id=前言>前言</font></span><!-- jobs-toc:heading-end -->
+
+> 当前总行数：402（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
+`【MacOS】update.command` 用于升级和维护 `【MacOS】install.command` 已安装 / 初始化过的 [**macOS**](https://www.apple.com/macos/) 开发环境。
+
+## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、运行方式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+
 > **Python 环境预检**。实际调用 [**Python**](https://www.python.org/) 前使用本文件内嵌的预检函数，通过 [**Homebrew**](https://brew.sh/) 管理运行时。完整更新入口还需携带文末说明的 `_lib/` SDK 网络资源。预检共用本轮公式索引结果，先实际验证并复用满足 `3.11+` 的 Homebrew Python。需要准备时才按公式目录选取兼容的正式版本，定向安装或修复并复检。
 > 无参数 `update` 默认自动维护必要运行时，不借用系统 Python 绕过检查；缺失 Homebrew 时报告未完成，由安装入口配置安装路径，不在更新中询问路径或自动换路。
 >
 > 脚本包使用相邻的 `_lib/`。已安装的 `bin/update` 只在 `jobs_update_resolve_installed_lib` 查找当前用户的环境目录，先核对路径和网络模块。移植独立包可注释这一行调用。缺少模块时跳过依赖它的 FVM 和 Flutter 阶段。
 >
 > 经 [`list` 的“环境更新”入口](../【MacOS】list.command/README.md)确认后，默认流程所需的 Homebrew 缺失时由当前位置选择、安装并复检。更新 npm 包时若当前 Node.js／npm 不可用，会尝试复用已具备该目标包的其它健康工具链。未安装的目标包留给安装菜单。
-## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 <font id=前言>前言</font></span><!-- jobs-toc:heading-end -->
 
 - 脚本入口使用 macOS 原生 Shell；其中的解析、转换或服务功能需要下述已验证的 Python 运行时。
-
-`【MacOS】update.command` 用于升级和维护 `【MacOS】install.command` 已安装 / 初始化过的 [**macOS**](https://www.apple.com/macos/) 开发环境。
-
-核心原则：
-
-```text
-【MacOS】update.command 维护 【MacOS】install.command 已安装 / 初始化的开发工具和依赖，不拉取或克隆工作区源码仓库。
-```
-
-该脚本适合 `.command` 双击运行，也可以在终端直接输入 `update`。无参数时，先显示绿色自述，按回车后维护系统和开发环境。交互终端可在启动时要求系统密码，Homebrew 需要提权时可再次请求。FVM／Flutter 更新前可选择是否修复 Dart Pub 缓存。
-
-Finder 扩展管理面板中勾选“更新开发环境（update）”安装／更新后，系统桌面空白处提供“🔄 更新开发环境（update）”。点击后在独立 Terminal 会话运行 App 包内脚本，采用与终端 `update` 相同的缓存选择和结果汇总。菜单管理独立于终端 alias／PATH。两处按共同交互结对维护，并同步适用的包内资源。见[桌面右键入口](../../../../OS@Extension/MacOS@Extension/【MacOS】更新开发环境（update）/README.md)、[Finder 扩展管理面板](../../../../OS@Extension/MacOS@Extension/README.md)及[资产盘点](../../../../OS@Extension/项目相关报告/右键菜单顺序资产盘点.md#environment-update)。
-
-## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、运行方式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 进入 `【MacOS】update.command` 所在目录后执行：
 
@@ -114,6 +107,16 @@ quicktype 等其他工具的提权继续使用 `sudo -n`。Homebrew 仅在符合
 `-t`、`--trust`、`--unattended` 不再接受，传入时报告参数错误且不开始更新。默认流程已经无需这些开关。首屏仍展示用途、影响和取消方式，`JOBS_MAC_ENV_SKIP_README` 不再用于启用免确认。低打扰约定覆盖脚本自身交互；普通命令的输入结束与非交互环境不能保证任意第三方安装器绝不弹出独立系统授权或自行读取终端，实际要求以该安装器行为为准，不绕过权限。
 
 ## <span id="jobs-toc-heading-4" data-jobs-toc="v2">三、与 `【MacOS】install.command` 的对应关系 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+
+核心原则：
+
+```text
+【MacOS】update.command 维护 【MacOS】install.command 已安装 / 初始化的开发工具和依赖，不拉取或克隆工作区源码仓库。
+```
+
+该脚本适合 `.command` 双击运行，也可以在终端直接输入 `update`。无参数时，先显示绿色自述，按回车后维护系统和开发环境。交互终端可在启动时要求系统密码，Homebrew 需要提权时可再次请求。FVM／Flutter 更新前可选择是否修复 Dart Pub 缓存。
+
+Finder 扩展管理面板中勾选“更新开发环境（update）”安装／更新后，系统桌面空白处提供“🔄 更新开发环境（update）”。点击后在独立 Terminal 会话运行 App 包内脚本，采用与终端 `update` 相同的缓存选择和结果汇总。菜单管理独立于终端 alias／PATH。两处按共同交互结对维护，并同步适用的包内资源。见[桌面右键入口](../../../../OS@Extension/MacOS@Extension/【MacOS】更新开发环境（update）/README.md)、[Finder 扩展管理面板](../../../../OS@Extension/MacOS@Extension/README.md)及[资产盘点](../../../../OS@Extension/.项目相关报告/右键菜单顺序资产盘点.md#environment-update)。
 
 当前 `【MacOS】update.command` 已对齐 `【MacOS】install.command` 的这些安装 / 初始化项，并且按 `【MacOS】update.command` 实际执行顺序排列：
 
@@ -450,11 +453,6 @@ GIT_TERMINAL_PROMPT=0 git \
 
 隔离回归通过假 `curl` / `git` / `pod` / `brew` / `gem` 验证选源、定向刷新与超时，不运行真实安装或升级。从脚本目录执行：
 
-```zsh
-/bin/zsh Tests/【MacOS】cocoapods_network_tests.zsh/【MacOS】cocoapods_network_tests.zsh
-ruby Tests/cocoapods_proxy_tests.rb/cocoapods_proxy_tests.rb
-```
-
 网络与升级回归覆盖 46 项，包括响应真实性、15% 阈值、并发、HTTP / Git 协议及刷新墙钟超时、后代进程回收、私有源保留、自定义别名、同名避让、混装归属和升级失败传播；其中代理层被替换为空操作，保证不访问宿主运行时。独立代理回归使用真实内嵌 Ruby 模块、假 Git / curl / pod 与系统配置夹具，检查选中代理实际到达后续命令、原 Git 配置 / NO_PROXY 保留、父环境恢复、私有载荷权限和清理、非法载荷拒绝及日志不泄露凭据。均不执行真实联网、安装或升级；结果不替代受限网络电脑上的实际安装验收。
 
 ### 5.3、<span id="gem-native-extensions">Ruby 原生扩展的平台迁移修复</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
@@ -468,13 +466,6 @@ ruby Tests/cocoapods_proxy_tests.rb/cocoapods_proxy_tests.rb
 这段修复本身不下载依赖、不安装新 Gem、不调用 sudo、不升级 Ruby，也不修改旧平台目录；原有 `gem update` / Homebrew 更新仍按原流程执行。修复结果同步写入 `$TMPDIR/update.log`。独立检查与修复入口见 [【MacOS】repair_gem_extensions.command](../【MacOS】repair_gem_extensions.command/README.md)，其实现原样内嵌，`【MacOS】update.command` 可以单文件复制运行。
 
 2026-10-17 本机实测：Ruby `4.0.7` 下 25 个版本重建成功，`pod --version` 的 `Ignoring` 从 75 条降为 0 条，正常输出 `1.17.0`；144 个旧平台文件与 gemspec 指纹保持一致，第二次执行缺失数为 0。未执行整套 `update` 来验收此功能，避免触发无关系统升级。
-
-从本脚本目录执行隔离回归：
-
-```zsh
-JOBS_GEM_REPAIR_SCRIPT="$PWD/【MacOS】update.command" /usr/bin/ruby ../【MacOS】repair_gem_extensions.command/Tests/native_extensions_test.rb/native_extensions_test.rb
-/bin/zsh ../【MacOS】repair_gem_extensions.command/Tests/【MacOS】update_integration_test.zsh/【MacOS】update_integration_test.zsh
-```
 
 ## <span id="jobs-toc-heading-13" data-jobs-toc="v2">六、风险说明 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
@@ -527,35 +518,25 @@ update "$@"
 
 ### <span id="jobs-toc-heading-16" data-jobs-toc="v2">8.1、隔离回归与检查 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-从本目录运行；测试使用专属临时目录与假命令，不执行真实 `update`，不安装或升级宿主工具：
+从本目录检查脚本语法，无需执行实际升级。
 
 ```zsh
 /bin/zsh -n ./【MacOS】update.command
-/bin/zsh ./Tests/【MacOS】update_result_tests.zsh/【MacOS】update_result_tests.zsh
-/bin/zsh ./Tests/【MacOS】homebrew_network_tests.zsh/【MacOS】homebrew_network_tests.zsh
-/bin/zsh ./Tests/【MacOS】flutter_gem_tests.zsh/【MacOS】flutter_gem_tests.zsh
-/bin/zsh ./Tests/【MacOS】update_audit_tests.zsh/【MacOS】update_audit_tests.zsh
-/bin/zsh ./Tests/【MacOS】entrypoint_tests.zsh/【MacOS】entrypoint_tests.zsh
-/bin/zsh ./Tests/【MacOS】brew_diagnostics_tests.zsh/【MacOS】brew_diagnostics_tests.zsh
-/bin/zsh ./Tests/【MacOS】android_sdk_tests.zsh/【MacOS】android_sdk_tests.zsh
-/bin/zsh ./Tests/【MacOS】ruby_runtime_tests.zsh/【MacOS】ruby_runtime_tests.zsh
-/bin/zsh ./Tests/【MacOS】cocoapods_network_tests.zsh/【MacOS】cocoapods_network_tests.zsh
-/usr/bin/ruby ./Tests/cocoapods_proxy_tests.rb/cocoapods_proxy_tests.rb
 ```
 
-| 回归文件 | 验证内容 |
+| 已验证范围 | 验证内容 |
 | --- | --- |
-| `【MacOS】update_result_tests.zsh/【MacOS】update_result_tests.zsh` | 非零退出、零退出码明确错误、远端提交核验、Shell 函数环境保留、日志写入、sudo 精确授权、失败 / 部分 / 跳过汇总、未完成组汇总、不询问重试与真实退出状态、Dart 参数适配 |
-| `【MacOS】homebrew_network_tests.zsh/【MacOS】homebrew_network_tests.zsh` | 地区优先级、实际 bottle、私有源、持续低速、协议重试、恢复后的最终状态、索引共享、失败索引门禁、API 降级、缓存保留、curl 配置还原 |
-| `【MacOS】flutter_gem_tests.zsh/【MacOS】flutter_gem_tests.zsh` | 全局 Flutter 发现、未安装跳过、项目及 FVM 缓存保护、SDK 失败后停止后续动作、doctor 错误、隔离标记查询失败、只读插件、用户 Gem 安装与路径边界 |
-| `【MacOS】update_audit_tests.zsh/【MacOS】update_audit_tests.zsh` | 含空格路径、配置写入失败、健康发现、Python 无人值守授权与只读边界、包管理约束、信号退出与私有临时文件回收 |
-| `【MacOS】entrypoint_tests.zsh/【MacOS】entrypoint_tests.zsh` | 帮助与旧参数拒绝、启动空回车、非空重问、重定向停止、一次管理员授权、后台授权不足、保活回收、退出码数字配色、下载出口蓝色下划线及普通链接绿色下划线、日志初始化与纯文本输出 |
-| [Homebrew 诊断测试](./Tests/【MacOS】brew_diagnostics_tests.zsh/README.md) | doctor 健康警告与执行失败分类、go-task 官方公式及包类型、tap 失败传播 |
-| [Android SDK 测试](./Tests/【MacOS】android_sdk_tests.zsh/README.md) | 正式版数值排序与预览排除、定向安装和复检、SDK／JDK 发现、Flutter 工具与许可自愈、超时及失败传播 |
-| [Ruby 运行时测试](./Tests/【MacOS】ruby_runtime_tests.zsh/README.md) | PATH 中旧 gem 隔离、相同解释器绑定、缺少 gem 启动器及失败传播 |
-| `【MacOS】cocoapods_network_tests.zsh/【MacOS】cocoapods_network_tests.zsh` / `cocoapods_proxy_tests.rb/cocoapods_proxy_tests.rb` | CocoaPods 归属、索引门禁、选源、代理继承、超时与失败保留缓存 |
+| 执行结果 | 非零退出、零退出码明确错误、远端提交核验、Shell 函数环境保留、日志写入、sudo 精确授权、失败 / 部分 / 跳过汇总、未完成组汇总、不询问重试与真实退出状态、Dart 参数适配 |
+| Homebrew 网络 | 地区优先级、实际 bottle、私有源、持续低速、协议重试、恢复后的最终状态、索引共享、失败索引门禁、API 降级、缓存保留、curl 配置还原 |
+| Flutter 与 Gem | 全局 Flutter 发现、未安装跳过、项目及 FVM 缓存保护、SDK 失败后停止后续动作、doctor 错误、隔离标记查询失败、只读插件、用户 Gem 安装与路径边界 |
+| 更新范围 | 含空格路径、配置写入失败、健康发现、Python 无人值守授权与只读边界、包管理约束、信号退出与私有临时文件回收 |
+| 入口与授权 | 帮助与旧参数拒绝、启动空回车、非空重问、重定向停止、一次管理员授权、后台授权不足、保活回收、退出码数字配色、下载出口蓝色下划线及普通链接绿色下划线、日志初始化与纯文本输出 |
+| Homebrew 诊断 | doctor 健康警告与执行失败分类、go-task 官方公式及包类型、tap 失败传播 |
+| Android SDK | 正式版数值排序与预览排除、定向安装和复检、SDK／JDK 发现、Flutter 工具与许可自愈、超时及失败传播 |
+| Ruby 运行时 | PATH 中旧 gem 隔离、相同解释器绑定、缺少 gem 启动器及失败传播 |
+| CocoaPods 网络与代理 | CocoaPods 归属、索引门禁、选源、代理继承、超时与失败保留缓存 |
 
-原生扩展的独立回归命令见 [Ruby 原生扩展](#gem-native-extensions)。隔离回归证明分支和结果判定符合预期；真实受限网络上的整轮更新仍需在目标电脑运行，不能把假命令成功当作 GitHub / GHCR / Flutter 存储已恢复。
+修复原生扩展的流程见 [Ruby 原生扩展](#gem-native-extensions)。隔离回归证明分支和结果判定符合预期；真实受限网络上的整轮更新仍需在目标电脑运行，不能把假命令成功当作 GitHub / GHCR / Flutter 存储已恢复。
 
 ## <span id="jobs-toc-heading-17" data-jobs-toc="v2">九、流程图 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 

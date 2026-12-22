@@ -37,8 +37,8 @@ a6bca34dfb7abc4b9427599ae64830f725fdb8cbdb858faec6adbcb530516eef  ./package/scri
 be189ebaac16aa48cfd6794055e93315ade8ffefa38e332bf3a161f52f6cab5e  ./package/scripts/【MacOS】check.command/README.md
 72cb6274da6fb1ec831e3d22564a180ef27db78edd123d4b019e8d990d694a0c  ./package/scripts/【MacOS】check1.command/【MacOS】check1.command
 8fc135d3f281b814c1796df59d63554634c0ae458327dc231b2d0020d45004bb  ./package/scripts/【MacOS】check1.command/README.md
-83c54d02c29880735ace3a5075921ab536386109baeb390e71701f9c7c438b9d  ./package/scripts/【MacOS】clean.command/【MacOS】clean.command
-f29c9c4dec8914cfb17932a6d82c3dffd780a99adb289203544efe5557361c05  ./package/scripts/【MacOS】clean.command/README.md
+83bc7e898b1371fbe634ef6080cca438036b0c6a484a733ccbef1fd473ac071c  ./package/scripts/【MacOS】clean.command/【MacOS】clean.command
+e4e5dad0e33442ca9dab18071b3eb8935495087f22230c5d1c0f255eab0ce92a  ./package/scripts/【MacOS】clean.command/README.md
 94a9789724ff956ce71c5be3dfc6d1d5f23c8a55c418c3c2d2ab517998b062a7  ./package/scripts/【MacOS】clr.command/chrome-extension/background.js
 5ca4346e79d5c4cf4f6db77c368e743af6d1adcfccbe43fdcc95247e84c2f223  ./package/scripts/【MacOS】clr.command/chrome-extension/clear.html
 9da00e512afa8990d74e6051ab0e1fa3e4ab99b7de5ab9f1b01d1d8ddd0de6a2  ./package/scripts/【MacOS】clr.command/chrome-extension/clear.js

@@ -18,6 +18,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：16（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 本目录保存用户 Shell 启动配置的源码模板。由[环境安装器](../【MacOS】install.command/README.md)部署和提示替换；查看模板不等于已经改变当前终端配置。模块实现和加载顺序见 [zsh/README.md](../zsh/README.md)。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、文件与功能 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->

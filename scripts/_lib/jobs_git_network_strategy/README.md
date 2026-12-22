@@ -25,9 +25,13 @@
 
 ## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 <font id=前言>前言</font></span><!-- jobs-toc:heading-end -->
 
-> 终端的 `jgit` 和已配置本模块入口的 [**Sourcetree**](https://www.sourcetreeapp.com/) 使用同一套网络策略。HTTP / HTTPS 的 `clone`、`fetch`、`pull`、`ls-remote`、`push` 默认优先使用当前系统中可达的代理。VPN 关闭、没有启用代理或候选代理不可达时，再短时探测直连。选定线路后，原始 Git 命令最多执行一次。代理地址每次按当前系统设置读取，不固定端口，也不持久写入 `http.proxy`。
+> 当前总行数：95（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
+> 终端的 `jgit` 和已配置本模块入口的 [**Sourcetree**](https://www.sourcetreeapp.com/) 使用同一套网络策略。
 
 ## 一、<span id="behavior">行为速览</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
+
+> HTTP / HTTPS 的 `clone`、`fetch`、`pull`、`ls-remote`、`push` 默认优先使用当前系统中可达的代理。VPN 关闭、没有启用代理或候选代理不可达时，再短时探测直连。选定线路后，原始 Git 命令最多执行一次。代理地址每次按当前系统设置读取，不固定端口，也不持久写入 `http.proxy`。
 
 | 情况 | 实际处理 |
 | --- | --- |

@@ -769,6 +769,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -842,7 +844,7 @@ jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
     local jobs_intro_answer
     while true; do
-      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= builtin read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && return 0
     done
   fi
@@ -2228,8 +2230,8 @@ jobs_clr_confirm() {
   echo ""
   warn_echo "确认：即将清空 Google Chrome 下载历史。"
   warm_echo "不会删除真实下载文件；不会退出 Chrome；不会备份 History 数据库；不会关闭或替换当前网页。"
-  jobs_prompt_output log "👉 直接按 [Enter]：继续清理"
-  jobs_prompt_output log "👉 输入任意字符后回车：取消"
+  jobs_prompt_output --question log "👉 直接按 [Enter]：继续清理"
+  jobs_prompt_output --question log "👉 输入任意字符后回车：取消"
 
   if [[ ! -t 0 ]]; then
     error_echo "当前不是交互式终端，未指定 --yes，已取消。"
@@ -2237,7 +2239,7 @@ jobs_clr_confirm() {
   fi
 
   local answer=""
-  printf "> " | tee -a "$LOG_FILE"
+  printf "> " | tee -a "$LOG_FILE" | jobs_prompt_filter --question
   IFS= read -r answer
 
   if [[ -z "${answer}" ]]; then

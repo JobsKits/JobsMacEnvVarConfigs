@@ -23,6 +23,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：43（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 管理入口与原终端入口分别保留，按当前所选组件执行安装或反安装。
 
 ## 一、<span id="panel-entry">用途与入口</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>

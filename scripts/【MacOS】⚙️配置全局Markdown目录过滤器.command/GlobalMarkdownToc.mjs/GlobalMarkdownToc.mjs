@@ -1086,7 +1086,10 @@ function restoreTree() {
       if (fs.existsSync(path.resolve(repo, location))) throw new Error(`存在未完成的 Git 操作：${repo}（${marker}）`);
     }
     if (run(['ls-files', '--unmerged']).trim()) throw new Error(`存在未解决的索引冲突：${repo}`);
-    const files = JSON.parse(fs.readFileSync(path.join(repo, '.jobs-markdown-toc', 'manifest.json'), 'utf8')).files;
+    const manifest = JSON.parse(fs.readFileSync(path.join(repo, '.jobs-markdown-toc', 'manifest.json'), 'utf8'));
+    const extra = manifest.countOnly ?? [];
+    if (!Array.isArray(extra) || !Array.isArray(manifest.files)) throw new Error('文档或行数清单无效。');
+    const files = [...manifest.files, ...extra];
     if (!Array.isArray(files) || !files.length || files.some(file => typeof file !== 'string' || file.includes('\0'))) {
       throw new Error(`受控文档清单无效：${repo}`);
     }

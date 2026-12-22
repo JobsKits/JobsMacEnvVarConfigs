@@ -21,7 +21,11 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：57（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 通过 [**indra-ocr**](https://github.com/datalab-to/indra) 在本机识别 PDF 和图片，使用 CPU，无需 GPU。命令保留用户指定的 `ORC` 拼写，`orc`、`ORC`、`Orc`、`oRc`、`orC`、`ORc`、`OrC`、`oRC` 均可调用。
+
+## 一、<span id="usage">运行与交互</span> <a href="#前言">🔼</a> <a href="#🔚">🔽</a>
 
 | 终端命令 | 结果 |
 | --- | --- |
@@ -33,8 +37,6 @@
 | `ORC --help` / `ORC --version` | 只读帮助 / 已安装版本，不安装、不创建日志 |
 
 首次实际识别通常下载约 76 MB 基础模型；完整缓存后可以离线使用，数学模型另计。默认先查本地缓存，`--offline` 明确禁止模型联网。依据：[官方说明](https://github.com/datalab-to/indra/blob/main/README.md)、[模型加载实现](https://github.com/datalab-to/indra/blob/main/indra_ocr/models.py)。
-
-## 一、<span id="usage">运行与交互</span> <a href="#前言">🔼</a> <a href="#🔚">🔽</a>
 
 通过[配置同步入口](../../【MacOS】install.command/README.md)安装命令，重新打开终端，或在已有终端重载环境。也可在本目录直接运行：
 

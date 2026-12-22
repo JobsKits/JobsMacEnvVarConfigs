@@ -358,7 +358,7 @@ jobs_session_i_impl() {
   open -a "$simulator_app" "$@"
   launch_status=$?
   if (( launch_status != 0 )); then
-    print -u2 -r -- "✖ 启动失败（退出码 $launch_status）：$simulator_app"
+    print -r -- "✖ 启动失败（退出码 $launch_status）：$simulator_app" | jobs_url_stream >&2
   fi
   return "$launch_status"
 }

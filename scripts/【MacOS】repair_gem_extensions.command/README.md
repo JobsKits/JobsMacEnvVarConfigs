@@ -21,7 +21,11 @@
 
 ## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 <font id=前言>前言</font></span><!-- jobs-toc:heading-end -->
 
+> 当前总行数：58（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 使用当前 [**CocoaPods**](https://cocoapods.org/) 对应的 [**Ruby**](https://www.ruby-lang.org/) 重新构建缺失的 [**Gem**](https://rubygems.org/) 原生扩展，处理 `Ignoring ... because its extensions are not built`。默认只扫描，明确传入 `--repair` 才会修改已安装扩展；Ruby 和 Gem 版本保持原状。
+
+## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、运行方式与交互 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 从本 README 所在目录执行：
 
@@ -47,8 +51,6 @@
 | 修复完成后再次运行 `--repair -t` | 缺失数为 0 时直接结束 | 未重复编译；144 个旧平台文件及 gemspec 指纹保持一致 |
 
 平台名称由运行时读取，不写死 `darwin-27`。旧平台目录继续保留，不通过目录改名或复制完成标记替代重编译。以上结果仅对应本机验证。
-
-## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、运行方式与交互 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 | 参数 | 行为 |
 | --- | --- |
@@ -105,13 +107,6 @@
 | 已修复扩展但 `pod install` 仍下载超时 | 扩展加载与源码下载属于不同问题；继续检查实际失败 URL 的网络链路 |
 
 ## <span id="jobs-toc-heading-6" data-jobs-toc="v2">五、隔离回归 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
-
-从本目录执行：
-
-```zsh
-/usr/bin/ruby ./Tests/native_extensions_test.rb/native_extensions_test.rb
-/bin/zsh ./Tests/【MacOS】update_integration_test.zsh/【MacOS】update_integration_test.zsh
-```
 
 隔离测试使用临时目录与替身对象验证目标筛选、健康跳过、构建失败恢复、实际加载校验及更新入口衔接，不重建系统 Gem。真实运行验收见前言中的本机结果。
 

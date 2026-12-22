@@ -770,6 +770,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -1676,8 +1678,8 @@ install_homebrew() {
   jobs_brew_activate || return $?
   jobs_brew_save_shellenv || return $?
   success_echo "Homebrew 检查通过：$JOBS_HOMEBREW_BIN"
-  jobs_prompt_output log "👉 直接按 [Enter]：跳过 Homebrew 全局更新"
-  jobs_prompt_output log "👉 输入任意字符后回车：执行 brew update / upgrade / cleanup / doctor"
+  jobs_prompt_output --question log "👉 直接按 [Enter]：跳过 Homebrew 全局更新"
+  jobs_prompt_output --question log "👉 输入任意字符后回车：执行 brew update / upgrade / cleanup / doctor"
   IFS= read -r confirm || return 130
   if [[ -z "$confirm" ]]; then
     note_echo "已跳过 Homebrew 全局更新。健康的 fzf 直接复用。"
@@ -1908,8 +1910,8 @@ install_configured_jdk_if_needed() {
   fi
 
   warn_echo "系统未检测到 JDK ${version}"
-  jobs_prompt_output log "👉 直接按 [Enter]：跳过 JDK ${version} 安装"
-  jobs_prompt_output log "👉 输入任意字符后回车：自动安装 JDK ${version}"
+  jobs_prompt_output --question log "👉 直接按 [Enter]：跳过 JDK ${version} 安装"
+  jobs_prompt_output --question log "👉 输入任意字符后回车：自动安装 JDK ${version}"
   IFS= read -r answer || return 130
 
   if [[ -z "$answer" ]]; then
@@ -2358,7 +2360,7 @@ show_intro_and_wait() {
   [[ -t 0 && -t 2 ]] || { print -u2 -r -- '请在可交互终端确认；非终端输入不执行安装或同步。'; return 2; }
   local jobs_intro_answer=''
   while true; do
-    IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+    IFS= read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
     [[ -z "$jobs_intro_answer" ]] && break
   done
 }
@@ -2370,9 +2372,9 @@ prompt_replace_system_zshrc() {
 
   log ""
   warn_echo "是否替换系统当前 ~/.zshrc？"
-  jobs_prompt_output log "👉 直接按 [Enter]：立即替换（不备份）"
-  jobs_prompt_output log "👉 输入大写 YES 后回车：先备份再替换"
-  jobs_prompt_output log "👉 输入任意其它字符后回车：跳过替换"
+  jobs_prompt_output --question log "👉 直接按 [Enter]：立即替换（不备份）"
+  jobs_prompt_output --question log "👉 输入大写 YES 后回车：先备份再替换"
+  jobs_prompt_output --question log "👉 输入任意其它字符后回车：跳过替换"
 
   # 非交互执行（无终端输入 / EOF）时不能把空输入当成"替换"，否则会静默覆盖用户配置。
   if ! IFS= read -r answer; then

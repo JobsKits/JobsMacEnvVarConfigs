@@ -506,6 +506,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -579,7 +581,7 @@ jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
     local jobs_intro_answer
     while true; do
-      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= builtin read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && return 0
     done
   fi
@@ -1099,7 +1101,7 @@ jobs_shell_choose_with_text_menu() {
   done
 
   log ""
-  jobs_prompt_output warm_echo "输入编号后回车切换；直接回车取消："
+  jobs_prompt_output --question warm_echo "输入编号后回车切换；直接回车取消："
   IFS= read -r answer
   [[ -n "$answer" ]] || return 1
 
@@ -1138,8 +1140,8 @@ jobs_shell_ensure_registered() {
   fi
 
   warn_echo "所选 shell 未登记到 /etc/shells：$selected_shell"
-  jobs_prompt_output log "👉 直接按 [Enter]：取消切换"
-  jobs_prompt_output log "👉 输入全大写 YES（区分大小写） 后回车：使用 sudo 写入 /etc/shells 后继续"
+  jobs_prompt_output --question log "👉 直接按 [Enter]：取消切换"
+  jobs_prompt_output --question log "👉 输入全大写 YES（区分大小写） 后回车：使用 sudo 写入 /etc/shells 后继续"
   IFS= read -r answer
 
   if [[ "$answer" != "YES" ]]; then

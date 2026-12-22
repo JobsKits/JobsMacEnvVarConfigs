@@ -506,6 +506,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -579,7 +581,7 @@ jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
     local jobs_intro_answer
     while true; do
-      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= builtin read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && return 0
     done
   fi
@@ -1224,7 +1226,7 @@ jobs_config_drain_input() {
 }
 
 select_volume_groups() {
-  local -a options=($'ALL\t全选' $'CLEAR\t清空' $'CANCEL\t取消本轮')
+  local -a options=($'ALL\t全选' $'CLEAR\t清空')
   local i selection="" row="" rc=0 label="" initial_selection=""
   local -a initial_binding=()
   local hint='↑/↓ 或 Tab 移动；回车勾选/操作；空格确认；Ctrl+A 全选；Ctrl+D 清空；← 返回目录；Esc 取消'
@@ -1232,7 +1234,7 @@ select_volume_groups() {
     label="${GROUP_DIRS[i]} / ${GROUP_NAMES[i]}"
     options+=("$i"$'\t'"${(q)label}")
     if (( ${SELECTED_GROUPS[(Ie)$i]} )); then
-      initial_selection+="pos($(( i + 3 )))+select+"
+      initial_selection+="pos($(( i + 2 )))+select+"
     fi
   done
   [[ -z "$initial_selection" ]] || initial_binding=(--bind="start:${initial_selection%+}")
@@ -1241,8 +1243,8 @@ select_volume_groups() {
     --delimiter=$'\t' --with-nth=2.. --prompt='选择分卷组 > ' \
     --header="$hint" --footer="$hint" "${initial_binding[@]}" \
     --bind='up:up,down:down,tab:down,shift-tab:up,ctrl-a:select-all,ctrl-d:deselect-all' \
-    --bind='enter:transform:case "$FZF_CURRENT_ITEM" in ALL*) echo select-all ;; CLEAR*) echo deselect-all ;; CANCEL*) echo abort ;; *) echo toggle ;; esac' \
-    --bind='space:transform:case "$FZF_CURRENT_ITEM" in ALL*) echo select-all ;; CLEAR*) echo deselect-all ;; CANCEL*) echo abort ;; *) if [ "${FZF_SELECT_COUNT:-0}" -gt 0 ]; then echo accept; else echo abort; fi ;; esac')" || rc=$?
+    --bind='enter:transform:case "$FZF_CURRENT_ITEM" in ALL*) echo select-all ;; CLEAR*) echo deselect-all ;; *) echo toggle ;; esac' \
+    --bind='space:transform:case "$FZF_CURRENT_ITEM" in ALL*) echo select-all ;; CLEAR*) echo deselect-all ;; *) if [ "${FZF_SELECT_COUNT:-0}" -gt 0 ]; then echo accept; else echo abort; fi ;; esac')" || rc=$?
   local pressed_key="${selection%%$'\n'*}"
   if [[ "$pressed_key" == left || "$pressed_key" == *-left ]] && (( rc == 0 || rc == 1 )); then
     jobs_config_drain_input || return $?
@@ -1260,7 +1262,7 @@ select_volume_groups() {
   SELECTED_GROUPS=()
   while IFS= read -r row; do
     i="${row%%$'\t'*}"
-    [[ "$i" != ALL && "$i" != CLEAR && "$i" != CANCEL ]] || continue
+    [[ "$i" != ALL && "$i" != CLEAR ]] || continue
     if [[ "$i" != <-> ]] || (( i < 1 || i > ${#GROUP_NAMES} )); then
       message '✖ 选择结果无效，停止。' '1;31'
       exit 1
@@ -1293,7 +1295,7 @@ check_chunk_states() {
 offer_delete_chunks() {
   local dir="$1" output_dir="$2" answer="" file
   local output="${3:-}" expected_hash="${4:-}" result_hash='' chunks_hash=''
-  jobs_prompt_output message '⚠ 默认保留分卷。删除本组分卷请输入 YES；回车、其它输入或 EOF 均保留。' '1;33'
+  jobs_prompt_output --question message '⚠ 默认保留分卷。删除本组分卷请输入 YES；回车、其它输入或 EOF 均保留。' '1;33'
   IFS= read -r answer || answer=""
   if [[ "$answer" != YES ]]; then
     message 'ℹ 已保留全部分卷。'
@@ -1376,7 +1378,7 @@ merge_selected_groups() {
   message "ℹ 流程结束：成功 $completed 组，失败 $failed 组。日志：$LOG_FILE"
   (( failed == 0 ))
 }
-# 展示已选分卷的输出计划，默认取消且左键返回分组选择。
+# 展示已选分卷的输出计划，空格确认，左键返回分组选择。
 confirm_merge_plan() {
   local i output_dir='' output='' rc=0
   for i in "${SELECTED_GROUPS[@]}"; do
@@ -1386,20 +1388,21 @@ confirm_merge_plan() {
     fi
     message "来源：${GROUP_DIRS[i]} / ${GROUP_NAMES[i]} → $output_dir/${GROUP_NAMES[i]}"
   done
-  output="$(printf '%s\n' 'CANCEL|取消本轮（默认）' 'RUN|开始合并并校验' | \
-    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left \
+  output="$(printf '%s\n' 'RUN|开始合并并校验' | \
+    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --print-query --expect=space,left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left \
       --height=12 --layout=reverse --border --delimiter='|' --with-nth=2 \
-      --bind='up:up,down:down,tab:down,shift-tab:up' \
-      --header='↑/↓ 选择；回车确认；← 返回上一层；Esc 取消' \
-      --footer='↑/↓ 选择；回车确认；← 返回上一层；Esc 取消' --prompt='确认合并 > ')" || rc=$?
-  local pressed_key="${output%%$'\n'*}"
+      --bind='enter:abort,esc:abort,ctrl-c:abort' \
+      --header='空格确认执行；← 返回上一层；回车 / Esc / Ctrl+C 取消' \
+      --footer='空格确认执行；← 返回上一层；回车 / Esc / Ctrl+C 取消' --prompt='确认合并 > ')" || rc=$?
+  local pressed_key="${output#*$'\n'}"
+  pressed_key="${pressed_key%%$'\n'*}"
   if [[ "$pressed_key" == left || "$pressed_key" == *-left ]]; then
     jobs_config_drain_input || return $?
     return 3
   fi
   (( rc == 130 || rc == 1 )) && return 2
   (( rc == 0 )) || { message "✖ 执行确认失败（退出码 $rc）。" '1;31'; return 1; }
-  [[ "$output" == *$'\nRUN|'* ]] || return 2
+  [[ "$output" == $'\nspace\nRUN|开始合并并校验' ]] || return 2
 }
 # 先完成可返回的执行确认，再处理分组，取消时没有业务写入。
 plan_and_merge() {

@@ -770,6 +770,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -843,7 +845,7 @@ jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
     local jobs_intro_answer
     while true; do
-      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= builtin read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && return 0
     done
   fi
@@ -1888,8 +1890,8 @@ save_config() {
 # 收集并校验用户输入，决定后续执行路径。
 prompt_homebrew_update() {
   info_echo "Homebrew 已安装。是否执行更新？"
-  jobs_prompt_output echo "👉 按 [Enter]：跳过更新"
-  jobs_prompt_output echo "👉 输入任意字符后回车：执行 brew update && brew upgrade && brew cleanup && brew doctor && brew -v"
+  jobs_prompt_output --question echo "👉 按 [Enter]：跳过更新"
+  jobs_prompt_output --question echo "👉 输入任意字符后回车：执行 brew update && brew upgrade && brew cleanup && brew doctor && brew -v"
 
   local confirm=""
   IFS= read -r confirm || return 130
@@ -2039,10 +2041,10 @@ prompt_launch_mode() {
   gray_echo "当前父目录：$GIF_OUTPUT_PARENT"
   gray_echo "当前品质：theme=$GIF_THEME font=$GIF_FONT_SIZE fps=$GIF_FPS_CAP video=$GIF_VIDEO_ENABLED"
   echo ""
-  jobs_prompt_output info_echo "按 [Enter]：跳过设置，直接开始当前终端录制。"
-  jobs_prompt_output info_echo "输入任意字符后回车：进入设置菜单，可选择全屏录制。"
+  jobs_prompt_output --question info_echo "按 [Enter]：跳过设置，直接开始当前终端录制。"
+  jobs_prompt_output --question info_echo "输入任意字符后回车：进入设置菜单，可选择全屏录制。"
   echo ""
-  printf "选择 > " | tee -a "$LOG_FILE"
+  printf "选择 > " | tee -a "$LOG_FILE" | jobs_prompt_filter --question
   IFS= read -r input || return 1
 
   if [[ -z "$input" ]]; then

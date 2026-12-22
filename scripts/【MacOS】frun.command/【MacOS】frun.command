@@ -504,6 +504,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -537,13 +539,14 @@ typeset -a FRUN_FLUTTER_ARGS=() FRUN_SDK=() FRUN_COMMAND=() FRUN_PACKAGE_ARGS=()
 # 按当前终端能力展示标题、说明与询问；日志始终保持纯文本。
 frun_display() {
   local role="$1" message="$2" sgr='0;34'
-  case "$role" in title) sgr='1;32' ;; intro) sgr='0;32' ;; question) sgr='1;36' ;; success) sgr='1;32' ;; error) sgr='1;31' ;; esac
+  case "$role" in title) sgr='1;32' ;; intro) sgr='0;32' ;; question) sgr='1;31' ;; success) sgr='1;32' ;; error) sgr='1;31' ;; esac
   if (( FRUN_COLOR )); then
     local visible="$message"
     if [[ "$message" =~ '退出码[：: ]+(-?[0-9]+)' ]]; then
       local number="$match[1]" shade=$'\033[1;31m' label="$MATCH"
       [[ "$number" != 0 ]] || shade=$'\033[1;32m'
-      visible="${message/$label/${label%$number}$shade$number$'\033['${sgr}m}"
+      local restore_style=$'\033['"${sgr}m"
+      visible="${message/$label/${label%$number}$shade$number$restore_style}"
     fi
     printf '\033[%sm%s\033[0m\n' "$sgr" "$visible" >&2
   else
@@ -575,7 +578,9 @@ HELP
 # 先展示用途；只读帮助 / dry-run 无需交互确认。
 show_script_intro_and_wait() {
   local item=''
-  if [[ -t 1 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" && "${PLAIN_OUTPUT:-0}" != 1 ]]; then
+  if [[ -t 2 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" &&
+        "${PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]] &&
+     ! /usr/bin/env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null; then
     FRUN_COLOR=1
   fi
   for item in "$@"; do
@@ -752,7 +757,7 @@ frun_choose_device() {
       frun_display error '✖ 读取设备失败，请检查项目 SDK 与 hdc。'; return 1
     }
     refresh=1
-    choices=('刷新设备' '取消本轮')
+    choices=('刷新设备')
     if [[ -n "$rows" ]]; then
       choices=("${(@f)rows}" "${choices[@]}")
     else
@@ -771,7 +776,6 @@ frun_choose_device() {
     item="${choice#*$'\n'}"
     case "$item" in
       '刷新设备') continue ;;
-      '取消本轮') return 130 ;;
     esac
     [[ "$item" == *$'\t'?* && $'\n'"$rows"$'\n' == *$'\n'"$item"$'\n'* ]] || {
       frun_display error '✖ 设备选择无效。'; return 2
@@ -860,13 +864,23 @@ frun_run_target() {
   frun_display body "Flutter 已结束，退出码：$result_code"
   return "$result_code"
 }
+# read 的提示写到 stderr，读取前复位，重定向时只保留原文。
+jobs_prompt_render() {
+  if [[ -t 0 && -t 2 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" &&
+        "${PLAIN_OUTPUT:-0}" != 1 && "${JOBS_PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]] &&
+     ! /usr/bin/env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null; then
+    printf '\033[1;31m%s\033[0m' "$1"
+  else
+    printf '%s' "$1"
+  fi
+}
 # 带参运行的确认允许明确 --yes；只读检查不创建运行日志。
 frun_confirm_target() {
   (( FRUN_DRY_RUN || FRUN_YES )) && return 0
   [[ -t 0 && -t 1 ]] || { frun_display error '✖ 实际运行需要交互终端；自动化调用须显式传 --yes。'; return 2; }
   local jobs_intro_answer=''
   while true; do
-    IFS= read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+    IFS= read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
     [[ -z "$jobs_intro_answer" ]] && break
   done
 }

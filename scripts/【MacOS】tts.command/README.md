@@ -37,20 +37,9 @@
 
 ## <span id="前言">🔥 前言</span>
 
-这个脚本提供多个本地 TTS 引擎入口：
+> 当前总行数：170（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
 
-```text
-list / tts
-  ↓
-fzf 选择 TTS 引擎
-  ├─ MOSS-TTS-Nano：CPU 友好、中文/中英混读、长文本；音质/表现力弱于 VoxCPM2
-  ├─ VoxCPM2：30 语言、48kHz、声音设计/克隆；2B 大模型，首次下载大，CPU 慢
-  └─ Supertonic：轻量稳定、启动快、英文/日韩；无官方中文，中文走 macOS say
-```
-
-也就是说，在 `list` 菜单里选择 `tts`，或者终端里直接输入 `tts`，都会先弹出一个 `fzf` 菜单。菜单行里已经写明每个 TTS 的优势和劣势，方便按场景选择。
-
-`fzf` 缺失或损坏时会自动安装或修复，复检成功后进入选择页。
+可从命令菜单或终端选择本地语音合成引擎。
 
 ---
 
@@ -67,6 +56,21 @@ fzf 选择 TTS 引擎
 ---
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、通过 `list` 菜单运行 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+
+这个脚本提供多个本地 TTS 引擎入口：
+
+```text
+list / tts
+  ↓
+fzf 选择 TTS 引擎
+  ├─ MOSS-TTS-Nano：CPU 友好、中文/中英混读、长文本；音质/表现力弱于 VoxCPM2
+  ├─ VoxCPM2：30 语言、48kHz、声音设计/克隆；2B 大模型，首次下载大，CPU 慢
+  └─ Supertonic：轻量稳定、启动快、英文/日韩；无官方中文，中文走 macOS say
+```
+
+也就是说，在 `list` 菜单里选择 `tts`，或者终端里直接输入 `tts`，都会先弹出一个 `fzf` 菜单。菜单行里已经写明每个 TTS 的优势和劣势，方便按场景选择。
+
+`fzf` 缺失或损坏时会自动安装或修复，复检成功后进入选择页。
 
 交互选择引擎后，可在进入朗读前按 `←` 返回引擎选择。已通过参数指定引擎时直接进入该引擎。
 

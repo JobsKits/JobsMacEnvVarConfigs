@@ -22,7 +22,11 @@
 
 ## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 <font id=前言>前言</font></span><!-- jobs-toc:heading-end -->
 
+> 当前总行数：46（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 `codemap` 调用 [**CodeGraph**](https://github.com/colbymchenry/codegraph) 为当前目录或指定目录构建 `.codegraph` 代码地图。支持手工输入路径、从 Finder 拖入路径，以及一次处理多个目录；每次先展示内置自述，按回车确认后才写入索引。
+
+## 一、<span id="usage">运行方式</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
 | 终端输入 | 执行结果 |
 | --- | --- |
@@ -33,8 +37,6 @@
 | 输入 `codemap ` 后拖入目录 | 由终端解析拖入路径后构建该目录 |
 
 表中的示例目录需替换为实际项目。路径在调用者的当前目录下解析，不会切换到脚本目录后误索引其它项目。
-
-## 一、<span id="usage">运行方式</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
 通过仓库根目录的 [配置同步入口](../../【MacOS】install.command/README.md) 部署后，在终端运行：
 

@@ -770,6 +770,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -843,7 +845,7 @@ jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
     local jobs_intro_answer
     while true; do
-      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= builtin read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && return 0
     done
   fi
@@ -1669,7 +1671,7 @@ log_warn() { printf "%b\n" "${COLOR_YELLOW}[WARN]${COLOR_RESET} $*"; }
 log_error() { printf "%b\n" "${COLOR_RED}[ERROR]${COLOR_RESET} $*"; }
 # 封装 pause 对应的独立处理逻辑。
 pause() {
-  jobs_prompt_output printf "%b" "${COLOR_CYAN}按回车继续...${COLOR_RESET}"
+  jobs_prompt_output --question printf "%b" "${COLOR_CYAN}按回车继续...${COLOR_RESET}"
   read -r _
 }
 # 封装 version_major 对应的独立处理逻辑。
@@ -2055,7 +2057,7 @@ ensure_current_pair_ready() {
 
     print_translate_failure_hint "${LAST_TRANSLATE_OUTPUT}" "${from_code}" "${to_code}"
     printf "\n%b" "${COLOR_CYAN}还没进入原文输入；先把当前语言对准备好。${COLOR_RESET}\n"
-    jobs_prompt_output printf "%b" "${COLOR_CYAN}按回车打开 Translation Languages 设置；输入一个空格后回车打开设置菜单；输入 q 后回车退出翻译：${COLOR_RESET}"
+    jobs_prompt_output --question printf "%b" "${COLOR_CYAN}按回车打开 Translation Languages 设置；输入一个空格后回车打开设置菜单；输入 q 后回车退出翻译：${COLOR_RESET}"
     IFS= read -r answer
 
     if [[ "${answer}" == " " ]]; then
@@ -2068,7 +2070,7 @@ ensure_current_pair_ready() {
     fi
 
     open_translation_settings
-    jobs_prompt_output printf "%b" "${COLOR_CYAN}下载完成后回到这里，按回车重新检测；输入 q 后回车退出翻译：${COLOR_RESET}"
+    jobs_prompt_output --question printf "%b" "${COLOR_CYAN}下载完成后回到这里，按回车重新检测；输入 q 后回车退出翻译：${COLOR_RESET}"
     IFS= read -r answer
 
     if [[ "${answer:l}" == "q" ]]; then
@@ -2190,7 +2192,7 @@ interactive_loop() {
   printf "\n"
 
   while true; do
-    printf "%b" "${COLOR_CYAN}原文 [$(direction_label)] > ${COLOR_RESET}"
+    jobs_prompt_output --question printf "%b" "${COLOR_CYAN}原文 [$(direction_label)] > ${COLOR_RESET}"
     local raw_text=""
     IFS= read -r raw_text || break
 

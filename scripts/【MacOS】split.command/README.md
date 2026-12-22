@@ -20,6 +20,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：58（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 在 [**MacOS**](https://www.apple.com/macos/) 将大文件按字节拆成可由 [jmerge](../【MacOS】merge.command/README.md) 还原的分卷。每次必须手动输入或拖入目标，空输入不使用默认目录。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、功能与边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -53,9 +55,9 @@ jsplit
 
 - 阅读内置自述，按回车继续；Ctrl+C 取消。
 - 手动输入或拖入一个目标目录，也可直接拖入一个文件；输入无效时持续询问。
-- 在分卷上限面板用 ↑/↓ 或 Tab 移动、回车确认；Esc 或“取消本轮”结束。自定义上限空回车返回标准选择。
-- 目录模式进入文件多选：↑/↓ 或 Tab 移动，回车勾选 / 取消；“全选”“清空”“取消本轮”均可用方向键定位并回车操作。Ctrl+A 全选、Ctrl+D 清空为快捷键；在真实文件行按空格确认，空选不执行。`←` 返回上限选择，查询无匹配时也可返回。
-- 单文件模式省略多选；执行前均显示来源、输出目录和上限。最终确认默认选中“取消本轮”；选择“开始拆分并校验”后回车才写入，`←` 返回上一层，Esc 取消。
+- 在分卷上限面板用 ↑/↓ 或 Tab 移动、回车确认；Esc 或 Ctrl+C结束。自定义上限空回车返回标准选择。
+- 目录模式进入文件多选：↑/↓ 或 Tab 移动，回车勾选 / 取消；“全选”“清空”均可用方向键定位并回车操作。Ctrl+A 全选、Ctrl+D 清空为快捷键；在真实文件行按空格确认，空选不执行。`←` 返回上限选择，查询无匹配时也可返回。
+- 单文件模式省略多选；执行前均显示来源、输出目录和上限。最终确认时按空格才开始拆分并校验，回车取消，`←` 返回上一层，Esc 取消。
 - 完成并校验后逐个询问是否删除源文件；直接回车保留，精确 `YES` 才删除。
 
 ## <span id="jobs-toc-heading-4" data-jobs-toc="v2">三、产物与依赖 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -97,7 +99,7 @@ flowchart TD
     E --> F{有超过上限的文件?}
     F -->|否| C
     F -->|是| G[单文件或明确勾选文件]
-    G --> H{最终确认 默认取消}
+    G --> H{最终确认 空格执行}
     H -->|目录模式返回| G
     H -->|单文件返回| E
     H -->|取消| I[结束 不写入]
@@ -107,6 +109,6 @@ flowchart TD
     K -->|否| M[保留原文件]
 ```
 
-隔离回归入口与验证范围见 [测试说明](./Tests/【MacOS】FilePartsTests.zsh/README.md)；仅测试临时文件，不处理用户真实大文件。
+拆分与合并的隔离回归使用临时文件，覆盖分卷还原、空选、返回和执行前确认。
 
 <a id="🔚" href="#前言" style="font-size:17px; color:green; font-weight:bold;">我是有底线的➤点我回到首页</a>

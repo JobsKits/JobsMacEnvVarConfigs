@@ -20,15 +20,21 @@
 
 ## 🔥 <span id="前言">前言</span>
 
-本功能统一维护在 JobsMacEnvVarConfigs，每台电脑安装一次 [**Git**](https://git-scm.com/docs/gitattributes#_filter) 全局过滤器。已登记文档本地保留 `[toc]`，整文件暂存时生成缩进、默认收起的折叠目录，检出时自动还原。每个仓库仍通过精确 `.gitattributes` 选择文件，不把所有 Markdown 文档自动纳入。
+> 当前总行数：37（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
+本功能统一维护在 JobsMacEnvVarConfigs，每台电脑安装一次 [**Git**](https://git-scm.com/docs/gitattributes#_filter) 全局过滤器。
+
+## 一、<span id="usage">运行方式</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
+
+已登记文档本地保留 `[toc]`，整文件暂存时生成缩进、默认收起的折叠目录，检出时自动还原。每个仓库仍通过精确 `.gitattributes` 选择文件，不把所有 Markdown 文档自动纳入。
+
+整文件暂存时，过滤器根据输入更新前言首行的有效行数。检出实际写入文件时再次计算。统计以本地 `[toc]` 形态为准，统计行本身和非空代码正文计入，空行、去掉行首空白后以 `#` 开头的行及代码围栏行不计。自动展开的目录不增加行数。普通保存和推送不触发过滤器，暂存不会回写编辑器。已暂存的内容用 `node ./MarkdownToc.mjs check` 核对。
 
 | 入口 | 行为 |
 | --- | --- |
 | 双击同目录的配置脚本 | 先展示固定自述并回车确认，再安装或复检全局驱动；不推断或遍历父仓。 |
 | JobsGenesis 下载入口的附加提示 | 先完成代码拉取与向下递归；回车才安装并恢复该目标仓库，输入任意字符后回车跳过。 |
 | 附加配置缺依赖、缺文件或失败 | 保留已完成的拉取结果，稍后可独立运行配置。 |
-
-## 一、<span id="usage">运行方式</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
 需要 Git 和 [**Node.js**](https://nodejs.org/) 20 或更新版本；不自动联网安装依赖。以下命令在本目录执行，目标路径需替换为实际仓库根目录：
 

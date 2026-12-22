@@ -19,6 +19,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：17（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 [【MacOS】卸载终端环境.command](./【MacOS】卸载终端环境.command) 保留终端操作方式，使用 [**fzf**](https://github.com/junegunn/fzf) 多选配置或命令，再由[统一后端](../【MacOS】环境管理后端.command/README.md)按收据恢复。原终端安装入口继续保留。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、使用与依赖 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -30,9 +32,9 @@
 ```
 
 - 阅读自述后按回车进入组件选择，非空输入重问，`Ctrl+C` 或 EOF 取消。
-- ↑／↓ 或 Tab 移动，回车勾选／取消，空格确认；显式提供“取消本轮”“全选全部组件”“清空选择”操作行，操作行不会作为业务 ID 传给后端。
-- 展示只读计划，最终确认默认“取消”；明确选择执行后才开始写操作。
-- 组件选择层 Esc／← 取消本轮；最终确认层 ← 返回组件选择并保留勾选，即使查询没有匹配项也可返回。空选不能取当前高亮项执行。缺少可运行 fzf 时停止并提示，也可使用图形面板。
+- ↑／↓ 或 Tab 移动，回车勾选／取消，空格确认；提供“全选全部组件”“清空选择”操作行，操作行不会作为业务 ID 传给后端。
+- 展示只读计划，最终确认时仅按空格执行，回车、Esc 或 Ctrl+C 取消。
+- 组件选择层 Esc／← 取消；最终确认层 ← 返回组件选择并保留勾选，即使查询没有匹配项也可返回。空选不能取当前高亮项执行。缺少可运行 fzf 时停止并提示，也可使用图形面板。
 
 此入口需要交互终端。自动化调用使用后端的 `--uninstall ID... --yes`，不根据非交互输入默认执行。脚本从同一 `安装面板/` 内定位相邻后端，运行源码入口需要保留完整仓库层级。
 
@@ -46,6 +48,6 @@
 
 ## <span id="jobs-toc-heading-4" data-jobs-toc="v2">三、验证边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-入口通过 zsh 语法检查；[后端隔离回归](../【MacOS】环境管理后端.command/Tests/【MacOS】环境后端回归.zsh/README.md)覆盖恢复与保护边界。[终端按键回归](./Tests/UninstallPTYTests.py/README.md)使用真实 fzf、独立 PTY、复制的包装器与假后端验证；不执行真实用户卸载或部署后的工具业务。真实用户环境卸载和业务工具使用不能由这些隔离测试推定通过。
+入口通过 zsh 语法检查；后端隔离回归覆盖恢复与保护边界。终端按键回归使用真实 fzf、独立 PTY、复制的包装器与假后端验证；不执行真实用户卸载或部署后的工具业务。真实用户环境卸载和业务工具使用不能由这些隔离测试推定通过。
 
 <a id="🔚" href="#前言" style="font-size:17px; color:green; font-weight:bold;">我是有底线的➤点我回到首页</a>

@@ -18,6 +18,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：10（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 全局过滤器后台 CLI：install 注册或复检受控用户级驱动；status 只读查看；uninstall 撤回本工具登记；setup <仓库根目录> 安装后恢复明确仓库树；restore-tree <仓库根目录> 只恢复该树。缺失或非根目标、进行中的 Git 操作、属性冲突、外部配置改动均停止。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、依赖与调用 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->

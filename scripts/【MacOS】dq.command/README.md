@@ -7,20 +7,25 @@
 <details>
 <summary>📚 目录（点击展开 / 收起）</summary>
 
-- [一、用途](#jobs-toc-heading-1)
-- [二、使用方式](#jobs-toc-heading-2)
-- [三、流程](#jobs-toc-heading-3)
-- [四、安全边界](#jobs-toc-heading-4)
-- [五、日志](#jobs-toc-heading-5)
+- [🔥 前言](#jobs-toc-heading-1)
+- [一、用途](#jobs-toc-heading-2)
+- [二、使用方式](#jobs-toc-heading-3)
+- [三、流程](#jobs-toc-heading-4)
+- [四、安全边界](#jobs-toc-heading-5)
+- [五、日志](#jobs-toc-heading-6)
 
 </details>
 <!-- jobs-toc:end -->
 
 ---
 
+## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 前言</span><!-- jobs-toc:heading-end -->
+
+> 当前总行数：38（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 解决新装 App 无法打开、被系统建议移到废纸篓的问题；底层会清理传入路径上的 macOS quarantine 隔离标记。
 
-## <span id="jobs-toc-heading-1" data-jobs-toc="v2">一、用途 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、用途 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 `dq` 是对下面命令的安全包装：
 
@@ -30,7 +35,7 @@ xattr -dr com.apple.quarantine "目标路径"
 
 它只处理你传入的路径，不会执行 `spctl --master-disable`，也不会全局关闭 Gatekeeper。
 
-## <span id="jobs-toc-heading-2" data-jobs-toc="v2">二、使用方式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、使用方式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 ```zsh
 dq
@@ -51,7 +56,7 @@ dq --dry-run ~/Downloads/Otty.dmg
 | `--dry-run` | 只检查并打印结果，不修改文件 |
 | `-h` / `--help` | 显示帮助 |
 
-## <span id="jobs-toc-heading-3" data-jobs-toc="v2">三、流程 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+## <span id="jobs-toc-heading-4" data-jobs-toc="v2">三、流程 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 ```mermaid
 flowchart TD
@@ -66,14 +71,14 @@ flowchart TD
     G -->|否| I[输出完成结果]
 ```
 
-## <span id="jobs-toc-heading-4" data-jobs-toc="v2">四、安全边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+## <span id="jobs-toc-heading-5" data-jobs-toc="v2">四、安全边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 - 只对明确传入的路径移除 `com.apple.quarantine`。
 - 不提升权限，不请求 `sudo`。
 - 不修改 macOS 全局安全策略。
 - 只建议对来源可信、你主动下载的软件使用。
 
-## <span id="jobs-toc-heading-5" data-jobs-toc="v2">五、日志 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+## <span id="jobs-toc-heading-6" data-jobs-toc="v2">五、日志 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 ```text
 $TMPDIR/dq.log

@@ -19,6 +19,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：49（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 双击 [download.cmd](./download.cmd)，回车确认后粘贴网页地址。一次确认可以连续下载多个网页。也可以在此目录打开 [**PowerShell**](https://learn.microsoft.com/powershell/) 并用下面的命令下载。单条直接保存，多条放进同一文件夹，每条保留为独立文件。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、下载网页视频 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -79,7 +81,7 @@
 - `--backend auto` 默认先调用 yt-dlp。普通失败且已经配置 [**cobalt**](https://github.com/imputnet/cobalt) API 时可向该 API 提交原网址。取消、页面提示需要登录、自动模式已连接已有标签、严格复用、独立登录和已分组的任务均不切换后端。多个 HTTP(S) 参数（含独立传入的来源页或代理网址）会禁用自动兜底，显式 cobalt 也只接受一个网址。来源可能含临时签名，只使用可信服务。
 - `--yt-dlp` 和 `--cobalt` 对应 `--backend yt-dlp` 和 `--backend cobalt`。默认后端可用 `JOBS_DOWNLOAD_BACKEND` 设置。`--current-tab`、`--browser-login`、`--new-browser-login` 需要 yt-dlp，不能与 `--cobalt` 同用。
 - cobalt 处理单个 `redirect`、`tunnel` 或 `picker` 列表。多项放进当前目录下独立的 `cobalt-短标识` 文件夹。每个文件先下载再发布，重名追加编号。传给 yt-dlp 的 `-P`、`-o` 等选项仅在 yt-dlp 路线生效。若服务要求 `local-processing`，请使用 `--yt-dlp`。
-- 进度和诊断显示在当前终端，入口不单独记录登录数据。请勿公开含签名、Cookie 或凭据的命令、详细调试输出和下载记录。普通完成返回 0，取消通常返回 130，部分下载失败会保留已完成项并返回非零。可用[本地回归用例](./Tests/download.Tests.ps1/README.md)检查参数、分组和失败分支。
+- 进度和诊断显示在当前终端，入口不单独记录登录数据。请勿公开含签名、Cookie 或凭据的命令、详细调试输出和下载记录。普通完成返回 0，取消通常返回 130，部分下载失败会保留已完成项并返回非零。
 
 | cobalt 配置 | 选项或默认行为 |
 | --- | --- |

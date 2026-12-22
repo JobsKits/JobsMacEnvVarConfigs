@@ -18,6 +18,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：10（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 自包含 Markdown 转换器资源兼 CLI。Git clean 从 stdin 生成受控折叠目录，smudge 还原 [toc]；还保留 install / restore / status / uninstall / check / verify / preview 的已有仓内驱动协议。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、依赖与调用 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->

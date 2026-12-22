@@ -769,6 +769,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -844,7 +846,7 @@ jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
     local jobs_intro_answer
     while true; do
-      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= builtin read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && return 0
     done
   fi
@@ -2041,7 +2043,7 @@ jobs_df_warn_public_domain_suffix() {
   local value="$1"
   err_echo "不要使用 .cn / .com / .net / .org / .io 等公网真实后缀做局域网短域名。"
   err_echo "jdf 默认统一使用 .${JOBS_DF_LOCAL_DOMAIN_SUFFIX}：${JOBS_DF_DOMAIN_DEFAULT}"
-  jobs_prompt_output err_echo "直接回车采用默认短域名；输入 none 表示不用短域名。"
+  jobs_prompt_output --question err_echo "直接回车采用默认短域名；输入 none 表示不用短域名。"
   [[ -n "$value" ]] && warn_echo "已拒绝：$value"
 }
 # 编排完整业务流程，复杂步骤继续下沉到职责明确的函数。
@@ -2066,8 +2068,8 @@ jobs_df_confirm_yes() {
 
   log ""
   warn_echo "$message"
-  jobs_prompt_output err_echo "危险操作必须输入大写 YES 后回车。"
-  jobs_prompt_output err_echo "直接回车会继续询问；输入 YES 通过。"
+  jobs_prompt_output --question err_echo "危险操作必须输入大写 YES 后回车。"
+  jobs_prompt_output --question err_echo "直接回车会继续询问；输入 YES 通过。"
   gray_echo "需要取消时请按 Ctrl+C。"
 
   while true; do

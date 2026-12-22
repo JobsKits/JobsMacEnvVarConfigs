@@ -92,14 +92,12 @@
   - [【MacOS】simios.command](#jobs-toc-heading-81)
   - [【MacOS】pods.command](#jobs-toc-heading-82)
   - [【MacOS】repair\_gem\_extensions.command](#jobs-toc-heading-83)
-  - [【MacOS】cocoapods\_network\_tests.zsh/【MacOS】cocoapods\_network\_tests.zsh](#jobs-toc-heading-84)
-  - [【MacOS】update\_integration\_test.zsh/【MacOS】update\_integration\_test.zsh](#jobs-toc-heading-85)
-- [十三、启动提示与模块加载](#jobs-toc-heading-86)
-- [十四、命令菜单与媒体转换](#jobs-toc-heading-87)
-- [十五、clr：清空 Chrome 下载历史](#jobs-toc-heading-88)
+- [十三、启动提示与模块加载](#jobs-toc-heading-84)
+- [十四、命令菜单与媒体转换](#jobs-toc-heading-85)
+- [十五、clr：清空 Chrome 下载历史](#jobs-toc-heading-86)
 - [十六、分项安装与卸载](#selective-environment-manager)
-  - [【MacOS】环境管理后端.command](#jobs-toc-heading-90)
-  - [【MacOS】卸载终端环境.command](#jobs-toc-heading-91)
+  - [【MacOS】环境管理后端.command](#jobs-toc-heading-88)
+  - [【MacOS】卸载终端环境.command](#jobs-toc-heading-89)
 
 </details>
 <!-- jobs-toc:end -->
@@ -108,7 +106,14 @@
 
 ## <span id="jobs-toc-heading-1" data-jobs-toc="v2">🔥 <font id=前言>前言</font></span><!-- jobs-toc:heading-end -->
 
+> 当前总行数：1024（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
+[**JobsMacEnvVarConfigs 官网**](https://jobskits.github.io/JobsMacEnvVarConfigs/) · [官网说明](./官网/README.md) · [部署记录](https://github.com/JobsKits/JobsMacEnvVarConfigs/actions/workflows/website-pages.yml)
+
 - 这是一个面向 **MacOS** 的个人开发环境配置同步项目。
+
+## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、适合解决什么问题 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+
 - 它把零散堆在 `~/.zshrc`、`~/.bash_profile` 里的环境变量、PATH、别名和个人命令拆分成模块，并通过 `【MacOS】install.command` 同步到用户目录 `~/.JobsMacEnv`。
 
 | 功能类别 | 具体能力与入口 |
@@ -124,8 +129,6 @@
 | 开发索引与文档 | `codemap` 构建代码地图；独立 Markdown 过滤器维护本地目录标签与远端折叠目录 |
 
 每个命令的功能、输入输出和独立 README 均在 [scripts 功能目录](./scripts/README.md)逐项列出；本页的[脚本流程](#repository-script-flows)说明关键执行步骤。命令名相近不代表作用相同，例如 `clean` 清理 Shell 历史及约定对象，`clr` 只清浏览器下载记录。
-
-## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、适合解决什么问题 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 - 新 Mac 初始化开发环境时，快速恢复常用 Shell 配置。
 - 避免把所有配置都塞进一个巨大的 `~/.zshrc`。
@@ -602,7 +605,7 @@ clean
 结果与范围如下。
 
 - 快速预览 Xcode 六组，可让 Xcode 与 iOS 模拟器保持打开。已关机设备及所选构建产物在复检后处理。
-- `clean --scan-developer` 只读预览开发构建产物、可重建依赖及 npm 清理残留的路径和占用。交互运行时在对应阶段输入 `s` 后回车可进入选择。 含不可写的非空 `root` 目录时，核对路径后输入大写 `YES` 才使用 `sudo`。
+- `clean --scan-developer` 只读预览开发构建产物、可重建依赖及 npm 清理残留的路径和占用。交互运行时在对应阶段输入 `s` 后回车进入普通选择，保留 Pub 缓存和 `.dart_tool`。输入大写 `PUB` 才单独列出公共包与哈希，复核后删除。含不可写的非空 `root` 目录时，核对路径后输入大写 `YES` 才使用 `sudo`。
 
 - 经常规阶段确认后清空当前用户标准 `~/.zsh_history`。
 - 顺带清空 macOS `~/.zsh_sessions/*.history`、`~/.zsh_sessions/*.historynew` 里残留的会话历史。
@@ -1298,10 +1301,8 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 │   ├── 【MacOS】entrypoints.command/                # source：注册短命令与分派
 │   ├── 【MacOS】flutter_project.command/            # source：Flutter / FVM 路由
 │   ├── 【MacOS】runtime_init.command/               # source：运行时初始化
-│   ├── _lib/                               # session / path / Flutter 函数库与 Git 网络策略
-│   │   └── jobs_git_network_strategy/      # Git 动态网络入口、隔离回归和使用说明
-│   ├── 【MacOS】update.command/Tests/               # CocoaPods 网络选择隔离回归
-│   └── 【MacOS】repair_gem_extensions.command/Tests/ # Gem 修复集成隔离回归
+│   └── _lib/                               # session / path / Flutter 函数库与 Git 网络策略
+│       └── jobs_git_network_strategy/      # Git 动态网络入口、隔离回归和使用说明
 └── zsh/                                    # source 配置，不作为独立程序执行
     ├── 【MacOS】bootstrap.zsh/【MacOS】bootstrap.zsh / aliases.zsh / 【MacOS】env_methods.zsh/【MacOS】env_methods.zsh / 【MacOS】user_mounts.zsh/【MacOS】user_mounts.zsh
     └── custom/                             # 本地设置、Git、拖入路径与 Shell 行为
@@ -1646,7 +1647,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 > **目的：** 通过 `jsplit` 把文件拆成可由 `jmerge` 还原的分卷。
 
 - 阅读自述并确认，每次手动输入或拖入文件 / 目录；目录只处理第一层，空输入、无效路径或没有可拆文件时持续询问。
-- 选择 50 MiB、100 MiB、1900 MiB 或自定义上限，并明确勾选文件；最终执行菜单默认取消，`←` 返回上一选择层。
+- 选择 50 MiB、100 MiB、1900 MiB 或自定义上限，并明确勾选文件；最终确认按空格执行，回车或 Esc 取消，`←` 返回上一选择层。
 - 在独占临时目录均摊生成 `原文件名@序号of总数`，核对大小与 SHA-256 后发布；已有分卷目录不覆盖。
 - 默认保留源文件，仅精确输入 `YES` 后删除；失败或中断保留源文件与待排查结果。
 
@@ -1655,7 +1656,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 > **目的：** 通过 `jmerge` 校验完整分卷组并按数字卷号还原文件。
 
 - 阅读自述并确认，每次手动输入或拖入目录；扫描本层及一级子目录，没有至少一组完整的两卷以上分卷时持续询问。
-- 检查卷号、声明总数、重复与缺卷，明确勾选待合并组；最终执行菜单默认取消，可用 `←` 返回重新选择。
+- 检查卷号、声明总数、重复与缺卷，明确勾选待合并组；最终确认按空格执行，回车或 Esc 取消，可用 `←` 返回重新选择。
 - 按数字卷号写入候选文件，核对大小、SHA-256 及分卷状态后发布；已有完整文件不覆盖。
 - 默认保留分卷，仅精确输入 `YES` 才删除本组合并过的分卷；不递归删除目录。
 
@@ -1755,23 +1756,7 @@ Git 路径显示修正     -> zsh/custom/【MacOS】git_behavior.zsh/【MacOS】
 * 汇总每个目标的修复结果。
   * 构建或加载失败时恢复对应备份，不通过整体升级版本规避错误。
 
-### <span id="jobs-toc-heading-84" data-jobs-toc="v2">[【MacOS】cocoapods_network_tests.zsh/【MacOS】cocoapods_network_tests.zsh](./scripts/【MacOS】update.command/Tests/【MacOS】cocoapods_network_tests.zsh/【MacOS】cocoapods_network_tests.zsh)</span><!-- jobs-toc:heading-end -->
-
-> **目的：** 在隔离环境回归验证更新脚本的 CocoaPods 网络源选择。
-
-* 建立临时目录及 curl、Git、pod、Homebrew、Gem 等替身命令。
-* 抽取更新脚本相关函数，验证源选择、对应缓存刷新、目录归属及失败处理。
-* 汇总断言，失败时返回非零状态，结束时清理本次临时文件和进程。
-
-### <span id="jobs-toc-heading-85" data-jobs-toc="v2">[【MacOS】update_integration_test.zsh/【MacOS】update_integration_test.zsh](./scripts/【MacOS】repair_gem_extensions.command/Tests/【MacOS】update_integration_test.zsh/【MacOS】update_integration_test.zsh)</span><!-- jobs-toc:heading-end -->
-
-> **目的：** 在隔离环境回归验证 Gem 修复与更新脚本的集成行为。
-
-* 建立临时 Gem、rbenv、Ruby 和 Specs 环境，不修改宿主机 Gem 安装。
-* 验证修复顺序、错误传播、独立交互、颜色输出及终端条件。
-* 汇总断言，失败时返回非零状态，并清理本次临时资源。
-
-## <span id="jobs-toc-heading-86" data-jobs-toc="v2">十三、启动提示与模块加载 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+## <span id="jobs-toc-heading-84" data-jobs-toc="v2">十三、启动提示与模块加载 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 如果打开终端看到类似 `JobsMacEnv: Scripts 目录不存在` 或 `入口脚本缺失` 的提示，先检查用户环境中的 `Scripts/` 是否完整，再从本仓重新执行安装同步入口：
 
@@ -1791,7 +1776,7 @@ source ~/.zshrc
 - `【MacOS】flutter_project.command` 是函数模块；是否加载由 `USE_FVM` 控制，不生成独立 `flutter` 可执行包装。`【MacOS】install_jdk17.command` 可直接运行，不生成名为 `jdk17` 的短命令。
 - `clean` 的历史清理、失效 App 图标处理和 Homebrew 清理范围见其[独立说明](./scripts/【MacOS】clean.command/README.md)。运行自述内置于各脚本，README 不参与运行时加载。
 
-## <span id="jobs-toc-heading-87" data-jobs-toc="v2">十四、命令菜单与媒体转换 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+## <span id="jobs-toc-heading-85" data-jobs-toc="v2">十四、命令菜单与媒体转换 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 `list` 是可搜索的命令总菜单。展示内置自述并确认后进入 [**fzf**](https://github.com/junegunn/fzf)；`--plain` / `-p` 直接显示文字清单，依赖不可用或跳过安装时也回退为清单。菜单选择后执行相应功能，结束后可返回继续选择。完整入口见 [scripts/README.md](./scripts/README.md)，菜单参数和键位见 [list 说明](./scripts/【MacOS】list.command/README.md)。
 
@@ -1801,7 +1786,7 @@ source ~/.zshrc
 
 ---
 
-## <span id="jobs-toc-heading-88" data-jobs-toc="v2">十五、clr：清空 Chrome 下载历史 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+## <span id="jobs-toc-heading-86" data-jobs-toc="v2">十五、clr：清空 Chrome 下载历史 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 运行命令：
 
@@ -1827,13 +1812,13 @@ clr --install-extension
 
 分项目录包含基础环境、交互与 Git 行为、模块加载器、命令函数加载器、Shell 入口和公共脚本支持；终端命令各自独立可选。媒体转换组件同时注册各格式别名；录屏保留完整 Core 源码；Gem 修复器和全局 Markdown 过滤器也可独立部署。2026-11-16 源码后端与重建 App 均提供 50 个组件（6 个配置／支持组件、44 个命令组件），包括 `cmd-orc`；App 内后端与功能资源已按当前源码逐文件核对。分项安装只部署 OCR 入口与源码，识别依赖及模型仍由业务入口按需准备；面板文件回归和 OCR 业务实跑的范围分别记录在资产表。
 
-网页整页截图可通过终端完整同步或原生源码后端的 `cmd-jshot` 单独部署。现有随包 App 的目录状态见[资产盘点](./项目相关报告/环境安装管理资产盘点.md#jshot-verification)。
+网页整页截图可通过终端完整同步或原生源码后端的 `cmd-jshot` 单独部署。现有随包 App 的目录状态见[资产盘点](./.项目相关报告/环境安装管理资产盘点.md#jshot-verification)。
 
 安装配置和命令仅部署文件，不运行其业务，不自动安装 Homebrew、SDK、模型，不执行清理、录屏、工程构建、Git 过滤器安装或网络代理变更。所选命令自动补齐需要的公共配置和加载器；未选命令不会随该次操作全部安装。
 
 卸载使用逐文件原件备份和安装后指纹：新建对象核验后移除，原有对象恢复原件。用户后来修改、未选依赖、未知共享引用、残缺收据和历史无收据安装均保留并报告未完成。若原终端安装已有环境，面板安装会备份当前状态，反安装恢复到这次面板安装之前；不能把它解释为能还原未知的更早系统原点。SDK、模型、用户数据、缓存、恢复材料和空目录保留。
 
-### <span id="jobs-toc-heading-90" data-jobs-toc="v2">[【MacOS】环境管理后端.command](./安装面板/【MacOS】环境管理后端.command/【MacOS】环境管理后端.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-88" data-jobs-toc="v2">[【MacOS】环境管理后端.command](./安装面板/【MacOS】环境管理后端.command/【MacOS】环境管理后端.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 以同一生命周期实现为图形面板、自动化和终端卸载提供按组件部署与恢复。
 
@@ -1843,15 +1828,15 @@ clr --install-extension
   - 卸载按反向依赖处理，失败后仍存活的配置或命令引用会保留共享模块。
 - 输出逐项事件、纯文本日志与真实退出码，备份及恢复材料位于用户资源库 `Application Support` 的 `JobsMacEnvManager`。
 
-### <span id="jobs-toc-heading-91" data-jobs-toc="v2">[【MacOS】卸载终端环境.command](./安装面板/【MacOS】卸载终端环境.command/【MacOS】卸载终端环境.command)</span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-89" data-jobs-toc="v2">[【MacOS】卸载终端环境.command](./安装面板/【MacOS】卸载终端环境.command/【MacOS】卸载终端环境.command)</span><!-- jobs-toc:heading-end -->
 
 > **目的：** 在保留终端安装方式的同时，提供可多选的终端反安装入口。
 
 - 先展示范围与取消方式，检查可运行的 fzf 和完整管理后端。
-- 用方向键／Tab 移动、回车勾选配置或命令、空格形成计划；提供取消、全选、清空操作行，空选不能隐式取高亮项。
-- 最终确认层 ← 返回组件选择并保留勾选；组件层 Esc／← 取消本轮。
-- 最终确认默认取消，明确选择执行后转交统一后端恢复，并传递非零失败或未完成状态。
+- 用方向键／Tab 移动、回车勾选配置或命令、空格形成计划；提供全选、清空操作行，空选不能隐式取高亮项。
+- 最终确认层 ← 返回组件选择并保留勾选；组件层 Esc／← 取消。
+- 最终确认仅按空格才转交统一后端恢复，回车或 Esc 取消，并传递非零失败或未完成状态。
 
-后端有[独立临时 HOME 文件回归](./安装面板/【MacOS】环境管理后端.command/Tests/【MacOS】环境后端回归.zsh/README.md)，覆盖全部组件、原件与权限恢复、用户修改、未知共享引用、源码迁移和计划后并发变化；真实用户安装／卸载、业务工具与界面按键另行验收。
+后端在独立临时 HOME 中完成文件回归，覆盖全部组件、原件与权限恢复、用户修改、未知共享引用、源码迁移和计划后并发变化；真实用户安装／卸载、业务工具与界面按键另行验收。
 
 <a id="🔚" href="#前言" style="font-size:17px; color:green; font-weight:bold;">我是有底线的➤点我回到首页</a>

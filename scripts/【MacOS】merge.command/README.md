@@ -20,6 +20,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：55（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 在 [**MacOS**](https://www.apple.com/macos/) 还原 [jsplit](../【MacOS】split.command/README.md) 生成的 `原文件名@序号of总数` 分卷。每次手动输入或拖入一个目录，只有发现完整的多卷组才进入选择。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、功能与边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -55,8 +57,8 @@ jmerge
 
 - 阅读内置自述并回车确认，再手动输入或拖入一个分卷目录或父目录。
 - 路径、分卷内容和输出条件不满足时明确显示原因并重新询问；两个任意文件不视为分卷。
-- 分组多选面板用 ↑/↓ 或 Tab 移动，回车勾选 / 取消；“全选”“清空”“取消本轮”均可用方向键定位并回车操作。Ctrl+A / Ctrl+D 是全选 / 清空快捷键；在真实分组行按空格确认，空选和 Esc 不执行。
-- 显示每组来源与目标后进入最终确认，默认选中“取消本轮”；选中“开始合并并校验”后回车才写入，`←` 返回分组选择，Esc 取消。
+- 分组多选面板用 ↑/↓ 或 Tab 移动，回车勾选 / 取消；“全选”“清空”均可用方向键定位并回车操作。Ctrl+A / Ctrl+D 是全选 / 清空快捷键；在真实分组行按空格确认，空选和 Esc 不执行。
+- 显示每组来源与目标后进入最终确认，按空格才开始合并并校验，回车取消，`←` 返回分组选择，Esc 取消。
 - 合并后逐组询问删除：直接回车保留，只有精确 `YES` 才删除；Ctrl+C 可随时终止。失败或中断保留已存在文件和未确认删除的分卷，候选位置写入日志。
 
 ## <span id="jobs-toc-heading-4" data-jobs-toc="v2">三、输出位置与依赖 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -93,7 +95,7 @@ flowchart TD
     B --> C{存在完整多卷组且能输出?}
     C -->|否| B
     C -->|是| D[勾选分组]
-    D --> E{最终确认 默认取消}
+    D --> E{最终确认 空格执行}
     E -->|返回| D
     E -->|取消或空选| F[结束 不写入]
     E -->|开始| G[按数字卷号合并到独占候选]
@@ -105,6 +107,6 @@ flowchart TD
     K -->|否| M[保留分卷]
 ```
 
-两端协作的隔离回归见 [测试说明](../【MacOS】split.command/Tests/【MacOS】FilePartsTests.zsh/README.md)；测试只操作临时数据。
+拆分与合并的隔离回归使用临时文件，覆盖分卷还原、空选、返回和执行前确认。
 
 <a id="🔚" href="#前言" style="font-size:17px; color:green; font-weight:bold;">我是有底线的➤点我回到首页</a>

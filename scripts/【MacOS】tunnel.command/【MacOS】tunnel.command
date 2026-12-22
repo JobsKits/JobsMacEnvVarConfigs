@@ -769,6 +769,8 @@ jobs_terminal_style_bootstrap() {
        env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
         return 0
     fi
+    # Apple 终端支持 ANSI 文字颜色，跳过可能失答并吞掉按键的调色板查询。
+    [ "${TERM_PROGRAM:-}" = Apple_Terminal ] && return 0
     case ${JOBS_TERMINAL_STYLE_OWNER:-} in
         ''|*[!0-9]*) ;;
         *)
@@ -795,7 +797,7 @@ jobs_list_confirm_start() {
   local jobs_list_key='' jobs_list_prefix='' jobs_list_direction='' jobs_list_position
   local -F jobs_list_drain_until
   [[ -t 0 ]] || return 130
-  show_prompt '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：' >&2
+  jobs_prompt_render '按回车继续；← 返回功能菜单；Esc / Ctrl+C 取消：' >&2
   while true; do
     IFS= read -rsk1 jobs_list_key || return 130
     case "$jobs_list_key" in
@@ -841,7 +843,7 @@ jobs_list_intro_read() {
   if [[ "${JOBS_LIST_PARENT_MENU:-}" != list ]]; then
     local jobs_intro_answer
     while true; do
-      IFS= builtin read -r "jobs_intro_answer?按回车继续，Ctrl+C 取消：" || return 130
+      IFS= builtin read -r "jobs_intro_answer?$(jobs_prompt_render '按回车继续，Ctrl+C 取消：')" || return 130
       [[ -z "$jobs_intro_answer" ]] && return 0
     done
   fi
@@ -886,7 +888,9 @@ show_url() {
 show_script_intro_and_wait() {
   [[ "${1:-}" == --worker ]] && return 0
   local dependency_note='选择开启共享时会检查 ngrok 和 jq，自动补齐缺失或损坏的工具。'
-  if [[ -t 0 && -t 1 && -n "${TERM:-}" && "$TERM" != dumb && ! -v NO_COLOR ]]; then
+  if [[ -t 0 && -t 1 && -n "${TERM:-}" && "$TERM" != dumb && ! -v NO_COLOR &&
+        "${PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]] &&
+     ! /usr/bin/env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null; then
     USE_COLOR=1
     printf '\033[1;32m%s\033[0m\n' '脚本名称：【MacOS】tunnel.command'
     printf '\033[0;32m%s\033[0m\n' '用途：将本地 HTTP(S) 服务或选定文件夹临时映射到公网。' \
@@ -958,20 +962,32 @@ jobs_prompt_output() {
   "$@"
 }
 jobs_prompt_render() {
-  show_prompt "$1"
+  if [[ -t 0 && -t 2 && -n "${TERM:-}" && "$TERM" != dumb && -z "${NO_COLOR+x}" &&
+        "${PLAIN_OUTPUT:-0}" != 1 && "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]] &&
+     ! /usr/bin/env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null; then
+    printf '\033[1;31m%s\033[0m' "$1"
+  else
+    printf '%s' "$1"
+  fi
 }
 jobs_prompt_tee() {
   /usr/bin/tee -a "$1"
 }
 
 jobs_brew_note() {
-  local message="ℹ $*" visible=""
-  if [[ -t 2 && -z ${NO_COLOR+x} && ${TERM:-dumb} != dumb && ${PLAIN_OUTPUT:-0} != 1 && ${IS_SOURCETREE_RUNTIME:-0} != 1 ]]; then
+  jobs_tunnel_status "ℹ $*"
+}
+
+jobs_tunnel_status() {
+  local message="$*" visible=""
+  if [[ -t 2 && -z ${NO_COLOR+x} && ${TERM:-dumb} != dumb && ${PLAIN_OUTPUT:-0} != 1 && ${IS_SOURCETREE_RUNTIME:-0} != 1 ]] &&
+     ! /usr/bin/env | LC_ALL=C /usr/bin/grep -iE '^(SOURCETREE|SOURCE_TREE)' >/dev/null; then
     visible="$message"
     if [[ "$message" =~ '退出码[：: ]+(-?[0-9]+)' ]]; then
       local number="$match[1]" shade=$'\033[1;31m' label="$MATCH"
       [[ "$number" != 0 ]] || shade=$'\033[1;32m'
-      visible="${message/$label/${label%$number}$shade$number$'\033['0m}"
+      local restore_style=$'\033[0m'
+      visible="${message/$label/${label%$number}$shade$number$restore_style}"
     fi
   fi
   print -u2 -r -- "${visible:-$message}"
@@ -1838,7 +1854,7 @@ run_business() {
           0) ;;
           129|130|143) return "$dependency_status" ;;
           *)
-            print -u2 -r -- "开启共享所需工具未准备完成（退出码 $dependency_status）。"
+            jobs_tunnel_status "开启共享所需工具未准备完成（退出码 $dependency_status）。"
             continue
             ;;
         esac

@@ -23,7 +23,11 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：128（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 粘贴网页地址就能查找页面中的视频，无需先从播放器复制直链。**只找到一个时直接保存，多个时放进同一个文件夹，每个视频保留为独立文件。** 默认保存到运行命令的当前目录。
+
+## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、功能 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 **连续下载只需输入一次命令。** 第一轮用 `download "网址"`，Windows 在功能目录用 `.\download.cmd "网址"`。每轮结束时直接粘贴下一个网址并回车，无需再输入命令或先选“是”。按 `Ctrl+C` 退出。
 
@@ -31,8 +35,6 @@
 | --- | --- | --- |
 | [**macOS**](https://www.apple.com/macos/) | [【MacOS】download.command](./【MacOS】download.command) | 运行 `download` 或从 `list` 选择媒体下载，回车确认，再粘贴网页。 |
 | [**Windows**](https://www.microsoft.com/windows) | [download.cmd](./【WindowsOS】download.ps1/download.cmd) | 保留整个 [Windows 功能目录](./【WindowsOS】download.ps1/README.md)，双击或在该目录执行 `.\download.cmd`。 |
-
-## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、功能 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 - 网站专用解析器和直链沿用 [**yt-dlp**](https://github.com/yt-dlp/yt-dlp)。普通网页还会检查 `video`、`source`、媒体链接、懒加载属性、页面元数据、脚本和转义的 JSON 配置。
 - 普通网页优先使用已授权且完整网址唯一匹配的现有标签页。只读检查播放器的 `currentSrc`、`source`、开放的 Shadow DOM、可访问的内嵌页面及媒体资源记录。保留原页的登录和播放状态，不刷新、不滚动、不关闭原页。
@@ -216,9 +218,9 @@ yt-dlp 后端使用支持 `--plugin-dirs` 和 `--use-postprocessor` 的版本，
 
 ## <span id="jobs-toc-heading-8" data-jobs-toc="v2">七、日志文件 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-Mac 入口的运行日志默认写入系统临时目录的 `download.log`，下载器的进度和错误显示在终端。Windows 入口使用当前控制台。开发验证见[双端本地媒体回归](./Tests/test_web_download.py/README.md)和 [Windows 入口测试](./【WindowsOS】download.ps1/Tests/download.Tests.ps1/README.md)。
+Mac 入口的运行日志默认写入系统临时目录的 `download.log`，下载器的进度和错误显示在终端。Windows 入口使用当前控制台。
 
-**终端配色保护：** 独立运行时，在支持完整保存与恢复配色的交互终端中临时使用黑底白字及统一强调色；正常结束、失败或可捕获中断后恢复进入前的配色，不修改终端全局偏好或 Shell 启动配置。不支持完整保护、无交互终端、`NO_COLOR`、既有纯文本模式和 Sourcetree 场景不切换配色，并沿用纯文本输出约定。强制终止（如 `kill -9`）无法由脚本自身保证恢复，请使用运行时显示的独立恢复入口。
+**终端颜色**　Mac 自带的「终端」保留当前主题，绿色显示脚本自述，红色加粗显示确认提示，输入前恢复原样。设置 `NO_COLOR`（包括空值）、启用纯文本模式或通过 Sourcetree 运行时不加颜色。重定向的输出和文件日志不写颜色码。其它支持完整配色保护的终端可临时使用黑底白字，正常退出、失败或可捕获的中断后恢复原配色。无法安全保存原配色时保留原主题并使用纯文本。强制终止（如 `kill -9`）后如需恢复，请使用启动时显示的独立恢复入口。
 
 Homebrew 下载按当前公网出口选源。仅中国大陆出口优先测试清华和中科大镜像。境外和地区未知时只测官方线路，低速或失败重试也不访问大陆镜像。跳过更新且无需下载时不探测。保留用户显式源，不改全局配置。 交互终端的退出码零绿、非零红，日志为纯文本。
 

@@ -8,6 +8,19 @@ jobs_initialize_bootstrap() {
   # 仅交互式 shell 处理 UI / cd / 提示等动作
   [[ -o interactive ]] || return 0
 
+  # Terminal.app 可能从旧脚本继承整组禁色变量，仅在系统登录窗口解除这组残留。
+  # 保留单独的 NO_COLOR、显式纯文本、子 Shell 及自动化任务的设置。
+  if [[ -o login && -t 0 && -t 1 && -t 2 && "$TERM_PROGRAM" == Apple_Terminal &&
+        -n "$TERM" && "$TERM" != dumb && -n "${TERM_SESSION_ID:-}" &&
+        "${NO_COLOR:-}" == 1 && "${FORCE_COLOR:-}" == 0 && "${CLICOLOR:-}" == 0 &&
+        "${ANSI_COLORS_DISABLED:-}" == 1 && "${npm_config_color:-}" == false &&
+        "${PLAIN_OUTPUT:-0}" != 1 && "${JOBS_PLAIN_OUTPUT:-0}" != 1 &&
+        "${IS_SOURCETREE_RUNTIME:-0}" != 1 && -z "${(k)parameters[(I)SOURCETREE*]}" &&
+        -z "${(k)parameters[(I)SOURCE_TREE*]}" &&
+        "$(/bin/ps -p "$PPID" -o comm= 2>/dev/null)" == login ]]; then
+    unset NO_COLOR FORCE_COLOR CLICOLOR ANSI_COLORS_DISABLED npm_config_color
+  fi
+
   # Oh My Zsh（存在才启用）
   if [[ -d "$HOME/.oh-my-zsh" ]]; then
     export ZSH="$HOME/.oh-my-zsh"
